@@ -5,6 +5,39 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
   <title>NEXUS ERP • Venezuela</title>
+  <script>
+    (function () {
+      var KEY = "nexus_ve_session";
+      function tieneSesionValida() {
+        try {
+          var raw = localStorage.getItem(KEY);
+          if (!raw) return false;
+          var s = JSON.parse(raw);
+          return Boolean(s && s.tenantId && s.pais === "VE");
+        } catch (e) {
+          return false;
+        }
+      }
+      function expulsarSiSinSesion() {
+        if (!tieneSesionValida()) {
+          document.documentElement.style.display = "none";
+          if (document.body) document.body.innerHTML = "";
+          window.location.replace("/index.html");
+          return true;
+        }
+        return false;
+      }
+      expulsarSiSinSesion();
+      window.addEventListener("pageshow", expulsarSiSinSesion);
+      window.addEventListener("popstate", expulsarSiSinSesion);
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") expulsarSiSinSesion();
+      });
+      window.addEventListener("storage", function (e) {
+        if (e.key === KEY || e.key === null) expulsarSiSinSesion();
+      });
+    })();
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/ve-theme.css" />
@@ -136,7 +169,7 @@
   </div>
 
   <script type="module">
-    import { verificarAccesoVE, cerrarSesionVE } from "./core/auth-tenant.js";
+    import { verificarAccesoVE, cerrarSesionVE, obtenerSesionVE } from "./core/auth-tenant.js";
     import { getTenantRefs, getDocs, query, where } from "./core/db.js";
 
     const TEMAS_GUARDADOS = {
@@ -434,6 +467,11 @@
     }
 
     async function abrirModulo(route, { pushHistory = true } = {}) {
+      if (!obtenerSesionVE()) {
+        cerrarSesionVE();
+        return;
+      }
+
       const drawer = document.getElementById("mobDrawer");
       if (drawer.classList.contains("open")) {
         drawer.classList.remove("open");
@@ -519,6 +557,11 @@
     window.NEXUS_VE_NAV = (route) => abrirModulo(route, { pushHistory: true });
 
     window.addEventListener("popstate", (e) => {
+      if (!obtenerSesionVE()) {
+        cerrarSesionVE();
+        return;
+      }
+
       const drawer = document.getElementById("mobDrawer");
       if (drawer.classList.contains("open")) {
         drawer.classList.remove("open");
