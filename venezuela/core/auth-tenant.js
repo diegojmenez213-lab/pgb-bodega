@@ -29,8 +29,25 @@ export function obtenerSesionVE() {
 }
 
 export function cerrarSesionVE() {
-  localStorage.removeItem(SESSION_KEY);
-  window.location.href = "/index.html";
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {}
+
+  try {
+    window.NEXUS_VE_STATE?.invalidarCacheCatalogo?.();
+    if (window.NEXUS_VE_STATE) {
+      window.NEXUS_VE_STATE.sesion = null;
+      window.NEXUS_VE_STATE.empresa = null;
+    }
+  } catch {}
+
+  // Ocultar y limpiar la pantalla antes de salir para evitar capturas del botón Atrás (bfcache)
+  try {
+    document.documentElement.style.display = "none";
+    if (document.body) document.body.innerHTML = "";
+  } catch {}
+
+  window.location.replace("/index.html");
 }
 
 /**
@@ -40,7 +57,7 @@ export function cerrarSesionVE() {
 export async function verificarAccesoVE() {
   const sesion = obtenerSesionVE();
   if (!sesion) {
-    window.location.href = "/index.html";
+    cerrarSesionVE();
     return null;
   }
 
