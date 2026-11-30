@@ -1,4 +1,4 @@
-/* venezuela/css/ve-theme.css — Estilo limpio tipo Tecnoshop (PC estructurado / Móvil ágil) */
+/* venezuela/css/ve-theme.css — Estilo limpio corporativo (PC estructurado / Móvil ágil) */
 :root {
   --ve-primario: #0f172a;
   --ve-acento: #059669;
@@ -58,6 +58,7 @@ input[type="submit"],
   width: var(--sidebar-w);
   background: var(--bg-card);
   border-right: 1px solid var(--border-soft);
+  border-top: 3px solid var(--accent-navy);
   display: flex;
   flex-direction: column;
   position: fixed;
@@ -73,20 +74,36 @@ input[type="submit"],
   gap: 10px;
 }
 
-.ve-brand-logo {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+/* Cuando la empresa tiene logo cargado en PC: encabezado corporativo protagonista */
+.ve-brand.has-logo {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 16px 16px 14px;
+  gap: 8px;
+}
+
+.ve-brand-logo-banner {
+  width: 100%;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+}
+
+.ve-brand-logo-img {
+  max-height: 52px;
+  max-width: 184px;
+  width: auto;
+  height: auto;
   object-fit: contain;
-  background: #f1f5f9;
-  border: 1px solid var(--border-soft);
-  padding: 2px;
-  flex-shrink: 0;
+  display: block;
 }
 
 .ve-brand-badge {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 10px;
   background: var(--accent-navy);
   color: #ffffff;
@@ -153,21 +170,70 @@ input[type="submit"],
   flex-direction: column;
 }
 
-/* Tira superior de tasas */
+/* Tira superior */
 .ve-topbar {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  border-top: 3px solid var(--accent-navy);
   border-bottom: 1px solid var(--border-soft);
   padding: 10px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Franja de identidad corporativa (solo móvil; en PC ya va en el sidebar) */
+.ve-mob-brand {
+  display: none;
+}
+
+.ve-mob-logo-slot {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+}
+
+.ve-mob-logo-slot.is-fallback {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-navy);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 12px;
+  justify-content: center;
+}
+
+.ve-mob-logo-img {
+  max-height: 36px;
+  max-width: 118px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.ve-topbar-rates-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  width: 100%;
+}
+
+.ve-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .ve-rates-strip {
@@ -217,7 +283,7 @@ button.ve-rate-pill {
 }
 
 .ve-rate-pill.active-bcv .ve-rate-label {
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .ve-rate-pill.next-bcv {
@@ -237,7 +303,7 @@ button.ve-rate-pill {
 }
 
 .ve-rate-pill.next-bcv.active-bcv .ve-rate-label {
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.85);
 }
 
 /* Contenido dinámico */
@@ -273,7 +339,24 @@ button.ve-rate-pill {
   .ve-topbar {
     padding: 8px 12px;
     gap: 8px;
+  }
+
+  .ve-mob-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .ve-topbar-rates-row {
     flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .ve-btn-tasas-pc {
+    display: none !important;
   }
 
   .ve-rates-strip {
@@ -282,6 +365,7 @@ button.ve-rate-pill {
     overflow-x: auto;
     scrollbar-width: none;
     -ms-overflow-style: none;
+    gap: 6px;
     padding-bottom: 1px;
   }
 
@@ -351,7 +435,7 @@ button.ve-rate-pill {
 .ve-drawer-sheet {
   width: 100%;
   background: var(--bg-card);
-  border-top: 1px solid var(--border-soft);
+  border-top: 3px solid var(--accent-navy);
   border-radius: 20px 20px 0 0;
   padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   max-height: 78vh;
