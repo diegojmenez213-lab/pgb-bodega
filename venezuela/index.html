@@ -46,9 +46,9 @@
   <div class="ve-shell">
     <!-- Barra lateral (PC) -->
     <aside class="ve-sidebar">
-      <div class="ve-brand">
+      <div id="pcBrandHeader" class="ve-brand">
         <div id="brandLogoWrap" class="ve-brand-badge">VE</div>
-        <div class="min-w-0">
+        <div class="min-w-0 w-full">
           <div id="brandName" class="text-sm font-extrabold text-slate-900 truncate">Cargando...</div>
           <div id="brandRif" class="text-[11px] font-mono-ve text-slate-500 truncate">---</div>
         </div>
@@ -90,37 +90,54 @@
     <!-- Contenedor principal -->
     <div class="ve-main-wrap">
       <header class="ve-topbar">
-        <div class="ve-rates-strip" id="ratesStrip">
-          <button type="button" id="pillBcvHoy" class="ve-rate-pill active-bcv">
-            <span class="ve-rate-label">BCV Hoy</span>
-            <span id="valBcvHoy" class="font-mono-ve">--.--</span>
-          </button>
-
-          <button type="button" id="pillBcvNext" class="ve-rate-pill next-bcv hidden">
-            <span class="ve-rate-label">BCV Mañana</span>
-            <span id="valBcvNext" class="font-mono-ve">--.--</span>
-          </button>
-
-          <div class="ve-rate-pill">
-            <span class="ve-rate-label">EUR</span>
-            <span id="valEur" class="font-mono-ve">--.--</span>
+        <!-- Franja de identidad corporativa (Móvil) -->
+        <div class="ve-mob-brand">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <div id="mobTopLogoSlot" class="ve-mob-logo-slot is-fallback">VE</div>
+            <div class="min-w-0 leading-tight border-l border-slate-200 pl-2.5">
+              <div id="mobTopName" class="text-xs font-extrabold text-slate-900 truncate">Cargando...</div>
+              <div id="mobTopRif" class="text-[10px] font-mono-ve text-slate-500 truncate">---</div>
+            </div>
           </div>
-
-          <div class="ve-rate-pill">
-            <span class="ve-rate-label">USDT</span>
-            <span id="valUsdt" class="font-mono-ve">--.--</span>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2 ml-auto">
-          <button type="button" id="btnAlertaVencidos" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-extrabold cursor-pointer">
-            <span>⚠️</span>
-            <span id="txtAlertaVencidos">+30d sin pagar</span>
-          </button>
-          <span id="relojCaracas" class="text-[11px] font-mono-ve font-bold text-slate-500 hidden sm:inline">--:-- VE</span>
-          <button type="button" id="btnRefrescarTasas" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer">
+          <button type="button" id="btnRefrescarTasasMob" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer shrink-0">
             ↻ Tasas
           </button>
+        </div>
+
+        <!-- Tira de tasas -->
+        <div class="ve-topbar-rates-row">
+          <div class="ve-rates-strip" id="ratesStrip">
+            <button type="button" id="pillBcvHoy" class="ve-rate-pill active-bcv">
+              <span class="ve-rate-label">BCV Hoy</span>
+              <span id="valBcvHoy" class="font-mono-ve">--.--</span>
+            </button>
+
+            <button type="button" id="pillBcvNext" class="ve-rate-pill next-bcv hidden">
+              <span class="ve-rate-label">BCV Mañana</span>
+              <span id="valBcvNext" class="font-mono-ve">--.--</span>
+            </button>
+
+            <div class="ve-rate-pill">
+              <span class="ve-rate-label">EUR</span>
+              <span id="valEur" class="font-mono-ve">--.--</span>
+            </div>
+
+            <div class="ve-rate-pill">
+              <span class="ve-rate-label">USDT</span>
+              <span id="valUsdt" class="font-mono-ve">--.--</span>
+            </div>
+          </div>
+
+          <div class="ve-topbar-actions">
+            <button type="button" id="btnAlertaVencidos" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-extrabold cursor-pointer">
+              <span>⚠️</span>
+              <span id="txtAlertaVencidos">+30d sin pagar</span>
+            </button>
+            <span id="relojCaracas" class="text-[11px] font-mono-ve font-bold text-slate-500 hidden sm:inline">--:-- VE</span>
+            <button type="button" id="btnRefrescarTasas" class="ve-btn-tasas-pc text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer">
+              ↻ Tasas
+            </button>
+          </div>
         </div>
       </header>
 
@@ -147,12 +164,15 @@
   <!-- Menú desplegable "Más" en móvil -->
   <div class="ve-drawer-backdrop" id="mobDrawer">
     <div class="ve-drawer-sheet space-y-2">
-      <div class="flex items-center justify-between pb-2 border-b border-slate-200">
-        <div>
-          <div id="mobBrandName" class="text-sm font-extrabold text-slate-900">Empresa</div>
-          <div id="mobBrandRif" class="text-[11px] font-mono-ve text-slate-500">---</div>
+      <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div id="mobDrawerLogoSlot" class="ve-mob-logo-slot is-fallback">VE</div>
+          <div class="min-w-0">
+            <div id="mobBrandName" class="text-sm font-extrabold text-slate-900 truncate">Empresa</div>
+            <div id="mobBrandRif" class="text-[11px] font-mono-ve text-slate-500 truncate">---</div>
+          </div>
         </div>
-        <button id="btnCloseDrawer" class="text-xs font-bold text-slate-500 px-2 py-1">Cerrar ✕</button>
+        <button id="btnCloseDrawer" class="text-xs font-bold text-slate-500 px-2 py-1 shrink-0">Cerrar ✕</button>
       </div>
       <button class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Digital Almacén</button>
       <button class="ve-nav-btn" data-route="clientes"><span>👥</span> Clientes</button>
@@ -176,7 +196,9 @@
       "ejecutivo-oscuro": { p: "#0f172a", ps: "#1e293b", a: "#059669", f: "#f8fafc", s: "#ffffff", b: "#cbd5e1" },
       "azul-industrial": { p: "#0c4a6e", ps: "#0369a1", a: "#0284c7", f: "#f0f9ff", s: "#ffffff", b: "#bae6fd" },
       "bosque-gerencial": { p: "#14532d", ps: "#166534", a: "#16a34a", f: "#f7fee7", s: "#ffffff", b: "#bbf7d0" },
-      "carbon-ambar": { p: "#18181b", ps: "#27272a", a: "#d97706", f: "#fafafa", s: "#ffffff", b: "#e4e4e7" }
+      "carbon-ambar": { p: "#18181b", ps: "#27272a", a: "#d97706", f: "#fafafa", s: "#ffffff", b: "#e4e4e7" },
+      "rojo-acero": { p: "#c81e1e", ps: "#991b1b", a: "#374151", f: "#f3f4f6", s: "#ffffff", b: "#d1d5db" },
+      "grafito-rojo": { p: "#27272a", ps: "#18181b", a: "#dc2626", f: "#f4f4f5", s: "#ffffff", b: "#d4d4d8" }
     };
 
     const CACHE_TTL_MS = 3 * 60 * 1000;
@@ -287,6 +309,50 @@
         .replace(/"/g, "&quot;");
     }
 
+    function pintarMarcaEmpresa() {
+      const emp = state.empresa || {};
+      const ses = state.sesion || {};
+      const nombre = emp.nombre || ses.nombreEmpresa || "Empresa";
+      const rif = emp.rif || ses.tenantId || "---";
+      const logoPlat = emp.logoPlataformaBase64 || emp.logoBase64 || emp.logoUrl || "";
+      const iniciales = String(nombre).trim().slice(0, 2).toUpperCase() || "VE";
+
+      document.getElementById("brandName").textContent = nombre;
+      document.getElementById("brandRif").textContent = rif;
+      document.getElementById("mobTopName").textContent = nombre;
+      document.getElementById("mobTopRif").textContent = rif;
+      document.getElementById("mobBrandName").textContent = nombre;
+      document.getElementById("mobBrandRif").textContent = rif;
+
+      const pcHeader = document.getElementById("pcBrandHeader");
+      const pcLogo = document.getElementById("brandLogoWrap");
+      if (pcLogo && pcHeader) {
+        if (logoPlat) {
+          pcHeader.classList.add("has-logo");
+          pcLogo.className = "ve-brand-logo-banner";
+          pcLogo.innerHTML = `<img src="${logoPlat}" alt="Logo Plataforma" class="ve-brand-logo-img" />`;
+        } else {
+          pcHeader.classList.remove("has-logo");
+          pcLogo.className = "ve-brand-badge";
+          pcLogo.textContent = iniciales;
+        }
+      }
+
+      ["mobTopLogoSlot", "mobDrawerLogoSlot"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (logoPlat) {
+          el.className = "ve-mob-logo-slot";
+          el.innerHTML = `<img src="${logoPlat}" alt="Logo Empresa" class="ve-mob-logo-img" />`;
+        } else {
+          el.className = "ve-mob-logo-slot is-fallback";
+          el.textContent = iniciales;
+        }
+      });
+    }
+
+    window.NEXUS_VE_REFRESH_BRAND = pintarMarcaEmpresa;
+
     function aplicarTemaEmpresa(temaId) {
       const t = TEMAS_GUARDADOS[temaId] || TEMAS_GUARDADOS["ejecutivo-oscuro"];
       const rootEl = document.documentElement;
@@ -309,6 +375,9 @@
         .ve-topbar, .ve-sidebar, .ve-bottom-nav, .ve-card {
           background-color: ${t.s} !important;
           border-color: ${t.b} !important;
+        }
+        .ve-topbar, .ve-sidebar, .ve-drawer-sheet {
+          border-top-color: ${t.p} !important;
         }
         .ve-rate-pill.active-bcv {
           background-color: ${t.p} !important;
@@ -337,6 +406,8 @@
         }
       `;
     }
+
+    window.NEXUS_VE_APLICAR_TEMA = aplicarTemaEmpresa;
 
     async function revisarAlertasDeudores() {
       if (!state.sesion?.tenantId) return;
@@ -424,8 +495,11 @@
     }
 
     async function cargarTasas(forzar = false) {
-      const btn = document.getElementById("btnRefrescarTasas");
-      if (btn && forzar) btn.textContent = "↻ ...";
+      const btns = [
+        document.getElementById("btnRefrescarTasas"),
+        document.getElementById("btnRefrescarTasasMob")
+      ].filter(Boolean);
+      if (forzar) btns.forEach((b) => { b.textContent = "↻ ..."; });
       try {
         const url = `/api/ve-tasas?t=${Date.now()}${forzar ? "&force=1" : ""}`;
         const resp = await fetch(url, { cache: "no-store" });
@@ -443,7 +517,7 @@
       } catch (err) {
         console.warn("Error tasas:", err);
       } finally {
-        if (btn) btn.textContent = "↻ Tasas";
+        btns.forEach((b) => { b.textContent = "↻ Tasas"; });
       }
     }
 
@@ -494,6 +568,7 @@
           }
         })();
         aplicarTemaEmpresa(temaGuardado || "ejecutivo-oscuro");
+        pintarMarcaEmpresa();
       }
 
       const mySeq = ++navSeq;
@@ -593,21 +668,10 @@
           return null;
         }
       })();
-      aplicarTemaEmpresa(temaLocal || "ejecutivo-oscuro");
+      aplicarTemaEmpresa(temaLocal || acceso.empresa?.temaVisual || "ejecutivo-oscuro");
 
-      const nombre = acceso.empresa.nombre || acceso.sesion.nombreEmpresa;
-      const rif = acceso.empresa.rif || acceso.sesion.tenantId;
-      const logoPlat = acceso.empresa.logoPlataformaBase64 || acceso.empresa.logoBase64 || acceso.empresa.logoUrl || "";
-
-      document.getElementById("brandName").textContent = nombre;
-      document.getElementById("brandRif").textContent = rif;
-      document.getElementById("mobBrandName").textContent = nombre;
-      document.getElementById("mobBrandRif").textContent = rif;
       document.getElementById("userLabel").textContent = acceso.sesion.usuario || "Administrador";
-
-      if (logoPlat) {
-        document.getElementById("brandLogoWrap").outerHTML = `<img src="${logoPlat}" alt="Logo Plataforma" class="ve-brand-logo" />`;
-      }
+      pintarMarcaEmpresa();
 
       document.querySelectorAll("[data-route]").forEach((btn) => {
         btn.addEventListener("click", () => abrirModulo(btn.dataset.route, { pushHistory: true }));
@@ -626,6 +690,7 @@
         emitirCambioTasas();
       });
       document.getElementById("btnRefrescarTasas").addEventListener("click", () => cargarTasas(true));
+      document.getElementById("btnRefrescarTasasMob").addEventListener("click", () => cargarTasas(true));
       document.getElementById("btnLogoutPC").addEventListener("click", cerrarSesionVE);
       document.getElementById("btnLogoutMob").addEventListener("click", cerrarSesionVE);
 
