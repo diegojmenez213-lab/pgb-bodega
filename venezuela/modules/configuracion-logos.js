@@ -47,6 +47,28 @@ const TEMAS_PRO = [
     fondo: "#fafafa",
     superficie: "#ffffff",
     borde: "#e4e4e7"
+  },
+  {
+    id: "rojo-acero",
+    nombre: "Rojo Corporativo & Acero",
+    descripcion: "Rojo automotriz protagonista con grises metálicos y fondo neutro.",
+    primario: "#c81e1e",
+    primarioSuave: "#991b1b",
+    acento: "#374151",
+    fondo: "#f3f4f6",
+    superficie: "#ffffff",
+    borde: "#d1d5db"
+  },
+  {
+    id: "grafito-rojo",
+    nombre: "Grafito & Rojo",
+    descripcion: "Gris grafito elegante con acentos en rojo corporativo.",
+    primario: "#27272a",
+    primarioSuave: "#18181b",
+    acento: "#dc2626",
+    fondo: "#f4f4f5",
+    superficie: "#ffffff",
+    borde: "#d4d4d8"
   }
 ];
 
@@ -68,10 +90,14 @@ function guardarTemaDispositivo(tenantId, temaId) {
   } catch {}
 }
 
-// Solo previsualiza visualmente el tema (no guarda en localStorage hasta pulsar Guardar)
+// Previsualiza visualmente el tema (no guarda en localStorage hasta pulsar Guardar)
 function aplicarTemaVisual(temaId) {
-  const tema = TEMAS_PRO.find((t) => t.id === temaId) || TEMAS_PRO[0];
+  if (typeof window.NEXUS_VE_APLICAR_TEMA === "function") {
+    window.NEXUS_VE_APLICAR_TEMA(temaId);
+    return;
+  }
 
+  const tema = TEMAS_PRO.find((t) => t.id === temaId) || TEMAS_PRO[0];
   const rootEl = document.documentElement;
   rootEl.style.setProperty("--ve-primario", tema.primario);
   rootEl.style.setProperty("--ve-acento", tema.acento);
@@ -92,6 +118,9 @@ function aplicarTemaVisual(temaId) {
     .ve-topbar, .ve-sidebar, .ve-bottom-nav, .ve-card {
       background-color: ${tema.superficie} !important;
       border-color: ${tema.borde} !important;
+    }
+    .ve-topbar, .ve-sidebar, .ve-drawer-sheet {
+      border-top-color: ${tema.primario} !important;
     }
     .ve-rate-pill.active-bcv {
       background-color: ${tema.primario} !important;
@@ -119,22 +148,6 @@ function aplicarTemaVisual(temaId) {
       color: ${tema.acento} !important;
     }
   `;
-}
-
-function sincronizarLogoBarraLateral(logoPlataforma, nombreEmpresa = "VE") {
-  const sidebarLogo = document.querySelector(".ve-brand-logo");
-  const sidebarBadge = document.getElementById("brandLogoWrap");
-
-  if (logoPlataforma) {
-    if (sidebarLogo) {
-      sidebarLogo.src = logoPlataforma;
-    } else if (sidebarBadge) {
-      sidebarBadge.outerHTML = `<img src="${logoPlataforma}" alt="Logo Plataforma" class="ve-brand-logo" />`;
-    }
-  } else if (sidebarLogo) {
-    const iniciales = String(nombreEmpresa || "VE").slice(0, 2).toUpperCase();
-    sidebarLogo.outerHTML = `<div id="brandLogoWrap" class="ve-brand-badge">${iniciales}</div>`;
-  }
 }
 
 function leerPngComoBase64(file) {
@@ -189,7 +202,7 @@ export async function mount(root, state) {
           <span id="badgeTemaActivo" class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-800"></span>
         </div>
 
-        <div id="gridTemas" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div id="gridTemas" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           ${TEMAS_PRO.map((t) => `
             <button
               type="button"
@@ -252,6 +265,7 @@ export async function mount(root, state) {
   `;
 
   function marcarTemaUI() {
+    if (!root.isConnected) return;
     const actual = TEMAS_PRO.find((t) => t.id === temaSeleccionado) || TEMAS_PRO[0];
     const badge = root.querySelector("#badgeTemaActivo");
     const sinGuardar = temaSeleccionado !== temaGuardado;
@@ -272,6 +286,7 @@ export async function mount(root, state) {
   }
 
   function renderVistasLogos() {
+    if (!root.isConnected) return;
     const boxPlat = root.querySelector("#boxPrevPlat");
     boxPlat.innerHTML = logoPlataforma
       ? `<img id="prevLogoPlat" src="${logoPlataforma}" alt="Logo Plataforma" class="max-h-20 max-w-full object-contain" />`
@@ -378,7 +393,7 @@ export async function mount(root, state) {
       }
 
       aplicarTemaVisual(temaSeleccionado);
-      sincronizarLogoBarraLateral(logoPlataforma, state.empresa?.nombre || state.sesion?.nombreEmpresa);
+      window.NEXUS_VE_REFRESH_BRAND?.();
       marcarTemaUI();
       renderVistasLogos();
 
@@ -386,8 +401,10 @@ export async function mount(root, state) {
     } catch (err) {
       alert("Error guardando configuración: " + err.message);
     } finally {
-      btn.disabled = false;
-      btn.textContent = "Guardar Tema y Logos";
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "Guardar Tema y Logos";
+      }
     }
   });
 }
