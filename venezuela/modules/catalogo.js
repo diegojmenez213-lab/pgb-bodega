@@ -213,7 +213,7 @@ function crearIndiceExistentes(productosExistentes) {
   return { buscarCoincidencia };
 }
 
-function mapearFilaExcel(row, proveedorForzado = "") {
+function mapearFilaExcel(row, proveedorForzado = "", categoriaRespaldo = "") {
   const keys = Object.keys(row);
   const buscar = (patrones) => {
     const k = keys.find((key) => {
@@ -263,6 +263,10 @@ function mapearFilaExcel(row, proveedorForzado = "") {
     .toUpperCase();
   const provId = normalizarIdProveedor(provFinal) || "GENERAL";
 
+  const catRaw = String(
+    buscar(["categoria", "grupo", "linea", "familia", "rubro", "tipo"]) || ""
+  ).trim();
+
   const docIdAislado = limpiarDocId(`${provId}__${limpiarDocId(codigo)}`);
 
   return {
@@ -270,13 +274,9 @@ function mapearFilaExcel(row, proveedorForzado = "") {
     codigo,
     sinCodigo,
     descripcion: descripcion || codigo,
-    categoria: String(
-      buscar(["categoria", "grupo", "linea", "familia", "rubro", "tipo"]) || "SIN CATEGORÍA"
-    )
-      .trim()
-      .toUpperCase(),
+    categoria: (catRaw || categoriaRespaldo || "SIN CATEGORÍA").toUpperCase(),
     marca: String(
-      buscar(["marca", "aplicacion", "vehiculo", "fabricante", "modelo"]) || "GENÉRICO"
+      buscar(["marca", "aplicacion", "vehiculo", "fabricante", "modelo", "model"]) || "GENÉRICO"
     )
       .trim()
       .toUpperCase(),
@@ -319,6 +319,8 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "") {
   });
 
   const items = [];
+  let categoriaActual = "";
+
   for (let r = filaHeaderIdx + 1; r < matriz.length; r++) {
     const fila = matriz[r];
     if (!fila || !fila.some((c) => String(c || "").trim() !== "")) continue;
@@ -328,8 +330,22 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "") {
       obj[h] = fila[cIdx];
     });
 
-    const item = mapearFilaExcel(obj, proveedorForzado);
-    if (item && item.id) items.push(item);
+    const item = mapearFilaExcel(obj, proveedorForzado, categoriaActual);
+    if (item && item.id) {
+      items.push(item);
+    } else {
+      const celdasNoVacias = fila
+        .map((c) => String(c ?? "").trim())
+        .filter(Boolean);
+      if (
+        celdasNoVacias.length === 1 &&
+        celdasNoVacias[0].length >= 2 &&
+        celdasNoVacias[0].length <= 60 &&
+        !/^(total|subtotal|pagina|página|nota|observaci)/i.test(celdasNoVacias[0])
+      ) {
+        categoriaActual = celdasNoVacias[0].toUpperCase();
+      }
+    }
   }
 
   return items;
@@ -382,7 +398,7 @@ export async function mount(root, state) {
                 id="inpProveedorExcel"
                 type="text"
                 autocomplete="off"
-                placeholder="Escribe el nombre del proveedor (ej. RTC DIESEL)..."
+                placeholder="Escribe el nombre del proveedor (ej. GLOBAL DIESEL)..."
                 class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none focus:border-slate-950"
               />
               <div id="sugerenciasProv" class="hidden mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-40 overflow-y-auto divide-y divide-slate-100"></div>
@@ -391,6 +407,16 @@ export async function mount(root, state) {
               2. Elegir archivo Excel →
             </button>
           </div>
+
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-300 cursor-pointer select-none">
+            <input id="chkExcelSinStock" type="checkbox" class="mt-0.5 w-4 h-4 cursor-pointer shrink-0" />
+            <div class="text-[11px] leading-snug">
+              <div class="font-extrabold text-slate-900">No incluye stock (solo lista de costos / precios)</div>
+              <div class="text-slate-500 font-semibold">
+                Activa esta casilla si el proveedor no envía cantidades. Los productos se cargarán solo con su costo y aparecerán habilitados en Caja y Cotizaciones como <strong>Sin stock</strong>.
+              </div>
+            </div>
+          </label>
 
           <div id="estadoProvBadge" class="text-[11px] font-bold text-slate-500">
             Escribe la primera letra para ver proveedores registrados y evitar duplicados.
@@ -470,6 +496,7 @@ export async function mount(root, state) {
   let provReporteActivo = null;
   let origen = "almacen";
   let proveedorActivoSubida = "";
+  let sinStockEditadoManual = false;
   let cargando = false;
 
   const tabAlm = root.querySelector("#tabAlmacen");
@@ -479,6 +506,7 @@ export async function mount(root, state) {
   const btnRecargar = root.querySelector("#btnRecargarCat");
   const panelProv = root.querySelector("#panelSelectorProveedor");
   const inpProv = root.querySelector("#inpProveedorExcel");
+  const chkSinStock = root.querySelector("#chkExcelSinStock");
   const sugProv = root.querySelector("#sugerenciasProv");
   const estadoProv = root.querySelector("#estadoProvBadge");
   const fileInput = root.querySelector("#fileExcelCat");
@@ -498,13 +526,19 @@ export async function mount(root, state) {
       ? proveedores.filter((p) => normalizarTexto(p.nombre).includes(norm))
       : proveedores;
 
+    if (exacto && !sinStockEditadoManual) {
+      chkSinStock.checked = Boolean(exacto.sinStock);
+    }
+
     if (!raw) {
       estadoProv.textContent = proveedores.length
         ? `Tienes ${proveedores.length} proveedor(es) registrado(s). Escribe o selecciona uno.`
         : "No hay proveedores aún. Escribe el nombre para crear el primero.";
       estadoProv.className = "text-[11px] font-bold text-slate-500";
     } else if (exacto) {
-      estadoProv.textContent = `✓ Proveedor registrado: ${exacto.nombre}. Se actualizará y comparará su lista.`;
+      estadoProv.textContent = exacto.sinStock
+        ? `✓ Proveedor registrado: ${exacto.nombre} (lista sin stock). Se actualizarán sus costos.`
+        : `✓ Proveedor registrado: ${exacto.nombre}. Se actualizará y comparará su lista.`;
       estadoProv.className = "text-[11px] font-extrabold text-emerald-700";
     } else {
       estadoProv.textContent = `✦ Nuevo proveedor: "${raw.toUpperCase()}". Se creará automáticamente al subir el Excel.`;
@@ -519,7 +553,7 @@ export async function mount(root, state) {
     sugProv.innerHTML = coincidencias.slice(0, 12).map((p) => `
       <button type="button" class="btn-pick-prov w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100 flex items-center justify-between cursor-pointer" data-nombre="${encodeURIComponent(p.nombre)}">
         <span>${p.nombre}</span>
-        <span class="text-[10px] font-bold text-emerald-700">Registrado</span>
+        <span class="text-[10px] font-bold ${p.sinStock ? "text-sky-700" : "text-emerald-700"}">${p.sinStock ? "Sin stock" : "Registrado"}</span>
       </button>
     `).join("");
     sugProv.classList.remove("hidden");
@@ -528,6 +562,7 @@ export async function mount(root, state) {
   btnAbrirExcel.addEventListener("click", () => {
     panelProv.classList.toggle("hidden");
     if (!panelProv.classList.contains("hidden")) {
+      sinStockEditadoManual = false;
       inpProv.focus();
       renderSugerenciasProveedor();
     }
@@ -537,13 +572,24 @@ export async function mount(root, state) {
     panelProv.classList.add("hidden");
   });
 
-  inpProv.addEventListener("input", renderSugerenciasProveedor);
+  chkSinStock.addEventListener("change", () => {
+    sinStockEditadoManual = true;
+  });
+
+  inpProv.addEventListener("input", () => {
+    sinStockEditadoManual = false;
+    renderSugerenciasProveedor();
+  });
   inpProv.addEventListener("focus", renderSugerenciasProveedor);
 
   sugProv.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-pick-prov");
     if (!btn) return;
-    inpProv.value = decodeURIComponent(btn.dataset.nombre || "");
+    const nomSel = decodeURIComponent(btn.dataset.nombre || "");
+    inpProv.value = nomSel;
+    sinStockEditadoManual = false;
+    const pr = proveedores.find((p) => p.nombre === nomSel);
+    chkSinStock.checked = Boolean(pr?.sinStock);
     renderSugerenciasProveedor();
     sugProv.classList.add("hidden");
   });
@@ -565,6 +611,7 @@ export async function mount(root, state) {
       if (parecido) {
         if (confirm(`¿Te refieres al proveedor ya registrado "${parecido.nombre}"?\n\nPulsa ACEPTAR para usar "${parecido.nombre}" o CANCELAR para crear "${nombreLimpio}" como nuevo.`)) {
           inpProv.value = parecido.nombre;
+          if (!sinStockEditadoManual) chkSinStock.checked = Boolean(parecido.sinStock);
           proveedorActivoSubida = parecido.nombre;
           fileInput.click();
           return;
@@ -622,19 +669,27 @@ export async function mount(root, state) {
     const boxDetalle = root.querySelector("#boxCambiosDetalle");
 
     const crucesInteligentes = Number(r.crucesInteligentes || 0);
+    const tagSinStock = r.noIncluyeStock ? " • Modo: Sin stock (solo costos)" : "";
     root.querySelector("#metaUltimaAct").textContent =
-      `Proveedor: ${r.proveedor || "GENERAL"} • Archivo: ${r.archivo || "Excel"} • Fecha: ${r.fechaIso || "---"}${crucesInteligentes > 0 ? ` • ${crucesInteligentes} cruce(s) inteligente(s)` : ""}`;
+      `Proveedor: ${r.proveedor || "GENERAL"} • Archivo: ${r.archivo || "Excel"} • Fecha: ${r.fechaIso || "---"}${tagSinStock}${crucesInteligentes > 0 ? ` • ${crucesInteligentes} cruce(s) inteligente(s)` : ""}`;
 
     if (r.esCargaInicial) {
       boxInicial.classList.remove("hidden");
       boxDetalle.classList.add("hidden");
-      boxInicial.innerHTML = `
-        <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial de ${r.proveedor}</div>
-        <div>
-          Se registraron <strong>${r.totalCargados || 0} productos</strong> con su precio costo, <strong>Almacén en 0</strong> (para controlarlo manualmente en Conteo) y el <strong>stock de Planta</strong> enviado en el Excel.
-          Al volver a actualizar a este proveedor más adelante, verás aquí las novedades de Planta sin tocar tu stock de Almacén.
-        </div>
-      `;
+      boxInicial.innerHTML = r.noIncluyeStock
+        ? `
+          <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial (Sin Stock) de ${r.proveedor}</div>
+          <div>
+            Se registraron <strong>${r.totalCargados || 0} productos</strong> solo con su precio costo, <strong>Almacén en 0</strong> y habilitados en Caja y Cotizaciones como <strong>Sin stock</strong>.
+          </div>
+        `
+        : `
+          <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial de ${r.proveedor}</div>
+          <div>
+            Se registraron <strong>${r.totalCargados || 0} productos</strong> con su precio costo, <strong>Almacén en 0</strong> (para controlarlo manualmente en Conteo) y el <strong>stock de Planta</strong> enviado en el Excel.
+            Al volver a actualizar a este proveedor más adelante, verás aquí las novedades de Planta sin tocar tu stock de Almacén.
+          </div>
+        `;
       return;
     }
 
@@ -719,8 +774,12 @@ export async function mount(root, state) {
       .filter((p) => {
         if (cat && (p.categoria || "SIN CATEGORÍA") !== cat) return false;
         if (prov && (p.proveedor || "") !== prov) return false;
-        const stockActual = origen === "almacen" ? (p.stockAlmacen ?? 0) : (p.stockPlanta ?? 0);
-        if (soloConStock && stockActual <= 0) return false;
+        if (soloConStock) {
+          const disponible = origen === "almacen"
+            ? Number(p.stockAlmacen || 0) > 0
+            : (Boolean(p.plantaSinStock) || Number(p.stockPlanta || 0) > 0);
+          if (!disponible) return false;
+        }
         if (q) {
           const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${p.proveedor || ""}`.toLowerCase();
           if (!txt.includes(q)) return false;
@@ -734,10 +793,25 @@ export async function mount(root, state) {
     const costo = Number(p.costoUsd || 0);
     const pMayor = (costo * fMayor).toFixed(2);
     const pDetal = (costo * fDetal).toFixed(2);
+    const esSinStockPlanta = origen === "planta" && Boolean(p.plantaSinStock);
     const stock = origen === "almacen" ? (p.stockAlmacen ?? 0) : (p.stockPlanta ?? 0);
     const colorStock = stock > 0
       ? (origen === "almacen" ? "text-emerald-700" : "text-sky-700")
       : "text-slate-400";
+
+    const bloqueStock = esSinStockPlanta
+      ? `
+        <div>
+          <div class="text-[9px] font-extrabold uppercase text-slate-400">Planta</div>
+          <div class="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">Sin stock</div>
+        </div>
+      `
+      : `
+        <div>
+          <div class="text-[9px] font-extrabold uppercase text-slate-400">${origen === "almacen" ? "Almacén" : "Planta"}</div>
+          <div class="font-mono-ve text-sm font-extrabold ${colorStock}">${stock}</div>
+        </div>
+      `;
 
     return `
       <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -751,10 +825,7 @@ export async function mount(root, state) {
           <div class="text-xs font-semibold text-slate-800 mt-0.5">${p.descripcion || ""}</div>
         </div>
         <div class="flex items-center gap-3 text-right">
-          <div>
-            <div class="text-[9px] font-extrabold uppercase text-slate-400">${origen === "almacen" ? "Almacén" : "Planta"}</div>
-            <div class="font-mono-ve text-sm font-extrabold ${colorStock}">${stock}</div>
-          </div>
+          ${bloqueStock}
           <div class="pl-2 border-l border-slate-200">
             <div class="text-[10px] font-bold text-slate-500">Detal: <span class="font-mono-ve text-slate-900 font-extrabold">$${pDetal}</span></div>
             <div class="text-[10px] font-bold text-slate-400">Mayor: <span class="font-mono-ve text-slate-700">$${pMayor}</span></div>
@@ -813,6 +884,7 @@ export async function mount(root, state) {
 
     const provNombre = (proveedorActivoSubida || inpProv.value.trim() || "GENERAL").toUpperCase();
     const provId = normalizarIdProveedor(provNombre) || "GENERAL";
+    const noIncluyeStock = Boolean(chkSinStock.checked);
 
     const progWrap = root.querySelector("#progExcelWrap");
     const progBar = root.querySelector("#progExcelBar");
@@ -847,9 +919,13 @@ export async function mount(root, state) {
       );
       const esCargaInicial = productosDelProveedor.length === 0;
 
-      const msg = esCargaInicial
-        ? `Carga Inicial de Planta para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos con su stock de Planta y se crearán en Almacén en 0 para contarlos manualmente. ¿Continuar?`
-        : `Actualizar Planta para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos. Tu stock manual de Almacén NO se modificará; solo se crearán en 0 los productos nuevos que no existían. ¿Continuar?`;
+      const msg = noIncluyeStock
+        ? (esCargaInicial
+            ? `Carga Inicial SIN STOCK para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos solo con su costo (habilitados en Caja y Cotizaciones como "Sin stock") y creados en Almacén en 0. ¿Continuar?`
+            : `Actualizar Lista SIN STOCK para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos solo con su costo (habilitados en Caja y Cotizaciones como "Sin stock"). Los que ya no vengan en este Excel se deshabilitarán de Planta. Tu stock manual de Almacén NO se modificará. ¿Continuar?`)
+        : (esCargaInicial
+            ? `Carga Inicial de Planta para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos con su stock de Planta y se crearán en Almacén en 0 para contarlos manualmente. ¿Continuar?`
+            : `Actualizar Planta para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos. Tu stock manual de Almacén NO se modificará; solo se crearán en 0 los productos nuevos que no existían. ¿Continuar?`);
 
       if (!confirm(msg)) {
         progWrap.classList.add("hidden");
@@ -861,6 +937,7 @@ export async function mount(root, state) {
       await setDoc(doc(refs.proveedores(), provId), {
         id: provId,
         nombre: provNombre,
+        sinStock: noIncluyeStock,
         ultimaActualizacionIso: fechaLocalHoy,
         actualizadoEn: serverTimestamp()
       }, { merge: true });
@@ -887,7 +964,9 @@ export async function mount(root, state) {
 
         const prevCosto = Number(prev?.costoUsd || 0);
         const nuevoCosto = Number(it.costoUsd || 0);
-        const prevPlanta = Number(prev?.stockPlanta || 0);
+        const prevDisponiblePlanta = Boolean(prev?.plantaSinStock) || Number(prev?.stockPlanta || 0) > 0;
+        const nuevoStockPlanta = noIncluyeStock ? 0 : it.stockPlanta;
+        const nuevoDisponiblePlanta = noIncluyeStock ? true : nuevoStockPlanta > 0;
 
         if (!esCargaInicial) {
           if (!prev) {
@@ -908,13 +987,13 @@ export async function mount(root, state) {
               });
             }
 
-            if (prevPlanta <= 0 && it.stockPlanta > 0) {
+            if (!prevDisponiblePlanta && nuevoDisponiblePlanta) {
               llegaron.push({
                 codigo: prev.codigo || it.codigo,
                 descripcion: it.descripcion || prev.descripcion,
                 costoUsd: nuevoCosto
               });
-            } else if (prevPlanta > 0 && it.stockPlanta <= 0) {
+            } else if (prevDisponiblePlanta && !nuevoDisponiblePlanta) {
               agotados.push({
                 codigo: prev.codigo || it.codigo,
                 descripcion: it.descripcion || prev.descripcion
@@ -923,13 +1002,14 @@ export async function mount(root, state) {
           }
         }
 
-        operaciones.push({ targetId, prev, it });
+        operaciones.push({ targetId, prev, it, nuevoStockPlanta });
       }
 
       const faltantesEnExcel = [];
       if (!esCargaInicial) {
         for (const prev of productosDelProveedor) {
-          if (!idsVistosEnExcel.has(prev.id) && Number(prev.stockPlanta || 0) > 0) {
+          const prevDisp = Boolean(prev.plantaSinStock) || Number(prev.stockPlanta || 0) > 0;
+          if (!idsVistosEnExcel.has(prev.id) && prevDisp) {
             faltantesEnExcel.push(prev);
             agotados.push({
               codigo: prev.codigo || prev.id,
@@ -956,7 +1036,7 @@ export async function mount(root, state) {
       for (let i = 0; i < operaciones.length; i += LOTE) {
         const slice = operaciones.slice(i, i + LOTE);
         const batch = writeBatch(db);
-        for (const { targetId, prev, it } of slice) {
+        for (const { targetId, prev, it, nuevoStockPlanta } of slice) {
           const payload = {
             codigo: it.sinCodigo && prev?.codigo ? prev.codigo : it.codigo,
             descripcion: it.descripcion,
@@ -965,7 +1045,8 @@ export async function mount(root, state) {
             proveedor: provNombre,
             proveedorId: provId,
             costoUsd: it.costoUsd,
-            stockPlanta: it.stockPlanta,
+            stockPlanta: nuevoStockPlanta,
+            plantaSinStock: noIncluyeStock,
             actualizadoEn: serverTimestamp()
           };
 
@@ -986,7 +1067,11 @@ export async function mount(root, state) {
           const slice = faltantesEnExcel.slice(i, i + LOTE);
           const batch = writeBatch(db);
           for (const p of slice) {
-            batch.set(doc(colRef, p.id), { stockPlanta: 0, actualizadoEn: serverTimestamp() }, { merge: true });
+            batch.set(doc(colRef, p.id), {
+              stockPlanta: 0,
+              plantaSinStock: false,
+              actualizadoEn: serverTimestamp()
+            }, { merge: true });
           }
           await batch.commit();
           hechas += slice.length;
@@ -1001,6 +1086,7 @@ export async function mount(root, state) {
         fechaIso: fechaLocalHoy,
         actualizadoTs: Date.now(),
         origenActualizado: "planta",
+        noIncluyeStock,
         esCargaInicial,
         totalCargados: itemsExcel.length,
         crucesInteligentes,
@@ -1023,8 +1109,10 @@ export async function mount(root, state) {
       progWrap.classList.add("hidden");
       alert(
         esCargaInicial
-          ? `¡Carga inicial de ${provNombre} lista!\n• ${itemsExcel.length} productos registrados en Planta y creados en Almacén en 0 para contar.`
-          : `¡Planta actualizada para ${provNombre}!\n• Nuevos en Almacén (en 0): ${nuevos.length}\n• Subieron de precio costo: ${subieronPrecio.length}\n• No había y ahora sí en Planta: ${llegaron.length}\n• Había y ya no hay en Planta: ${agotados.length}` +
+          ? (noIncluyeStock
+              ? `¡Carga inicial SIN STOCK de ${provNombre} lista!\n• ${itemsExcel.length} productos cargados solo con costo y habilitados en Caja y Cotizaciones.`
+              : `¡Carga inicial de ${provNombre} lista!\n• ${itemsExcel.length} productos registrados en Planta y creados en Almacén en 0 para contar.`)
+          : `¡Planta actualizada para ${provNombre}${noIncluyeStock ? " (Sin Stock)" : ""}!\n• Nuevos en Almacén (en 0): ${nuevos.length}\n• Subieron de precio costo: ${subieronPrecio.length}\n• No había y ahora sí en Planta: ${llegaron.length}\n• Había y ya no hay en Planta: ${agotados.length}` +
             (crucesInteligentes > 0 ? `\n• Cruces inteligentes: ${crucesInteligentes}` : "")
       );
       state.invalidarCacheCatalogo?.();
