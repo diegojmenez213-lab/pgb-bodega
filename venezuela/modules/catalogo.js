@@ -104,6 +104,205 @@ function parseNumero(val) {
   return Number.isFinite(n) ? n : 0;
 }
 
+function resumenItemsAlerta(lista = [], max = 5) {
+  if (!lista.length) return "";
+  const lineas = lista.slice(0, max).map((x) => {
+    const desc = String(x.descripcion || "").slice(0, 42);
+    const costo = x.costoUsd !== undefined ? ` ($${Number(x.costoUsd || 0).toFixed(2)})` : "";
+    return `   - ${x.codigo}: ${desc}${costo}`;
+  });
+  if (lista.length > max) {
+    lineas.push(`   ... y ${lista.length - max} más (ver panel de Novedades).`);
+  }
+  return "\n" + lineas.join("\n");
+}
+
+/* ===== Lector de colores de celdas Excel y leyenda predeterminada Global ===== */
+const LEYENDA_DEFAULT_COLORES = {
+  AMARILLO: { etiqueta: "Mercancía Disponible", disponible: true },
+  VERDE: { etiqueta: "Productos Nuevos", disponible: true },
+  AZUL: { etiqueta: "Promo", disponible: true },
+  SIN_COLOR: { etiqueta: "Agotado", disponible: false },
+  ROJO: { etiqueta: "Agotado", disponible: false },
+  NARANJA: { etiqueta: "Especial", disponible: true },
+  MORADO: { etiqueta: "Especial", disponible: true },
+  GRIS: { etiqueta: "Sin definir", disponible: false },
+  OSCURO: { etiqueta: "Sin definir", disponible: false }
+};
+
+const OFFICE_THEME_FALLBACK = [
+  "000000", "FFFFFF", "0E2841", "E8E8E8",
+  "156082", "E97132", "196B24", "0F9ED5",
+  "A02B93", "4EA72E", "467886", "96607D"
+];
+
+const EXCEL_INDEXED_COLORS = {
+  0: "000000", 1: "FFFFFF", 2: "FF0000", 3: "00FF00", 4: "0000FF", 5: "FFFF00", 6: "FF00FF", 7: "00FFFF",
+  8: "000000", 9: "FFFFFF", 10: "FF0000", 11: "00FF00", 12: "0000FF", 13: "FFFF00", 14: "FF00FF", 15: "00FFFF",
+  16: "800000", 17: "008000", 18: "000080", 19: "808000", 20: "800080", 21: "008080", 22: "C0C0C0", 23: "808080",
+  24: "9999FF", 25: "993366", 26: "FFFFCC", 27: "CCFFFF", 28: "660066", 29: "FF8080", 30: "0066CC", 31: "CCCCFF",
+  32: "000080", 33: "FF00FF", 34: "FFFF00", 35: "00FFFF", 36: "800080", 37: "800000", 38: "008080", 39: "0000FF",
+  40: "00CCFF", 41: "CCFFFF", 42: "CCFFCC", 43: "FFFF99", 44: "99CCFF", 45: "FF99CC", 46: "CC99FF", 47: "FFCC99",
+  48: "3366FF", 49: "33CCCC", 50: "99CC00", 51: "FFCC00", 52: "FF9900", 53: "FF6600", 54: "666699", 55: "969696",
+  56: "003366", 57: "339966", 58: "003300", 59: "333300", 60: "993300", 61: "993366", 62: "333399", 63: "333333"
+};
+
+function rgbAHsl(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h *= 60;
+  }
+
+  return { h, s: s * 100, l: l * 100 };
+}
+
+function aplicarTintHex(hex6, tint) {
+  const t = Number(tint || 0);
+  if (!hex6 || hex6.length !== 6 || !t) return hex6;
+  const canales = [
+    parseInt(hex6.slice(0, 2), 16),
+    parseInt(hex6.slice(2, 4), 16),
+    parseInt(hex6.slice(4, 6), 16)
+  ].map((c) => {
+    const adj = t < 0 ? c * (1 + t) : c + (255 - c) * t;
+    return Math.max(0, Math.min(255, Math.round(adj)))
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  });
+  return canales.join("");
+}
+
+function resolverColorHexDesdeObj(colorObj, wb) {
+  if (!colorObj) return "";
+
+  if (colorObj.rgb) {
+    const raw = String(colorObj.rgb).replace(/^#/, "").trim().toUpperCase();
+    if (!raw || raw === "00000000") return "";
+    const hex6 = raw.length === 8 ? raw.slice(2) : raw.length === 6 ? raw : "";
+    return hex6 ? aplicarTintHex(hex6, colorObj.tint) : "";
+  }
+
+  if (colorObj.theme !== undefined && colorObj.theme !== null) {
+    const idx = Number(colorObj.theme);
+    const remap = { 0: 1, 1: 0, 2: 3, 3: 2 };
+    const si = remap[idx] !== undefined ? remap[idx] : idx;
+    const scheme = wb?.Themes?.themeElements?.clrScheme;
+    let base = "";
+    if (Array.isArray(scheme) && scheme[si]?.rgb) {
+      base = String(scheme[si].rgb).replace(/^#/, "").toUpperCase().slice(-6);
+    } else if (OFFICE_THEME_FALLBACK[si]) {
+      base = OFFICE_THEME_FALLBACK[si];
+    }
+    return base ? aplicarTintHex(base, colorObj.tint) : "";
+  }
+
+  if (colorObj.indexed !== undefined && colorObj.indexed !== null) {
+    const idx = Number(colorObj.indexed);
+    if (idx === 64 || idx === 65) return "";
+    return EXCEL_INDEXED_COLORS[idx] || "";
+  }
+
+  return "";
+}
+
+function clasificarColorHex(hex6) {
+  if (!hex6 || hex6.length !== 6) {
+    return { grupo: "SIN_COLOR", nombre: "Sin color / Blanco", hex: "#FFFFFF" };
+  }
+  const up = hex6.toUpperCase();
+  if (up === "FFFFFF") {
+    return { grupo: "SIN_COLOR", nombre: "Sin color / Blanco", hex: "#FFFFFF" };
+  }
+  if (up === "000000") {
+    return { grupo: "OSCURO", nombre: "Negro / Oscuro", hex: "#1E293B" };
+  }
+
+  const r = parseInt(up.slice(0, 2), 16);
+  const g = parseInt(up.slice(2, 4), 16);
+  const b = parseInt(up.slice(4, 6), 16);
+  const { h, s, l } = rgbAHsl(r, g, b);
+
+  if (l >= 95 || (s < 12 && l >= 90)) {
+    return { grupo: "SIN_COLOR", nombre: "Sin color / Blanco", hex: "#FFFFFF" };
+  }
+  if (s < 14) {
+    return { grupo: "GRIS", nombre: "Gris", hex: `#${up}` };
+  }
+  if (h < 18 || h >= 330) {
+    return { grupo: "ROJO", nombre: "Rojo / Rosado", hex: `#${up}` };
+  }
+  if (h < 45) {
+    return { grupo: "NARANJA", nombre: "Naranja", hex: `#${up}` };
+  }
+  if (h < 72) {
+    return { grupo: "AMARILLO", nombre: "Amarillo", hex: `#${up}` };
+  }
+  if (h < 165) {
+    return { grupo: "VERDE", nombre: "Verde", hex: `#${up}` };
+  }
+  if (h < 255) {
+    return { grupo: "AZUL", nombre: "Celeste / Azul", hex: `#${up}` };
+  }
+  return { grupo: "MORADO", nombre: "Morado / Lila", hex: `#${up}` };
+}
+
+function extraerColorCelda(cell, wb) {
+  if (!cell || !cell.s) return null;
+  const fill = cell.s.fill || cell.s;
+  const pt = String(fill.patternType || "").toLowerCase();
+  if (pt === "none" || pt === "gray125") return null;
+  if (!pt && !fill.fgColor && !fill.bgColor) return null;
+
+  const hex = resolverColorHexDesdeObj(fill.fgColor, wb) ||
+    (pt === "solid" ? resolverColorHexDesdeObj(fill.bgColor, wb) : "");
+  if (!hex) return null;
+
+  return clasificarColorHex(hex);
+}
+
+function extraerColorFila(XLSX, sheet, rReal, cInicio, totalCols, wb) {
+  const maxCols = Math.min(totalCols, 10);
+  let colorRespaldo = { grupo: "SIN_COLOR", nombre: "Sin color / Blanco", hex: "#FFFFFF" };
+
+  for (let c = 0; c < maxCols; c++) {
+    const addr = XLSX.utils.encode_cell({ r: rReal, c: cInicio + c });
+    const cell = sheet[addr];
+    if (!cell) continue;
+    const info = extraerColorCelda(cell, wb);
+    if (info && info.grupo !== "SIN_COLOR") {
+      return info;
+    }
+    if (info) colorRespaldo = info;
+  }
+  return colorRespaldo;
+}
+
+function inferirModoProveedor(nombreRaw, provRegistrado = null) {
+  if (provRegistrado) {
+    if (provRegistrado.modoLista) return provRegistrado.modoLista;
+    if (provRegistrado.usaColores) return "colores";
+    if (provRegistrado.sinStock) return "sin_stock";
+  }
+  const n = normalizarTexto(nombreRaw || provRegistrado?.nombre || "");
+  if (n.includes("global")) return "colores";
+  if (n === "adg" || n.startsWith("adg ") || n.endsWith(" adg")) return "sin_stock";
+  return "normal";
+}
+
 const STOPWORDS = new Set([
   "de", "del", "la", "el", "los", "las", "para", "con", "sin", "en", "por", "tipo", "und", "pza", "unidad"
 ]);
@@ -237,7 +436,7 @@ function crearIndiceExistentes(productosExistentes) {
   return { buscarCoincidencia };
 }
 
-function mapearFilaExcel(row, proveedorForzado = "", categoriaRespaldo = "") {
+function mapearFilaExcel(row, proveedorForzado = "", categoriaRespaldo = "", colorInfo = null) {
   const keys = Object.keys(row);
   const buscar = (patrones) => {
     const k = keys.find((key) => {
@@ -307,12 +506,17 @@ function mapearFilaExcel(row, proveedorForzado = "", categoriaRespaldo = "") {
     proveedor: provFinal,
     proveedorId: provId,
     costoUsd,
-    stockPlanta
+    stockPlanta,
+    colorGrupo: colorInfo?.grupo || "SIN_COLOR",
+    colorNombre: colorInfo?.nombre || "Sin color / Blanco",
+    colorHex: colorInfo?.hex || "#FFFFFF"
   };
 }
 
-function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "") {
-  const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null) {
+  if (!sheet || !sheet["!ref"]) return [];
+  const range = XLSX.utils.decode_range(sheet["!ref"]);
+  const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", range });
   if (!matriz.length) return [];
 
   const patronesEncabezado = [
@@ -344,6 +548,7 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "") {
 
   const items = [];
   let categoriaActual = "";
+  const totalCols = Math.max(headers.length, range.e.c - range.s.c + 1);
 
   for (let r = filaHeaderIdx + 1; r < matriz.length; r++) {
     const fila = matriz[r];
@@ -354,7 +559,10 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "") {
       obj[h] = fila[cIdx];
     });
 
-    const item = mapearFilaExcel(obj, proveedorForzado, categoriaActual);
+    const rReal = range.s.r + r;
+    const colorInfo = extraerColorFila(XLSX, sheet, rReal, range.s.c, totalCols, wb);
+    const item = mapearFilaExcel(obj, proveedorForzado, categoriaActual, colorInfo);
+
     if (item && item.id) {
       items.push(item);
     } else {
@@ -428,7 +636,7 @@ export async function mount(root, state) {
                 id="inpProveedorExcel"
                 type="text"
                 autocomplete="off"
-                placeholder="Escribe el nombre del proveedor (ej. GLOBAL DIESEL)..."
+                placeholder="Escribe el nombre del proveedor (ej. GLOBAL DIESEL o ADG)..."
                 class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none focus:border-slate-950"
               />
               <div id="sugerenciasProv" class="hidden mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-40 overflow-y-auto divide-y divide-slate-100"></div>
@@ -438,15 +646,26 @@ export async function mount(root, state) {
             </button>
           </div>
 
-          <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-300 cursor-pointer select-none">
-            <input id="chkExcelSinStock" type="checkbox" class="mt-0.5 w-4 h-4 cursor-pointer shrink-0" />
-            <div class="text-[11px] leading-snug">
-              <div class="font-extrabold text-slate-900">No incluye stock (solo lista de costos / precios)</div>
-              <div class="text-slate-500 font-semibold">
-                Activa esta casilla si el proveedor no envía cantidades. Los productos se cargarán solo con su costo y aparecerán habilitados en Caja y Cotizaciones como <strong>Sin stock</strong>.
-              </div>
+          <!-- Selector del tipo de lista del proveedor -->
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+              Tipo de lista de este proveedor (se guarda como predeterminado)
             </div>
-          </label>
+            <div id="selectorModoExcel" class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              <button type="button" data-modo="normal" class="btn-modo-excel p-2 rounded-xl border text-left cursor-pointer transition">
+                <div class="text-xs font-extrabold">Con stock (Normal)</div>
+                <div class="text-[10px] opacity-80">El Excel trae columna de cantidades</div>
+              </button>
+              <button type="button" data-modo="sin_stock" class="btn-modo-excel p-2 rounded-xl border text-left cursor-pointer transition">
+                <div class="text-xs font-extrabold">No incluye stock</div>
+                <div class="text-[10px] opacity-80">Solo costos (ej. ADG) • Visible en Caja</div>
+              </button>
+              <button type="button" data-modo="colores" class="btn-modo-excel p-2 rounded-xl border text-left cursor-pointer transition">
+                <div class="text-xs font-extrabold">Por colores (Global)</div>
+                <div class="text-[10px] opacity-80">Confirma leyenda de colores al subir</div>
+              </button>
+            </div>
+          </div>
 
           <div id="estadoProvBadge" class="text-[11px] font-bold text-slate-500">
             Escribe la primera letra para ver proveedores registrados y evitar duplicados.
@@ -514,6 +733,14 @@ export async function mount(root, state) {
             </div>
           </div>
         </div>
+
+        <!-- Barra de Filtro por Colores (Solo Planta cuando hay productos con colores) -->
+        <div id="bloqueColoresPlanta" class="hidden pt-2 border-t border-slate-200 space-y-2">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+            Filtro por Colores de Planta
+          </div>
+          <div id="chipsColoresPlanta" class="flex flex-wrap gap-1.5"></div>
+        </div>
       </div>
 
       <!-- Barra flotante de selección múltiple (Almacén) -->
@@ -544,23 +771,23 @@ export async function mount(root, state) {
           <div id="resumenBadgesCambios" class="flex flex-wrap gap-1.5 text-[11px] font-extrabold"></div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-            <div class="bg-white rounded-xl border border-amber-300 p-2.5 space-y-1">
-              <div class="font-extrabold text-amber-900">📈 Subieron de Precio Costo</div>
-              <div id="listSubieronPrecio" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
-            </div>
-
             <div class="bg-white rounded-xl border border-emerald-200 p-2.5 space-y-1">
-              <div class="font-extrabold text-emerald-800">✦ Productos Nuevos (creados en Almacén en 0)</div>
+              <div id="titNuevosPlanta" class="font-extrabold text-emerald-800">✦ Productos Nuevos (creados en Almacén en 0)</div>
               <div id="listNuevosPlanta" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
             </div>
 
+            <div class="bg-white rounded-xl border border-amber-300 p-2.5 space-y-1">
+              <div id="titSubieronPrecio" class="font-extrabold text-amber-900">📈 Subieron de Precio Costo</div>
+              <div id="listSubieronPrecio" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
+            </div>
+
             <div class="bg-white rounded-xl border border-sky-200 p-2.5 space-y-1">
-              <div class="font-extrabold text-sky-800">↑ No Había en Planta y Ahora Sí</div>
+              <div id="titLlegaronPlanta" class="font-extrabold text-sky-800">↑ No Había en Planta y Ahora Sí</div>
               <div id="listLlegaronPlanta" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
             </div>
 
             <div class="bg-white rounded-xl border border-rose-200 p-2.5 space-y-1">
-              <div class="font-extrabold text-rose-800">↓ Había en Planta y Ya No Hay</div>
+              <div id="titAgotadosPlanta" class="font-extrabold text-rose-800">↓ Había en Planta y Ya No Hay</div>
               <div id="listAgotadosPlanta" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
             </div>
           </div>
@@ -605,7 +832,7 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 2: Mover producto(s) a una ubicación (desde flecha ➜ o selección múltiple) -->
+    <!-- Modal 2: Mover producto(s) a una ubicación -->
     <div id="modalMoverUbic" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
       <div class="bg-white w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2">
@@ -688,6 +915,36 @@ export async function mount(root, state) {
         </div>
       </div>
     </div>
+
+    <!-- Modal 4: Confirmar leyenda de colores del Excel -->
+    <div id="modalColoresExcel" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
+      <div class="bg-white w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-800">Confirmar leyenda de colores</div>
+            <h3 id="titModalColores" class="text-sm font-extrabold text-slate-950 truncate">Proveedor</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              Confirma qué significa cada color (puedes borrar y cambiar el nombre si varió) y deja marcada la casilla en los que están <strong>disponibles en Caja</strong>.
+            </p>
+          </div>
+          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
+        </div>
+
+        <div id="listaColoresExcel" class="p-4 space-y-2.5 overflow-y-auto flex-1"></div>
+
+        <div class="p-3.5 border-t border-slate-200 bg-slate-50 space-y-2.5">
+          <div id="resumenModalColores" class="flex items-center justify-between text-xs font-extrabold"></div>
+          <div class="flex items-center justify-end gap-2">
+            <button type="button" class="btn-cerrar-modal px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">
+              Cancelar
+            </button>
+            <button id="btnConfirmarColoresExcel" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+              Confirmar y guardar catálogo →
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 
   let productos = [];
@@ -698,14 +955,19 @@ export async function mount(root, state) {
   let reportesPorProv = new Map();
   let provReporteActivo = null;
   let origen = "almacen";
-  let modoAgrupar = "categoria"; // "categoria" | "ubicacion"
+  let modoAgrupar = "categoria";
   let modoSeleccion = false;
   let seleccionados = new Set();
   let moverObjetivosIds = [];
   let ubicDestinoAnadir = "";
   let seleccionadosModalAnadir = new Set();
   let proveedorActivoSubida = "";
-  let sinStockEditadoManual = false;
+  let modoCargaExcel = "normal"; // "normal" | "sin_stock" | "colores"
+  let modoCargaEditadoManual = false;
+  let colorFiltroPlanta = "";
+  let cargaColoresPendiente = null;
+  let coloresElegidosModal = new Set();
+  let coloresEtiquetasModal = new Map();
   let cargando = false;
   let guardandoUbic = false;
 
@@ -718,7 +980,7 @@ export async function mount(root, state) {
   const btnRecargar = root.querySelector("#btnRecargarCat");
   const panelProv = root.querySelector("#panelSelectorProveedor");
   const inpProv = root.querySelector("#inpProveedorExcel");
-  const chkSinStock = root.querySelector("#chkExcelSinStock");
+  const selectorModoExcelEl = root.querySelector("#selectorModoExcel");
   const sugProv = root.querySelector("#sugerenciasProv");
   const estadoProv = root.querySelector("#estadoProvBadge");
   const fileInput = root.querySelector("#fileExcelCat");
@@ -730,6 +992,8 @@ export async function mount(root, state) {
   const bloqueUbicAlmacen = root.querySelector("#bloqueUbicacionesAlmacen");
   const chipsUbicEl = root.querySelector("#chipsUbicaciones");
   const bannerUbicEl = root.querySelector("#bannerUbicActiva");
+  const bloqueColoresPlanta = root.querySelector("#bloqueColoresPlanta");
+  const chipsColoresPlantaEl = root.querySelector("#chipsColoresPlanta");
   const barraSelMasiva = root.querySelector("#barraSeleccionMasiva");
   const contEl = root.querySelector("#contenedorCat");
   const panelCambios = root.querySelector("#panelCambiosPlanta");
@@ -745,6 +1009,25 @@ export async function mount(root, state) {
   const chkModalSoloStock = root.querySelector("#chkModalSoloStock");
   const chkModalSoloSinUbic = root.querySelector("#chkModalSoloSinUbic");
   const listaModalAnadir = root.querySelector("#listaModalAnadir");
+  const modalColoresExcel = root.querySelector("#modalColoresExcel");
+  const listaColoresExcel = root.querySelector("#listaColoresExcel");
+
+  function renderSelectorModoExcel() {
+    selectorModoExcelEl.querySelectorAll(".btn-modo-excel").forEach((btn) => {
+      const activo = btn.dataset.modo === modoCargaExcel;
+      btn.className = activo
+        ? "btn-modo-excel p-2 rounded-xl border-2 text-left cursor-pointer transition bg-slate-950 text-white border-slate-950"
+        : "btn-modo-excel p-2 rounded-xl border text-left cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500";
+    });
+  }
+
+  selectorModoExcelEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-modo-excel");
+    if (!btn) return;
+    modoCargaExcel = btn.dataset.modo || "normal";
+    modoCargaEditadoManual = true;
+    renderSelectorModoExcel();
+  });
 
   function obtenerUbicacionesUnicas() {
     const set = new Set();
@@ -800,7 +1083,7 @@ export async function mount(root, state) {
     const ids = Array.from(new Set(idsArray.filter(Boolean)));
     if (!ids.length) return false;
 
-    const destino = normalizarUbicacion(destinoRaw); // "" significa quitar ubicación
+    const destino = normalizarUbicacion(destinoRaw);
     guardandoUbic = true;
 
     try {
@@ -848,12 +1131,15 @@ export async function mount(root, state) {
     modalCrearUbic.classList.add("hidden");
     modalMoverUbic.classList.add("hidden");
     modalAnadirProds.classList.add("hidden");
+    modalColoresExcel.classList.add("hidden");
+    cargaColoresPendiente = null;
+    root.querySelector("#progExcelWrap")?.classList.add("hidden");
   }
 
   root.querySelectorAll(".btn-cerrar-modal").forEach((b) => {
     b.addEventListener("click", cerrarTodosModales);
   });
-  [modalCrearUbic, modalMoverUbic, modalAnadirProds].forEach((m) => {
+  [modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel].forEach((m) => {
     m.addEventListener("click", (e) => {
       if (e.target === m) cerrarTodosModales();
     });
@@ -1030,6 +1316,147 @@ export async function mount(root, state) {
     setTimeout(() => busqModalAnadir.focus(), 40);
   }
 
+  function actualizarResumenModalColores() {
+    if (!cargaColoresPendiente) return;
+    const { resumenColores, itemsExcel } = cargaColoresPendiente;
+    let dispCount = 0;
+    let ocultosCount = 0;
+    for (const c of resumenColores) {
+      if (coloresElegidosModal.has(c.grupo)) dispCount += c.cantidad;
+      else ocultosCount += c.cantidad;
+    }
+    root.querySelector("#resumenModalColores").innerHTML = `
+      <span class="text-emerald-800">Disponibles: ${dispCount}</span>
+      <span class="text-slate-500">Ocultos (0): ${ocultosCount}</span>
+      <span class="text-slate-900">Total: ${itemsExcel.length}</span>
+    `;
+  }
+
+  function renderModalColoresExcel() {
+    if (!cargaColoresPendiente) return;
+    const { resumenColores } = cargaColoresPendiente;
+
+    listaColoresExcel.innerHTML = resumenColores.map((c) => {
+      const checked = coloresElegidosModal.has(c.grupo);
+      const etiquetaVal = coloresEtiquetasModal.get(c.grupo) ?? c.nombre;
+      return `
+        <div
+          data-color-grupo="${c.grupo}"
+          class="fila-color-excel p-3 rounded-xl border-2 space-y-2 transition ${
+            checked ? "bg-emerald-50/70 border-emerald-500" : "bg-slate-50 border-slate-200"
+          }"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1">
+              <input type="checkbox" class="chk-color-excel w-4 h-4 cursor-pointer shrink-0" ${checked ? "checked" : ""} />
+              <span
+                class="w-5 h-5 rounded-md border border-slate-300 shrink-0 shadow-xs"
+                style="background:${c.hex}"
+              ></span>
+              <span class="text-xs font-extrabold text-slate-900 truncate">${escaparHtml(c.nombre)}</span>
+            </label>
+            <span class="font-mono-ve text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+              checked ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"
+            }">${c.cantidad} ítems</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-extrabold uppercase text-slate-500 shrink-0">Significa:</span>
+            <input
+              type="text"
+              maxlength="36"
+              value="${escaparHtml(etiquetaVal)}"
+              placeholder="Ej: ${escaparHtml(c.nombre)}"
+              class="inp-etiqueta-color flex-1 bg-white border border-slate-300 focus:border-slate-950 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-slate-900 outline-none"
+            />
+          </div>
+
+          <div class="flex items-center justify-between gap-2 text-[10px]">
+            <span class="font-bold ${checked ? "text-emerald-800" : "text-slate-500"}">
+              ${checked ? "✓ Disponible en Caja y Cotizaciones" : "✕ Quedará en 0 (oculto en Caja)"}
+            </span>
+            <span class="text-slate-400 truncate max-w-[50%]">Ej: ${escaparHtml(c.ejemplo)}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    actualizarResumenModalColores();
+  }
+
+  function abrirModalColoresExcel(contexto) {
+    cargaColoresPendiente = contexto;
+    const provReg = proveedores.find(
+      (p) => normalizarIdProveedor(p.nombre || p.id) === contexto.provId
+    );
+    const guardadosDisp = Array.isArray(provReg?.coloresDisponibles)
+      ? provReg.coloresDisponibles
+      : null;
+    const guardadosEtiq = (provReg?.coloresEtiquetas && typeof provReg.coloresEtiquetas === "object")
+      ? provReg.coloresEtiquetas
+      : {};
+
+    coloresElegidosModal = new Set();
+    coloresEtiquetasModal = new Map();
+
+    for (const c of contexto.resumenColores) {
+      const def = LEYENDA_DEFAULT_COLORES[c.grupo] || { etiqueta: c.nombre, disponible: c.grupo !== "SIN_COLOR" };
+
+      const estaDisp = guardadosDisp
+        ? guardadosDisp.includes(c.grupo)
+        : def.disponible;
+      if (estaDisp) coloresElegidosModal.add(c.grupo);
+
+      const etiqGuardada = String(guardadosEtiq[c.grupo] || "").trim();
+      coloresEtiquetasModal.set(c.grupo, etiqGuardada || def.etiqueta || c.nombre);
+    }
+
+    root.querySelector("#titModalColores").textContent = `${contexto.provNombre} • ${contexto.file.name}`;
+    renderModalColoresExcel();
+    modalColoresExcel.classList.remove("hidden");
+  }
+
+  listaColoresExcel.addEventListener("change", (e) => {
+    if (!e.target.classList.contains("chk-color-excel")) return;
+    const row = e.target.closest(".fila-color-excel");
+    if (!row) return;
+    const grp = row.dataset.colorGrupo;
+    if (e.target.checked) coloresElegidosModal.add(grp);
+    else coloresElegidosModal.delete(grp);
+    renderModalColoresExcel();
+  });
+
+  listaColoresExcel.addEventListener("input", (e) => {
+    if (!e.target.classList.contains("inp-etiqueta-color")) return;
+    const row = e.target.closest(".fila-color-excel");
+    if (!row) return;
+    const grp = row.dataset.colorGrupo;
+    coloresEtiquetasModal.set(grp, e.target.value);
+  });
+
+  root.querySelector("#btnConfirmarColoresExcel").addEventListener("click", async () => {
+    if (!cargaColoresPendiente) return;
+    const ctx = cargaColoresPendiente;
+    const elegidos = new Set(coloresElegidosModal);
+    const etiquetasFinales = {};
+    for (const c of ctx.resumenColores) {
+      const raw = String(coloresEtiquetasModal.get(c.grupo) || "").trim();
+      etiquetasFinales[c.grupo] = raw || c.nombre;
+    }
+
+    cargaColoresPendiente = null;
+    modalColoresExcel.classList.add("hidden");
+
+    await ejecutarGuardadoExcel({
+      ...ctx,
+      modoLista: "colores",
+      noIncluyeStock: true,
+      usaColores: true,
+      coloresDisponiblesSet: elegidos,
+      coloresEtiquetasObj: etiquetasFinales
+    });
+  });
+
   btnNuevaUbic.addEventListener("click", abrirModalCrearUbicacion);
 
   root.querySelector("#btnGuardarSoloUbic").addEventListener("click", async () => {
@@ -1199,6 +1626,13 @@ export async function mount(root, state) {
     render();
   });
 
+  chipsColoresPlantaEl.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-chip-color]");
+    if (!chip) return;
+    colorFiltroPlanta = decodeURIComponent(chip.dataset.chipColor || "");
+    render();
+  });
+
   contEl.addEventListener("click", (e) => {
     const btnAddGrupo = e.target.closest(".btn-add-ubic-grupo");
     if (btnAddGrupo) {
@@ -1241,8 +1675,9 @@ export async function mount(root, state) {
       ? proveedores.filter((p) => normalizarTexto(p.nombre).includes(norm))
       : proveedores;
 
-    if (exacto && !sinStockEditadoManual) {
-      chkSinStock.checked = Boolean(exacto.sinStock);
+    if (!modoCargaEditadoManual) {
+      modoCargaExcel = inferirModoProveedor(raw, exacto || null);
+      renderSelectorModoExcel();
     }
 
     if (!raw) {
@@ -1251,9 +1686,11 @@ export async function mount(root, state) {
         : "No hay proveedores aún. Escribe el nombre para crear el primero.";
       estadoProv.className = "text-[11px] font-bold text-slate-500";
     } else if (exacto) {
-      estadoProv.textContent = exacto.sinStock
-        ? `✓ Proveedor registrado: ${exacto.nombre} (lista sin stock). Se actualizarán sus costos.`
-        : `✓ Proveedor registrado: ${exacto.nombre}. Se actualizará y comparará su lista.`;
+      const m = inferirModoProveedor(exacto.nombre, exacto);
+      const descModo = m === "colores"
+        ? "lista por colores (Global)"
+        : (m === "sin_stock" ? "lista sin stock" : "con stock normal");
+      estadoProv.textContent = `✓ Proveedor registrado: ${exacto.nombre} (${descModo}).`;
       estadoProv.className = "text-[11px] font-extrabold text-emerald-700";
     } else {
       estadoProv.textContent = `✦ Nuevo proveedor: "${raw.toUpperCase()}". Se creará automáticamente al subir el Excel.`;
@@ -1265,19 +1702,22 @@ export async function mount(root, state) {
       return;
     }
 
-    sugProv.innerHTML = coincidencias.slice(0, 12).map((p) => `
-      <button type="button" class="btn-pick-prov w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100 flex items-center justify-between cursor-pointer" data-nombre="${encodeURIComponent(p.nombre)}">
-        <span>${escaparHtml(p.nombre)}</span>
-        <span class="text-[10px] font-bold ${p.sinStock ? "text-sky-700" : "text-emerald-700"}">${p.sinStock ? "Sin stock" : "Registrado"}</span>
-      </button>
-    `).join("");
+    sugProv.innerHTML = coincidencias.slice(0, 12).map((p) => {
+      const m = inferirModoProveedor(p.nombre, p);
+      return `
+        <button type="button" class="btn-pick-prov w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100 flex items-center justify-between cursor-pointer" data-nombre="${encodeURIComponent(p.nombre)}">
+          <span>${escaparHtml(p.nombre)}</span>
+          <span class="text-[10px] font-bold ${m !== "normal" ? "text-sky-700" : "text-emerald-700"}">${m === "colores" ? "Por colores" : (m === "sin_stock" ? "Sin stock" : "Con stock")}</span>
+        </button>
+      `;
+    }).join("");
     sugProv.classList.remove("hidden");
   }
 
   btnAbrirExcel.addEventListener("click", () => {
     panelProv.classList.toggle("hidden");
     if (!panelProv.classList.contains("hidden")) {
-      sinStockEditadoManual = false;
+      modoCargaEditadoManual = false;
       inpProv.focus();
       renderSugerenciasProveedor();
     }
@@ -1287,12 +1727,8 @@ export async function mount(root, state) {
     panelProv.classList.add("hidden");
   });
 
-  chkSinStock.addEventListener("change", () => {
-    sinStockEditadoManual = true;
-  });
-
   inpProv.addEventListener("input", () => {
-    sinStockEditadoManual = false;
+    modoCargaEditadoManual = false;
     renderSugerenciasProveedor();
   });
   inpProv.addEventListener("focus", renderSugerenciasProveedor);
@@ -1302,9 +1738,10 @@ export async function mount(root, state) {
     if (!btn) return;
     const nomSel = decodeURIComponent(btn.dataset.nombre || "");
     inpProv.value = nomSel;
-    sinStockEditadoManual = false;
+    modoCargaEditadoManual = false;
     const pr = proveedores.find((p) => p.nombre === nomSel);
-    chkSinStock.checked = Boolean(pr?.sinStock);
+    modoCargaExcel = inferirModoProveedor(nomSel, pr || null);
+    renderSelectorModoExcel();
     renderSugerenciasProveedor();
     sugProv.classList.add("hidden");
   });
@@ -1326,7 +1763,10 @@ export async function mount(root, state) {
       if (parecido) {
         if (confirm(`¿Te refieres al proveedor ya registrado "${parecido.nombre}"?\n\nPulsa ACEPTAR para usar "${parecido.nombre}" o CANCELAR para crear "${nombreLimpio}" como nuevo.`)) {
           inpProv.value = parecido.nombre;
-          if (!sinStockEditadoManual) chkSinStock.checked = Boolean(parecido.sinStock);
+          if (!modoCargaEditadoManual) {
+            modoCargaExcel = inferirModoProveedor(parecido.nombre, parecido);
+            renderSelectorModoExcel();
+          }
           proveedorActivoSubida = parecido.nombre;
           fileInput.click();
           return;
@@ -1356,6 +1796,7 @@ export async function mount(root, state) {
 
     if (esAlm) {
       panelProv.classList.add("hidden");
+      bloqueColoresPlanta.classList.add("hidden");
     } else {
       modoSeleccion = false;
       seleccionados.clear();
@@ -1410,6 +1851,65 @@ export async function mount(root, state) {
     }
   }
 
+  function renderBarraColoresPlanta() {
+    if (origen !== "planta") {
+      bloqueColoresPlanta.classList.add("hidden");
+      return;
+    }
+
+    const provSel = provFilterEl.value;
+    const mapa = new Map();
+    let totalConColor = 0;
+
+    for (const p of productos) {
+      if (provSel && (p.proveedor || "") !== provSel) continue;
+      const grp = String(p.colorPlantaGrupo || "").trim();
+      if (!grp) continue;
+      totalConColor++;
+      if (!mapa.has(grp)) {
+        mapa.set(grp, {
+          grupo: grp,
+          nombre: p.colorPlantaNombre || LEYENDA_DEFAULT_COLORES[grp]?.etiqueta || grp,
+          hex: p.colorPlantaHex || "#FFFFFF",
+          cantidad: 0
+        });
+      }
+      mapa.get(grp).cantidad += 1;
+    }
+
+    if (!mapa.size) {
+      colorFiltroPlanta = "";
+      bloqueColoresPlanta.classList.add("hidden");
+      return;
+    }
+
+    if (colorFiltroPlanta && !mapa.has(colorFiltroPlanta)) {
+      colorFiltroPlanta = "";
+    }
+
+    const lista = Array.from(mapa.values()).sort((a, b) => {
+      if (a.grupo === "SIN_COLOR") return 1;
+      if (b.grupo === "SIN_COLOR") return -1;
+      return b.cantidad - a.cantidad;
+    });
+
+    const btnCls = (activo) =>
+      activo
+        ? "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer bg-slate-950 text-white border border-slate-950"
+        : "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer bg-white text-slate-700 border border-slate-300 hover:border-slate-950";
+
+    chipsColoresPlantaEl.innerHTML =
+      `<button type="button" data-chip-color="" class="${btnCls(colorFiltroPlanta === "")}">Todos (${totalConColor})</button>` +
+      lista.map((c) => `
+        <button type="button" data-chip-color="${encodeURIComponent(c.grupo)}" class="${btnCls(colorFiltroPlanta === c.grupo)}">
+          <span class="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block shrink-0" style="background:${escaparHtml(c.hex)}"></span>
+          <span>${escaparHtml(c.nombre)} (${c.cantidad})</span>
+        </button>
+      `).join("");
+
+    bloqueColoresPlanta.classList.remove("hidden");
+  }
+
   function renderPanelCambios() {
     const listaReportes = Array.from(reportesPorProv.values()).sort(
       (a, b) => Number(b.actualizadoTs || 0) - Number(a.actualizadoTs || 0)
@@ -1441,28 +1941,39 @@ export async function mount(root, state) {
     const boxInicial = root.querySelector("#boxCargaInicial");
     const boxDetalle = root.querySelector("#boxCambiosDetalle");
 
+    const esColores = Boolean(r.usaColores);
+    const esSinStock = Boolean(r.noIncluyeStock) && !esColores;
+
     const crucesInteligentes = Number(r.crucesInteligentes || 0);
-    const tagSinStock = r.noIncluyeStock ? " • Modo: Sin stock (solo costos)" : "";
+    const tagModo = esColores
+      ? " • Modo: Por colores"
+      : (esSinStock ? " • Modo: Sin stock (solo costos)" : " • Modo: Con stock");
     root.querySelector("#metaUltimaAct").textContent =
-      `Proveedor: ${r.proveedor || "GENERAL"} • Archivo: ${r.archivo || "Excel"} • Fecha: ${r.fechaIso || "---"}${tagSinStock}${crucesInteligentes > 0 ? ` • ${crucesInteligentes} cruce(s) inteligente(s)` : ""}`;
+      `Proveedor: ${r.proveedor || "GENERAL"} • Archivo: ${r.archivo || "Excel"} • Fecha: ${r.fechaIso || "---"}${tagModo}${crucesInteligentes > 0 ? ` • ${crucesInteligentes} cruce(s) inteligente(s)` : ""}`;
 
     if (r.esCargaInicial) {
       boxInicial.classList.remove("hidden");
       boxDetalle.classList.add("hidden");
-      boxInicial.innerHTML = r.noIncluyeStock
+      boxInicial.innerHTML = esColores
         ? `
-          <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial (Sin Stock) de ${escaparHtml(r.proveedor)}</div>
+          <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial por Colores de ${escaparHtml(r.proveedor)}</div>
           <div>
-            Se registraron <strong>${r.totalCargados || 0} productos</strong> solo con su precio costo, <strong>Almacén en 0</strong> y habilitados en Caja y Cotizaciones como <strong>Sin stock</strong>.
+            Se procesaron <strong>${r.totalCargados || 0} productos</strong>: <strong>${r.totalDisponiblesColor || 0} habilitados</strong> en Caja/Cotizaciones y <strong>${r.totalOcultosColor || 0} en 0</strong> (ocultos). En la próxima actualización verás aquí los productos nuevos, cambios de precio y cambios de disponibilidad.
           </div>
         `
-        : `
-          <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial de ${escaparHtml(r.proveedor)}</div>
-          <div>
-            Se registraron <strong>${r.totalCargados || 0} productos</strong> con su precio costo, <strong>Almacén en 0</strong> (para controlarlo manualmente en Conteo) y el <strong>stock de Planta</strong> enviado en el Excel.
-            Al volver a actualizar a este proveedor más adelante, verás aquí las novedades de Planta sin tocar tu stock de Almacén.
-          </div>
-        `;
+        : (esSinStock
+            ? `
+              <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial (Sin Stock) de ${escaparHtml(r.proveedor)}</div>
+              <div>
+                Se registraron <strong>${r.totalCargados || 0} productos</strong> solo con su precio costo y habilitados en Caja/Cotizaciones. En la próxima actualización verás aquí los productos nuevos agregados a la lista, los que subieron de precio y los que salieron.
+              </div>
+            `
+            : `
+              <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial de ${escaparHtml(r.proveedor)}</div>
+              <div>
+                Se registraron <strong>${r.totalCargados || 0} productos</strong> con su precio costo, <strong>Almacén en 0</strong> y el <strong>stock de Planta</strong> enviado en el Excel.
+              </div>
+            `);
       return;
     }
 
@@ -1479,11 +1990,59 @@ export async function mount(root, state) {
     const cntLle = r.totalLlegaron ?? llegaron.length;
     const cntAgo = r.totalAgotados ?? agotados.length;
 
+    // Textos adaptados al modo real del proveedor
+    const textos = esSinStock
+      ? {
+          bNue: `Nuevos en lista: ${cntNue}`,
+          bSub: `Subió precio: ${cntSub}`,
+          bLle: `Volvieron a lista: ${cntLle}`,
+          bAgo: `Salieron de lista: ${cntAgo}`,
+          tNue: "✦ Productos Nuevos Agregados a la Lista (Almacén en 0)",
+          tSub: "📈 Subieron de Precio Costo",
+          tLle: "↑ Volvieron a Aparecer en la Lista",
+          tAgo: "↓ Salieron / Ya No Vienen en la Lista",
+          vNue: "No se agregaron productos nuevos en este Excel.",
+          vLle: "Ningún producto retirado volvió a aparecer en la lista.",
+          vAgo: "Ningún producto salió de la lista en esta actualización."
+        }
+      : esColores
+        ? {
+            bNue: `Nuevos en lista: ${cntNue}`,
+            bSub: `Subió precio: ${cntSub}`,
+            bLle: `Ahora disponibles: ${cntLle}`,
+            bAgo: `No disponibles / salieron: ${cntAgo}`,
+            tNue: "✦ Productos Nuevos en la Lista (Almacén en 0)",
+            tSub: "📈 Subieron de Precio Costo",
+            tLle: "↑ No Había y Ahora Sí (Pasaron a Color Activo)",
+            tAgo: "↓ Había y Ya No Hay (Blanco / Salieron de Lista)",
+            vNue: "Sin productos nuevos en este Excel.",
+            vLle: "Ningún producto agotado pasó a disponible.",
+            vAgo: "Ningún producto pasó a agotado ni salió de la lista."
+          }
+        : {
+            bNue: `Nuevos: ${cntNue}`,
+            bSub: `Subió precio: ${cntSub}`,
+            bLle: `Llegaron a Planta: ${cntLle}`,
+            bAgo: `Ya no hay en Planta: ${cntAgo}`,
+            tNue: "✦ Productos Nuevos (creados en Almacén en 0)",
+            tSub: "📈 Subieron de Precio Costo",
+            tLle: "↑ No Había en Planta y Ahora Sí",
+            tAgo: "↓ Había en Planta y Ya No Hay",
+            vNue: "Sin productos nuevos en este Excel.",
+            vLle: "Ningún producto sin existencia reingresó en Planta.",
+            vAgo: "Ningún producto pasó a sin existencia en Planta."
+          };
+
+    root.querySelector("#titNuevosPlanta").textContent = textos.tNue;
+    root.querySelector("#titSubieronPrecio").textContent = textos.tSub;
+    root.querySelector("#titLlegaronPlanta").textContent = textos.tLle;
+    root.querySelector("#titAgotadosPlanta").textContent = textos.tAgo;
+
     root.querySelector("#resumenBadgesCambios").innerHTML = `
-      <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">Subió precio: ${cntSub}</span>
-      <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900">Nuevos: ${cntNue}</span>
-      <span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-900">Llegaron a Planta: ${cntLle}</span>
-      <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-900">Ya no hay en Planta: ${cntAgo}</span>
+      <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900">${textos.bNue}</span>
+      <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">${textos.bSub}</span>
+      <span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-900">${textos.bLle}</span>
+      <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-900">${textos.bAgo}</span>
     `;
 
     root.querySelector("#listSubieronPrecio").innerHTML = subieronPrecio.length
@@ -1501,17 +2060,22 @@ export async function mount(root, state) {
       : `<div class="text-slate-400 py-2">Ningún producto subió de precio costo.</div>`;
 
     const pintLista = (arr, vacio, mostrarCosto = true) => arr.length
-      ? arr.slice(0, 100).map((x) => `
-          <div class="py-0.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2">
-            <div class="min-w-0 truncate"><strong class="font-mono-ve">${escaparHtml(x.codigo)}</strong> - ${escaparHtml(x.descripcion)}</div>
-            ${mostrarCosto && x.costoUsd !== undefined ? `<span class="font-mono-ve font-extrabold text-slate-700 shrink-0">$${Number(x.costoUsd || 0).toFixed(2)}</span>` : ""}
-          </div>
-        `).join("")
+      ? arr.slice(0, 100).map((x) => {
+          const pillColor = x.colorNombre
+            ? `<span class="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 ml-1"><span class="w-2 h-2 rounded-full border border-slate-400 inline-block" style="background:${escaparHtml(x.colorHex || "#FFFFFF")}"></span>${escaparHtml(x.colorNombre)}</span>`
+            : "";
+          return `
+            <div class="py-0.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2">
+              <div class="min-w-0 truncate"><strong class="font-mono-ve">${escaparHtml(x.codigo)}</strong> - ${escaparHtml(x.descripcion)}${pillColor}</div>
+              ${mostrarCosto && x.costoUsd !== undefined ? `<span class="font-mono-ve font-extrabold text-slate-700 shrink-0">$${Number(x.costoUsd || 0).toFixed(2)}</span>` : ""}
+            </div>
+          `;
+        }).join("")
       : `<div class="text-slate-400 py-2">${vacio}</div>`;
 
-    root.querySelector("#listNuevosPlanta").innerHTML = pintLista(nuevos, "Sin productos nuevos en este Excel.", true);
-    root.querySelector("#listLlegaronPlanta").innerHTML = pintLista(llegaron, "Ningún producto sin existencia reingresó en Planta.", true);
-    root.querySelector("#listAgotadosPlanta").innerHTML = pintLista(agotados, "Ningún producto pasó a sin existencia en Planta.", false);
+    root.querySelector("#listNuevosPlanta").innerHTML = pintLista(nuevos, textos.vNue, true);
+    root.querySelector("#listLlegaronPlanta").innerHTML = pintLista(llegaron, textos.vLle, true);
+    root.querySelector("#listAgotadosPlanta").innerHTML = pintLista(agotados, textos.vAgo, false);
   }
 
   root.querySelector("#tabsReportesProv").addEventListener("click", (e) => {
@@ -1549,6 +2113,7 @@ export async function mount(root, state) {
     const cat = catEl.value;
     const prov = provFilterEl.value;
     const ubicSel = origen === "almacen" ? ubicFilterEl.value : "";
+    const colorSel = origen === "planta" ? colorFiltroPlanta : "";
     const soloConStock = soloStockEl.checked;
 
     return productos
@@ -1560,6 +2125,7 @@ export async function mount(root, state) {
           if (ubicSel === "__SIN_UBIC__" && u) return false;
           if (ubicSel !== "__SIN_UBIC__" && u !== ubicSel) return false;
         }
+        if (colorSel && String(p.colorPlantaGrupo || "") !== colorSel) return false;
         if (soloConStock) {
           const disponible = origen === "almacen"
             ? Number(p.stockAlmacen || 0) > 0
@@ -1567,7 +2133,7 @@ export async function mount(root, state) {
           if (!disponible) return false;
         }
         if (q) {
-          const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${p.proveedor || ""} ${p.ubicacion || ""}`.toLowerCase();
+          const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${p.proveedor || ""} ${p.ubicacion || ""} ${p.colorPlantaNombre || ""}`.toLowerCase();
           if (!txt.includes(q)) return false;
         }
         return true;
@@ -1587,6 +2153,10 @@ export async function mount(root, state) {
       : "text-slate-400";
     const ubic = normalizarUbicacion(p.ubicacion);
     const estaSel = esAlm && modoSeleccion && seleccionados.has(p.id);
+
+    const badgeColorPlanta = !esAlm && p.colorPlantaNombre
+      ? `<span class="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700"><span class="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block" style="background:${escaparHtml(p.colorPlantaHex || "#FFFFFF")}"></span>${escaparHtml(p.colorPlantaNombre)}</span>`
+      : "";
 
     const bloqueStock = esSinStockPlanta
       ? `
@@ -1619,6 +2189,7 @@ export async function mount(root, state) {
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escaparHtml(p.marca || "GENÉRICO")}</span>
               ${p.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
               <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${costo.toFixed(2)}</span>
+              ${badgeColorPlanta}
               ${esAlm
                 ? (ubic
                     ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>`
@@ -1653,6 +2224,7 @@ export async function mount(root, state) {
     if (!root.isConnected) return;
     actualizarTabsUI();
     renderBarraUbicaciones();
+    renderBarraColoresPlanta();
     renderPanelCambios();
 
     const filtrados = obtenerFiltrados();
@@ -1677,7 +2249,7 @@ export async function mount(root, state) {
 
       contEl.innerHTML = origen === "almacen"
         ? `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No se encontraron productos en Almacén con estos filtros.</div>`
-        : `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay productos cargados en Planta. Toca "↑ Actualizar Excel Planta" arriba.</div>`;
+        : `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay productos en Planta con estos filtros.</div>`;
       return;
     }
 
@@ -1722,15 +2294,17 @@ export async function mount(root, state) {
     }).join("");
   }
 
-  fileInput.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    fileInput.value = "";
-
-    const provNombre = (proveedorActivoSubida || inpProv.value.trim() || "GENERAL").toUpperCase();
-    const provId = normalizarIdProveedor(provNombre) || "GENERAL";
-    const noIncluyeStock = Boolean(chkSinStock.checked);
-
+  async function ejecutarGuardadoExcel({
+    file,
+    provNombre,
+    provId,
+    itemsExcel,
+    modoLista = "normal",
+    noIncluyeStock = false,
+    usaColores = false,
+    coloresDisponiblesSet = null,
+    coloresEtiquetasObj = null
+  }) {
     const progWrap = root.querySelector("#progExcelWrap");
     const progBar = root.querySelector("#progExcelBar");
     const progPct = root.querySelector("#progExcelPct");
@@ -1738,54 +2312,32 @@ export async function mount(root, state) {
     progWrap.classList.remove("hidden");
     progBar.style.width = "0%";
     progPct.textContent = "0%";
-    progTxt.textContent = `Analizando ${file.name} para ${provNombre}...`;
+    progTxt.textContent = `Preparando actualización de ${provNombre}...`;
 
     try {
-      const XLSX = await cargarSheetJS();
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
-
-      const mapaExcel = new Map();
-      for (const nombreHoja of wb.SheetNames) {
-        const extraidos = extraerFilasDesdeHoja(XLSX, wb.Sheets[nombreHoja], provNombre);
-        for (const it of extraidos) {
-          if (it && it.id) mapaExcel.set(it.id, it);
-        }
-      }
-
-      const itemsExcel = Array.from(mapaExcel.values());
-      if (!itemsExcel.length) {
-        progWrap.classList.add("hidden");
-        return alert("No se encontraron productos válidos en el Excel.");
-      }
-
       const productosDelProveedor = productos.filter(
         (p) => normalizarIdProveedor(p.proveedor || "") === provId || p.proveedorId === provId
       );
       const esCargaInicial = productosDelProveedor.length === 0;
-
-      const msg = noIncluyeStock
-        ? (esCargaInicial
-            ? `Carga Inicial SIN STOCK para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos solo con su costo (habilitados en Caja y Cotizaciones como "Sin stock") y creados en Almacén en 0. ¿Continuar?`
-            : `Actualizar Lista SIN STOCK para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos solo con su costo (habilitados en Caja y Cotizaciones como "Sin stock"). Los que ya no vengan en este Excel se deshabilitarán de Planta. Tu stock y ubicaciones de Almacén NO se modificarán. ¿Continuar?`)
-        : (esCargaInicial
-            ? `Carga Inicial de Planta para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos con su stock de Planta y se crearán en Almacén en 0 para contarlos manualmente. ¿Continuar?`
-            : `Actualizar Planta para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos. Tu stock y ubicaciones de Almacén NO se modificarán; solo se crearán en 0 los productos nuevos que no existían. ¿Continuar?`);
-
-      if (!confirm(msg)) {
-        progWrap.classList.add("hidden");
-        return;
-      }
-
       const fechaLocalHoy = obtenerFechaLocalIso();
 
-      await setDoc(doc(refs.proveedores(), provId), {
+      const provPayload = {
         id: provId,
         nombre: provNombre,
-        sinStock: noIncluyeStock,
+        modoLista,
+        sinStock: Boolean(noIncluyeStock),
+        usaColores: Boolean(usaColores),
         ultimaActualizacionIso: fechaLocalHoy,
         actualizadoEn: serverTimestamp()
-      }, { merge: true });
+      };
+      if (usaColores && coloresDisponiblesSet) {
+        provPayload.coloresDisponibles = Array.from(coloresDisponiblesSet);
+      }
+      if (usaColores && coloresEtiquetasObj) {
+        provPayload.coloresEtiquetas = coloresEtiquetasObj;
+      }
+
+      await setDoc(doc(refs.proveedores(), provId), provPayload, { merge: true });
 
       const indice = crearIndiceExistentes(productosDelProveedor);
       const idsVistosEnExcel = new Set();
@@ -1796,6 +2348,8 @@ export async function mount(root, state) {
       const agotados = [];
       const subieronPrecio = [];
       let crucesInteligentes = 0;
+      let totalDisponiblesColor = 0;
+      let totalOcultosColor = 0;
 
       for (const it of itemsExcel) {
         const match = indice.buscarCoincidencia(it, idsVistosEnExcel);
@@ -1810,15 +2364,37 @@ export async function mount(root, state) {
         const prevCosto = Number(prev?.costoUsd || 0);
         const nuevoCosto = Number(it.costoUsd || 0);
         const prevDisponiblePlanta = Boolean(prev?.plantaSinStock) || Number(prev?.stockPlanta || 0) > 0;
-        const nuevoStockPlanta = noIncluyeStock ? 0 : it.stockPlanta;
-        const nuevoDisponiblePlanta = noIncluyeStock ? true : nuevoStockPlanta > 0;
+        const etiqColor = usaColores
+          ? (coloresEtiquetasObj?.[it.colorGrupo] || it.colorNombre || "")
+          : "";
+
+        let nuevoStockPlanta = 0;
+        let nuevoPlantaSinStock = false;
+
+        if (usaColores && coloresDisponiblesSet) {
+          const dispPorColor = coloresDisponiblesSet.has(it.colorGrupo);
+          nuevoStockPlanta = 0;
+          nuevoPlantaSinStock = dispPorColor;
+          if (dispPorColor) totalDisponiblesColor++;
+          else totalOcultosColor++;
+        } else if (noIncluyeStock) {
+          nuevoStockPlanta = 0;
+          nuevoPlantaSinStock = true;
+        } else {
+          nuevoStockPlanta = it.stockPlanta;
+          nuevoPlantaSinStock = false;
+        }
+
+        const nuevoDisponiblePlanta = nuevoPlantaSinStock || nuevoStockPlanta > 0;
 
         if (!esCargaInicial) {
           if (!prev) {
             nuevos.push({
               codigo: it.codigo,
               descripcion: it.descripcion,
-              costoUsd: nuevoCosto
+              costoUsd: nuevoCosto,
+              colorNombre: etiqColor,
+              colorHex: usaColores ? it.colorHex : ""
             });
           } else {
             if (prevCosto > 0 && nuevoCosto > prevCosto + 0.009) {
@@ -1836,7 +2412,9 @@ export async function mount(root, state) {
               llegaron.push({
                 codigo: prev.codigo || it.codigo,
                 descripcion: it.descripcion || prev.descripcion,
-                costoUsd: nuevoCosto
+                costoUsd: nuevoCosto,
+                colorNombre: etiqColor,
+                colorHex: usaColores ? it.colorHex : ""
               });
             } else if (prevDisponiblePlanta && !nuevoDisponiblePlanta) {
               agotados.push({
@@ -1847,7 +2425,14 @@ export async function mount(root, state) {
           }
         }
 
-        operaciones.push({ targetId, prev, it, nuevoStockPlanta });
+        operaciones.push({
+          targetId,
+          prev,
+          it,
+          nuevoStockPlanta,
+          nuevoPlantaSinStock,
+          etiqColor
+        });
       }
 
       const faltantesEnExcel = [];
@@ -1881,7 +2466,7 @@ export async function mount(root, state) {
       for (let i = 0; i < operaciones.length; i += LOTE) {
         const slice = operaciones.slice(i, i + LOTE);
         const batch = writeBatch(db);
-        for (const { targetId, prev, it, nuevoStockPlanta } of slice) {
+        for (const { targetId, prev, it, nuevoStockPlanta, nuevoPlantaSinStock, etiqColor } of slice) {
           const payload = {
             codigo: it.sinCodigo && prev?.codigo ? prev.codigo : it.codigo,
             descripcion: it.descripcion,
@@ -1891,7 +2476,10 @@ export async function mount(root, state) {
             proveedorId: provId,
             costoUsd: it.costoUsd,
             stockPlanta: nuevoStockPlanta,
-            plantaSinStock: noIncluyeStock,
+            plantaSinStock: nuevoPlantaSinStock,
+            colorPlantaGrupo: usaColores ? it.colorGrupo : "",
+            colorPlantaNombre: etiqColor,
+            colorPlantaHex: usaColores ? it.colorHex : "",
             actualizadoEn: serverTimestamp()
           };
 
@@ -1916,6 +2504,9 @@ export async function mount(root, state) {
             batch.set(doc(colRef, p.id), {
               stockPlanta: 0,
               plantaSinStock: false,
+              colorPlantaGrupo: "",
+              colorPlantaNombre: "",
+              colorPlantaHex: "",
               actualizadoEn: serverTimestamp()
             }, { merge: true });
           }
@@ -1932,7 +2523,11 @@ export async function mount(root, state) {
         fechaIso: fechaLocalHoy,
         actualizadoTs: Date.now(),
         origenActualizado: "planta",
-        noIncluyeStock,
+        modoLista,
+        noIncluyeStock: Boolean(noIncluyeStock),
+        usaColores: Boolean(usaColores),
+        totalDisponiblesColor,
+        totalOcultosColor,
         esCargaInicial,
         totalCargados: itemsExcel.length,
         crucesInteligentes,
@@ -1953,19 +2548,154 @@ export async function mount(root, state) {
 
       panelProv.classList.add("hidden");
       progWrap.classList.add("hidden");
-      alert(
-        esCargaInicial
-          ? (noIncluyeStock
-              ? `¡Carga inicial SIN STOCK de ${provNombre} lista!\n• ${itemsExcel.length} productos cargados solo con costo y habilitados en Caja y Cotizaciones.`
-              : `¡Carga inicial de ${provNombre} lista!\n• ${itemsExcel.length} productos registrados en Planta y creados en Almacén en 0 para contar.`)
-          : `¡Planta actualizada para ${provNombre}${noIncluyeStock ? " (Sin Stock)" : ""}!\n• Nuevos en Almacén (en 0): ${nuevos.length}\n• Subieron de precio costo: ${subieronPrecio.length}\n• No había y ahora sí en Planta: ${llegaron.length}\n• Había y ya no hay en Planta: ${agotados.length}` +
-            (crucesInteligentes > 0 ? `\n• Cruces inteligentes: ${crucesInteligentes}` : "")
-      );
+
+      const detalleNuevosTxt = nuevos.length ? resumenItemsAlerta(nuevos, 5) : "";
+      let msgFinal = "";
+
+      if (esCargaInicial) {
+        msgFinal = usaColores
+          ? `¡Carga inicial por colores de ${provNombre} lista!\n• Disponibles en Caja/Cotizaciones: ${totalDisponiblesColor}\n• En 0 / Ocultos: ${totalOcultosColor}`
+          : noIncluyeStock
+            ? `¡Carga inicial SIN STOCK de ${provNombre} lista!\n• ${itemsExcel.length} productos cargados solo con costo y habilitados en Caja y Cotizaciones.`
+            : `¡Carga inicial de ${provNombre} lista!\n• ${itemsExcel.length} productos registrados en Planta y creados en Almacén en 0 para contar.`;
+      } else if (usaColores) {
+        msgFinal =
+          `¡Lista por colores actualizada para ${provNombre}!\n` +
+          `• Disponibles en Caja: ${totalDisponiblesColor} | Ocultos (0): ${totalOcultosColor}\n` +
+          `• Productos nuevos en lista: ${nuevos.length}${detalleNuevosTxt}\n` +
+          `• Subieron de precio costo: ${subieronPrecio.length}\n` +
+          `• Pasaron a disponibles: ${llegaron.length}\n` +
+          `• Pasaron a no disponibles / salieron: ${agotados.length}`;
+      } else if (noIncluyeStock) {
+        msgFinal =
+          `¡Lista SIN STOCK actualizada para ${provNombre}!\n` +
+          `• Productos nuevos agregados a la lista: ${nuevos.length}${detalleNuevosTxt}\n` +
+          `• Subieron de precio costo: ${subieronPrecio.length}\n` +
+          `• Volvieron a aparecer en lista: ${llegaron.length}\n` +
+          `• Salieron de la lista: ${agotados.length}`;
+      } else {
+        msgFinal =
+          `¡Planta actualizada para ${provNombre}!\n` +
+          `• Nuevos en Almacén (en 0): ${nuevos.length}${detalleNuevosTxt}\n` +
+          `• Subieron de precio costo: ${subieronPrecio.length}\n` +
+          `• No había y ahora sí en Planta: ${llegaron.length}\n` +
+          `• Había y ya no hay en Planta: ${agotados.length}` +
+          (crucesInteligentes > 0 ? `\n• Cruces inteligentes: ${crucesInteligentes}` : "");
+      }
+
+      alert(msgFinal);
       state.invalidarCacheCatalogo?.();
       await cargarCatalogo(true);
     } catch (err) {
       progWrap.classList.add("hidden");
       alert("Error actualizando Excel: " + err.message);
+    }
+  }
+
+  fileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    fileInput.value = "";
+
+    const provNombre = (proveedorActivoSubida || inpProv.value.trim() || "GENERAL").toUpperCase();
+    const provId = normalizarIdProveedor(provNombre) || "GENERAL";
+
+    const progWrap = root.querySelector("#progExcelWrap");
+    const progBar = root.querySelector("#progExcelBar");
+    const progPct = root.querySelector("#progExcelPct");
+    const progTxt = root.querySelector("#progExcelTxt");
+    progWrap.classList.remove("hidden");
+    progBar.style.width = "15%";
+    progPct.textContent = "15%";
+    progTxt.textContent = `Leyendo datos de ${file.name}...`;
+
+    try {
+      const XLSX = await cargarSheetJS();
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array", cellStyles: true });
+
+      const mapaExcel = new Map();
+      for (const nombreHoja of wb.SheetNames) {
+        const extraidos = extraerFilasDesdeHoja(XLSX, wb.Sheets[nombreHoja], provNombre, wb);
+        for (const it of extraidos) {
+          if (it && it.id) mapaExcel.set(it.id, it);
+        }
+      }
+
+      const itemsExcel = Array.from(mapaExcel.values());
+      if (!itemsExcel.length) {
+        progWrap.classList.add("hidden");
+        return alert("No se encontraron productos válidos en el Excel.");
+      }
+
+      // Modo "Por colores" (Global): abrir confirmación de leyenda de colores
+      if (modoCargaExcel === "colores") {
+        const mapaColores = new Map();
+        for (const it of itemsExcel) {
+          const grp = it.colorGrupo || "SIN_COLOR";
+          if (!mapaColores.has(grp)) {
+            mapaColores.set(grp, {
+              grupo: grp,
+              nombre: it.colorNombre || "Sin color / Blanco",
+              hex: it.colorHex || "#FFFFFF",
+              cantidad: 0,
+              ejemplo: `${it.codigo} - ${it.descripcion}`
+            });
+          }
+          mapaColores.get(grp).cantidad += 1;
+        }
+
+        const resumenColores = Array.from(mapaColores.values()).sort((a, b) => {
+          if (a.grupo === "SIN_COLOR") return 1;
+          if (b.grupo === "SIN_COLOR") return -1;
+          return b.cantidad - a.cantidad;
+        });
+
+        progWrap.classList.add("hidden");
+        abrirModalColoresExcel({
+          file,
+          provNombre,
+          provId,
+          itemsExcel,
+          resumenColores
+        });
+        return;
+      }
+
+      // Modo "No incluye stock" (ADG) o "Con stock (Normal)"
+      const noIncluyeStock = modoCargaExcel === "sin_stock";
+      const productosDelProveedor = productos.filter(
+        (p) => normalizarIdProveedor(p.proveedor || "") === provId || p.proveedorId === provId
+      );
+      const esCargaInicial = productosDelProveedor.length === 0;
+
+      const msg = noIncluyeStock
+        ? (esCargaInicial
+            ? `Carga Inicial SIN STOCK para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos solo con su costo (habilitados en Caja y Cotizaciones como "Sin stock") y creados en Almacén en 0. ¿Continuar?`
+            : `Actualizar Lista SIN STOCK para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos solo con su costo. Se te notificará si hay productos nuevos agregados, cambios de precio o productos que salieron de la lista. Tu stock y ubicaciones de Almacén NO se modificarán. ¿Continuar?`)
+        : (esCargaInicial
+            ? `Carga Inicial de Planta para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos con su stock de Planta y se crearán en Almacén en 0 para contarlos manualmente. ¿Continuar?`
+            : `Actualizar Planta para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos. Tu stock y ubicaciones de Almacén NO se modificarán; solo se crearán en 0 los productos nuevos que no existían. ¿Continuar?`);
+
+      if (!confirm(msg)) {
+        progWrap.classList.add("hidden");
+        return;
+      }
+
+      await ejecutarGuardadoExcel({
+        file,
+        provNombre,
+        provId,
+        itemsExcel,
+        modoLista: modoCargaExcel,
+        noIncluyeStock,
+        usaColores: false,
+        coloresDisponiblesSet: null,
+        coloresEtiquetasObj: null
+      });
+    } catch (err) {
+      progWrap.classList.add("hidden");
+      alert("Error leyendo Excel: " + err.message);
     }
   });
 
@@ -2050,5 +2780,6 @@ export async function mount(root, state) {
   soloStockEl.addEventListener("change", render);
   btnRecargar.addEventListener("click", () => cargarCatalogo(true));
 
+  renderSelectorModoExcel();
   await cargarCatalogo(false);
 }
