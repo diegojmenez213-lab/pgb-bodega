@@ -682,16 +682,13 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 pt-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1">
           <input id="busqCat" type="text" placeholder="Buscar código, medida, descripción o ubicación..." class="lg:col-span-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
           <select id="filtroProv" class="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             <option value="">Todos los Proveedores</option>
           </select>
           <select id="filtroUbic" class="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             <option value="">Todas las Ubicaciones</option>
-          </select>
-          <select id="filtroCat" class="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
-            <option value="">Todas las Categorías</option>
           </select>
           <label class="flex items-center gap-2 text-xs font-bold text-slate-700 px-2 cursor-pointer">
             <input id="chkSoloStock" type="checkbox" />
@@ -701,18 +698,8 @@ export async function mount(root, state) {
 
         <!-- Barra de Ubicaciones (Solo Almacén Físico) -->
         <div id="bloqueUbicacionesAlmacen" class="pt-2 border-t border-slate-200 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-              Ubicaciones de Almacén (Estantes / Filas)
-            </div>
-            <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-extrabold">
-              <button type="button" id="btnAgruparCat" class="px-2.5 py-1 rounded-lg cursor-pointer bg-white text-slate-900 shadow-xs">
-                Por Categoría
-              </button>
-              <button type="button" id="btnAgruparUbic" class="px-2.5 py-1 rounded-lg cursor-pointer text-slate-500">
-                Por Ubicación
-              </button>
-            </div>
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+            Ubicaciones de Almacén (Estantes / Filas)
           </div>
 
           <div id="chipsUbicaciones" class="flex flex-wrap gap-1.5"></div>
@@ -955,7 +942,6 @@ export async function mount(root, state) {
   let reportesPorProv = new Map();
   let provReporteActivo = null;
   let origen = "almacen";
-  let modoAgrupar = "categoria";
   let modoSeleccion = false;
   let seleccionados = new Set();
   let moverObjetivosIds = [];
@@ -987,7 +973,6 @@ export async function mount(root, state) {
   const busqEl = root.querySelector("#busqCat");
   const provFilterEl = root.querySelector("#filtroProv");
   const ubicFilterEl = root.querySelector("#filtroUbic");
-  const catEl = root.querySelector("#filtroCat");
   const soloStockEl = root.querySelector("#chkSoloStock");
   const bloqueUbicAlmacen = root.querySelector("#bloqueUbicacionesAlmacen");
   const chipsUbicEl = root.querySelector("#chipsUbicaciones");
@@ -1581,16 +1566,6 @@ export async function mount(root, state) {
     abrirModalMover(Array.from(seleccionados));
   });
 
-  root.querySelector("#btnAgruparCat").addEventListener("click", () => {
-    modoAgrupar = "categoria";
-    render();
-  });
-
-  root.querySelector("#btnAgruparUbic").addEventListener("click", () => {
-    modoAgrupar = "ubicacion";
-    render();
-  });
-
   root.querySelector("#btnAnadirProdsUbicActiva").addEventListener("click", () => {
     const u = ubicFilterEl.value;
     if (u && u !== "__SIN_UBIC__") abrirModalAnadirProductos(u);
@@ -1802,16 +1777,6 @@ export async function mount(root, state) {
       seleccionados.clear();
     }
 
-    const btnAgCat = root.querySelector("#btnAgruparCat");
-    const btnAgUbic = root.querySelector("#btnAgruparUbic");
-    if (modoAgrupar === "ubicacion") {
-      btnAgUbic.className = "px-2.5 py-1 rounded-lg cursor-pointer bg-white text-slate-900 shadow-xs";
-      btnAgCat.className = "px-2.5 py-1 rounded-lg cursor-pointer text-slate-500";
-    } else {
-      btnAgCat.className = "px-2.5 py-1 rounded-lg cursor-pointer bg-white text-slate-900 shadow-xs";
-      btnAgUbic.className = "px-2.5 py-1 rounded-lg cursor-pointer text-slate-500";
-    }
-
     actualizarBarraSeleccion();
   }
 
@@ -1990,7 +1955,6 @@ export async function mount(root, state) {
     const cntLle = r.totalLlegaron ?? llegaron.length;
     const cntAgo = r.totalAgotados ?? agotados.length;
 
-    // Textos adaptados al modo real del proveedor
     const textos = esSinStock
       ? {
           bNue: `Nuevos en lista: ${cntNue}`,
@@ -2086,13 +2050,8 @@ export async function mount(root, state) {
   });
 
   function poblarFiltros() {
-    const catActual = catEl.value;
     const provActual = provFilterEl.value;
     const ubicActual = ubicFilterEl.value;
-
-    const cats = Array.from(new Set(productos.map((p) => p.categoria || "SIN CATEGORÍA"))).sort((a, b) => a.localeCompare(b, "es"));
-    catEl.innerHTML = `<option value="">Todas las Categorías (${cats.length})</option>` +
-      cats.map((c) => `<option value="${escaparHtml(c)}" ${c === catActual ? "selected" : ""}>${escaparHtml(c)}</option>`).join("");
 
     const provs = Array.from(new Set([
       ...proveedores.map((pr) => pr.nombre),
@@ -2110,7 +2069,6 @@ export async function mount(root, state) {
 
   function obtenerFiltrados() {
     const q = busqEl.value.trim().toLowerCase();
-    const cat = catEl.value;
     const prov = provFilterEl.value;
     const ubicSel = origen === "almacen" ? ubicFilterEl.value : "";
     const colorSel = origen === "planta" ? colorFiltroPlanta : "";
@@ -2118,7 +2076,6 @@ export async function mount(root, state) {
 
     return productos
       .filter((p) => {
-        if (cat && (p.categoria || "SIN CATEGORÍA") !== cat) return false;
         if (prov && (p.proveedor || "") !== prov) return false;
         if (ubicSel) {
           const u = normalizarUbicacion(p.ubicacion);
@@ -2133,7 +2090,7 @@ export async function mount(root, state) {
           if (!disponible) return false;
         }
         if (q) {
-          const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${p.proveedor || ""} ${p.ubicacion || ""} ${p.colorPlantaNombre || ""}`.toLowerCase();
+          const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.proveedor || ""} ${p.ubicacion || ""} ${p.colorPlantaNombre || ""}`.toLowerCase();
           if (!txt.includes(q)) return false;
         }
         return true;
@@ -2253,12 +2210,12 @@ export async function mount(root, state) {
       return;
     }
 
-    const agruparPorUbic = origen === "almacen" && modoAgrupar === "ubicacion";
+    const esAlmacen = origen === "almacen";
     const grupos = new Map();
     for (const p of filtrados) {
-      const clave = agruparPorUbic
+      const clave = esAlmacen
         ? (normalizarUbicacion(p.ubicacion) || "SIN UBICACIÓN")
-        : (p.categoria || "SIN CATEGORÍA");
+        : (String(p.proveedor || "SIN PROVEEDOR").trim().toUpperCase() || "SIN PROVEEDOR");
       if (!grupos.has(clave)) grupos.set(clave, []);
       grupos.get(clave).push(p);
     }
@@ -2271,11 +2228,14 @@ export async function mount(root, state) {
 
     contEl.innerHTML = clavesOrdenadas.map((clave) => {
       const items = grupos.get(clave);
-      const esGrupoUbicReal = agruparPorUbic && clave !== "SIN UBICACIÓN";
+      const esGrupoUbicReal = esAlmacen && clave !== "SIN UBICACIÓN";
+      const tituloGrupo = esAlmacen
+        ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : escaparHtml(clave))
+        : `🏭 ${escaparHtml(clave)}`;
       return `
         <details class="ve-card p-3" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
-            <span>${esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : escaparHtml(clave)}</span>
+            <span>${tituloGrupo}</span>
             <div class="flex items-center gap-2">
               ${esGrupoUbicReal ? `
                 <button type="button" data-ubic="${encodeURIComponent(clave)}" class="btn-add-ubic-grupo px-2.5 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold cursor-pointer">
@@ -2628,7 +2588,6 @@ export async function mount(root, state) {
         return alert("No se encontraron productos válidos en el Excel.");
       }
 
-      // Modo "Por colores" (Global): abrir confirmación de leyenda de colores
       if (modoCargaExcel === "colores") {
         const mapaColores = new Map();
         for (const it of itemsExcel) {
@@ -2662,7 +2621,6 @@ export async function mount(root, state) {
         return;
       }
 
-      // Modo "No incluye stock" (ADG) o "Con stock (Normal)"
       const noIncluyeStock = modoCargaExcel === "sin_stock";
       const productosDelProveedor = productos.filter(
         (p) => normalizarIdProveedor(p.proveedor || "") === provId || p.proveedorId === provId
@@ -2776,7 +2734,6 @@ export async function mount(root, state) {
     render();
   });
   ubicFilterEl.addEventListener("change", render);
-  catEl.addEventListener("change", render);
   soloStockEl.addEventListener("change", render);
   btnRecargar.addEventListener("click", () => cargarCatalogo(true));
 
