@@ -73,7 +73,8 @@ function normalizarBusquedaTexto(txt) {
 function cumpleFiltroEstricto(prod, queryRaw) {
   const dispAlm = Math.max(0, Number(prod.stockAlmacen || 0));
   const dispPla = Math.max(0, Number(prod.stockPlanta || 0));
-  if (dispAlm <= 0 && dispPla <= 0) return false;
+  const esSinStock = Boolean(prod.plantaSinStock);
+  if (dispAlm <= 0 && dispPla <= 0 && !esSinStock) return false;
 
   const qNorm = normalizarBusquedaTexto(queryRaw);
   if (!qNorm) return true;
@@ -250,7 +251,7 @@ export async function mount(root, state) {
     if (!btn) return;
     const id = btn.dataset.mon;
     if (monedasActivas.has(id)) {
-      if (monedasActivas.size <= 1) return; // Siempre debe quedar al menos 1 moneda activa
+      if (monedasActivas.size <= 1) return;
       monedasActivas.delete(id);
     } else {
       monedasActivas.add(id);
@@ -540,6 +541,7 @@ export async function mount(root, state) {
     resEl.innerHTML = disponibles.map((p) => {
       const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
       const dispPla = Math.max(0, Number(p.stockPlanta || 0));
+      const esSinStock = Boolean(p.plantaSinStock);
       const precio = Number(((p.costoUsd || 0) * factorActual).toFixed(2));
       return `
         <div class="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 flex items-center justify-between gap-2 cursor-pointer select-none" data-pid="${encodeURIComponent(p.id)}">
@@ -548,7 +550,9 @@ export async function mount(root, state) {
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${p.codigo}</span>
               ${dispAlm > 0
                 ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Almacén: ${dispAlm}</span>`
-                : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: ${dispPla}</span>`}
+                : (esSinStock
+                    ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: Sin stock</span>`
+                    : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: ${dispPla}</span>`)}
               ${p.proveedor ? `<span class="text-[9px] font-bold text-slate-400">${p.proveedor}</span>` : ""}
             </div>
             <div class="text-[11px] font-semibold text-slate-600 truncate mt-0.5">${p.descripcion}</div>
