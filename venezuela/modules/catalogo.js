@@ -112,7 +112,7 @@ function resumenItemsAlerta(lista = [], max = 5) {
     return `   - ${x.codigo}: ${desc}${costo}`;
   });
   if (lista.length > max) {
-    lineas.push(`   ... y ${lista.length - max} más (ver panel de Novedades).`);
+    lineas.push(`   ... y ${lista.length - max} más (ver panel de Reporte).`);
   }
   return "\n" + lineas.join("\n");
 }
@@ -646,7 +646,6 @@ export async function mount(root, state) {
             </button>
           </div>
 
-          <!-- Selector del tipo de lista del proveedor -->
           <div class="space-y-1.5">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
               Tipo de lista de este proveedor (se guarda como predeterminado)
@@ -745,39 +744,24 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <div id="panelCambiosPlanta" class="hidden ve-card border-sky-200 bg-sky-50/40 space-y-3">
-        <div>
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-950">Últimas Novedades de Planta por Proveedor</h2>
-          <p id="metaUltimaAct" class="text-[11px] text-sky-800 font-semibold"></p>
+      <!-- Reporte Dinámico de Novedades de Planta (compacto y desplegable) -->
+      <div id="panelCambiosPlanta" class="hidden ve-card border-sky-200 bg-sky-50/40 p-3.5 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-950">Reporte de Novedades de Planta</h2>
+            <p id="metaUltimaAct" class="text-[11px] text-sky-800 font-semibold mt-0.5"></p>
+          </div>
         </div>
 
         <div id="tabsReportesProv" class="flex flex-wrap gap-1.5"></div>
         <div id="boxCargaInicial" class="hidden p-3 rounded-xl bg-white border border-emerald-200 text-xs text-slate-700"></div>
 
         <div id="boxCambiosDetalle" class="space-y-2.5">
-          <div id="resumenBadgesCambios" class="flex flex-wrap gap-1.5 text-[11px] font-extrabold"></div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-            <div class="bg-white rounded-xl border border-emerald-200 p-2.5 space-y-1">
-              <div id="titNuevosPlanta" class="font-extrabold text-emerald-800">✦ Productos Nuevos (creados en Almacén en 0)</div>
-              <div id="listNuevosPlanta" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
-            </div>
-
-            <div class="bg-white rounded-xl border border-amber-300 p-2.5 space-y-1">
-              <div id="titSubieronPrecio" class="font-extrabold text-amber-900">📈 Subieron de Precio Costo</div>
-              <div id="listSubieronPrecio" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
-            </div>
-
-            <div class="bg-white rounded-xl border border-sky-200 p-2.5 space-y-1">
-              <div id="titLlegaronPlanta" class="font-extrabold text-sky-800">↑ No Había en Planta y Ahora Sí</div>
-              <div id="listLlegaronPlanta" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
-            </div>
-
-            <div class="bg-white rounded-xl border border-rose-200 p-2.5 space-y-1">
-              <div id="titAgotadosPlanta" class="font-extrabold text-rose-800">↓ Había en Planta y Ya No Hay</div>
-              <div id="listAgotadosPlanta" class="max-h-40 overflow-y-auto space-y-1 text-[11px] text-slate-700"></div>
-            </div>
+          <div id="hintReporteBotones" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+            Toca un cambio detectado para desplegar el detalle:
           </div>
+          <div id="botonesReporteCambios" class="flex flex-wrap gap-2"></div>
+          <div id="detalleReporteActivo" class="hidden bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"></div>
         </div>
       </div>
 
@@ -941,6 +925,7 @@ export async function mount(root, state) {
     : [];
   let reportesPorProv = new Map();
   let provReporteActivo = null;
+  let seccionReporteActiva = null; // null | "nuevos" | "precios" | "llegaron" | "agotados"
   let origen = "almacen";
   let modoSeleccion = false;
   let seleccionados = new Set();
@@ -1887,6 +1872,7 @@ export async function mount(root, state) {
 
     if (!provReporteActivo || !reportesPorProv.has(provReporteActivo)) {
       provReporteActivo = listaReportes[0].proveedorId;
+      seccionReporteActiva = null;
     }
 
     panelCambios.classList.remove("hidden");
@@ -1905,16 +1891,19 @@ export async function mount(root, state) {
     const r = reportesPorProv.get(provReporteActivo);
     const boxInicial = root.querySelector("#boxCargaInicial");
     const boxDetalle = root.querySelector("#boxCambiosDetalle");
+    const hintEl = root.querySelector("#hintReporteBotones");
+    const botonesEl = root.querySelector("#botonesReporteCambios");
+    const detalleEl = root.querySelector("#detalleReporteActivo");
 
     const esColores = Boolean(r.usaColores);
     const esSinStock = Boolean(r.noIncluyeStock) && !esColores;
 
     const crucesInteligentes = Number(r.crucesInteligentes || 0);
     const tagModo = esColores
-      ? " • Modo: Por colores"
-      : (esSinStock ? " • Modo: Sin stock (solo costos)" : " • Modo: Con stock");
+      ? " • Por colores"
+      : (esSinStock ? " • Sin stock" : " • Con stock");
     root.querySelector("#metaUltimaAct").textContent =
-      `Proveedor: ${r.proveedor || "GENERAL"} • Archivo: ${r.archivo || "Excel"} • Fecha: ${r.fechaIso || "---"}${tagModo}${crucesInteligentes > 0 ? ` • ${crucesInteligentes} cruce(s) inteligente(s)` : ""}`;
+      `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"}${tagModo}${crucesInteligentes > 0 ? ` • ${crucesInteligentes} cruce(s)` : ""}`;
 
     if (r.esCargaInicial) {
       boxInicial.classList.remove("hidden");
@@ -1923,20 +1912,20 @@ export async function mount(root, state) {
         ? `
           <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial por Colores de ${escaparHtml(r.proveedor)}</div>
           <div>
-            Se procesaron <strong>${r.totalCargados || 0} productos</strong>: <strong>${r.totalDisponiblesColor || 0} habilitados</strong> en Caja/Cotizaciones y <strong>${r.totalOcultosColor || 0} en 0</strong> (ocultos). En la próxima actualización verás aquí los productos nuevos, cambios de precio y cambios de disponibilidad.
+            Se procesaron <strong>${r.totalCargados || 0} productos</strong>: <strong>${r.totalDisponiblesColor || 0} disponibles</strong> en Caja/Cotizaciones y <strong>${r.totalOcultosColor || 0} agotados (0)</strong>. En la próxima actualización aparecerán aquí los cambios detectados.
           </div>
         `
         : (esSinStock
             ? `
               <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial (Sin Stock) de ${escaparHtml(r.proveedor)}</div>
               <div>
-                Se registraron <strong>${r.totalCargados || 0} productos</strong> solo con su precio costo y habilitados en Caja/Cotizaciones. En la próxima actualización verás aquí los productos nuevos agregados a la lista, los que subieron de precio y los que salieron.
+                Se registraron <strong>${r.totalCargados || 0} productos</strong> solo con su costo y habilitados en Caja/Cotizaciones. En la próxima actualización aparecerán aquí los cambios detectados.
               </div>
             `
             : `
               <div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial de ${escaparHtml(r.proveedor)}</div>
               <div>
-                Se registraron <strong>${r.totalCargados || 0} productos</strong> con su precio costo, <strong>Almacén en 0</strong> y el <strong>stock de Planta</strong> enviado en el Excel.
+                Se registraron <strong>${r.totalCargados || 0} productos</strong> con su precio costo y stock de Planta.
               </div>
             `);
       return;
@@ -1946,107 +1935,180 @@ export async function mount(root, state) {
     boxDetalle.classList.remove("hidden");
 
     const nuevos = r.nuevos || [];
+    const subieronPrecio = r.subieronPrecio || [];
     const llegaron = r.llegaron || [];
     const agotados = r.agotados || [];
-    const subieronPrecio = r.subieronPrecio || [];
 
-    const cntSub = r.totalSubieronPrecio ?? subieronPrecio.length;
     const cntNue = r.totalNuevos ?? nuevos.length;
+    const cntSub = r.totalSubieronPrecio ?? subieronPrecio.length;
     const cntLle = r.totalLlegaron ?? llegaron.length;
     const cntAgo = r.totalAgotados ?? agotados.length;
 
-    const textos = esSinStock
-      ? {
-          bNue: `Nuevos en lista: ${cntNue}`,
-          bSub: `Subió precio: ${cntSub}`,
-          bLle: `Volvieron a lista: ${cntLle}`,
-          bAgo: `Salieron de lista: ${cntAgo}`,
-          tNue: "✦ Productos Nuevos Agregados a la Lista (Almacén en 0)",
-          tSub: "📈 Subieron de Precio Costo",
-          tLle: "↑ Volvieron a Aparecer en la Lista",
-          tAgo: "↓ Salieron / Ya No Vienen en la Lista",
-          vNue: "No se agregaron productos nuevos en este Excel.",
-          vLle: "Ningún producto retirado volvió a aparecer en la lista.",
-          vAgo: "Ningún producto salió de la lista en esta actualización."
-        }
-      : esColores
-        ? {
-            bNue: `Nuevos en lista: ${cntNue}`,
-            bSub: `Subió precio: ${cntSub}`,
-            bLle: `Ahora disponibles: ${cntLle}`,
-            bAgo: `No disponibles / salieron: ${cntAgo}`,
-            tNue: "✦ Productos Nuevos en la Lista (Almacén en 0)",
-            tSub: "📈 Subieron de Precio Costo",
-            tLle: "↑ No Había y Ahora Sí (Pasaron a Color Activo)",
-            tAgo: "↓ Había y Ya No Hay (Blanco / Salieron de Lista)",
-            vNue: "Sin productos nuevos en este Excel.",
-            vLle: "Ningún producto agotado pasó a disponible.",
-            vAgo: "Ningún producto pasó a agotado ni salió de la lista."
-          }
-        : {
-            bNue: `Nuevos: ${cntNue}`,
-            bSub: `Subió precio: ${cntSub}`,
-            bLle: `Llegaron a Planta: ${cntLle}`,
-            bAgo: `Ya no hay en Planta: ${cntAgo}`,
-            tNue: "✦ Productos Nuevos (creados en Almacén en 0)",
-            tSub: "📈 Subieron de Precio Costo",
-            tLle: "↑ No Había en Planta y Ahora Sí",
-            tAgo: "↓ Había en Planta y Ya No Hay",
-            vNue: "Sin productos nuevos en este Excel.",
-            vLle: "Ningún producto sin existencia reingresó en Planta.",
-            vAgo: "Ningún producto pasó a sin existencia en Planta."
-          };
+    const secciones = [
+      {
+        key: "nuevos",
+        count: cntNue,
+        items: nuevos,
+        label: "Productos Nuevos",
+        titulo: "✦ Productos Nuevos Agregados a la Lista",
+        icono: "✦",
+        clsInactivo: "bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100",
+        clsActivo: "bg-emerald-700 border-emerald-700 text-white shadow-sm",
+        hdrCls: "bg-emerald-50 border-emerald-200 text-emerald-950"
+      },
+      {
+        key: "precios",
+        count: cntSub,
+        items: subieronPrecio,
+        label: "Cambio de Precio",
+        titulo: "📈 Productos con Cambio de Precio Costo",
+        icono: "📈",
+        clsInactivo: "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100",
+        clsActivo: "bg-amber-600 border-amber-600 text-white shadow-sm",
+        hdrCls: "bg-amber-50 border-amber-200 text-amber-950"
+      },
+      {
+        key: "llegaron",
+        count: cntLle,
+        items: llegaron,
+        label: esSinStock ? "Reincorporados a Lista" : "Agotados ya Disponibles",
+        titulo: esSinStock ? "↑ Productos Reincorporados en la Lista" : "↑ Productos Agotados ya Disponibles",
+        icono: "↑",
+        clsInactivo: "bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100",
+        clsActivo: "bg-sky-700 border-sky-700 text-white shadow-sm",
+        hdrCls: "bg-sky-50 border-sky-200 text-sky-950"
+      },
+      {
+        key: "agotados",
+        count: cntAgo,
+        items: agotados,
+        label: esSinStock ? "Retirados de Lista" : "Disponibles ya Agotados",
+        titulo: esSinStock ? "↓ Productos Retirados de la Lista" : "↓ Productos Disponibles ya Agotados",
+        icono: "↓",
+        clsInactivo: "bg-rose-50 border-rose-300 text-rose-900 hover:bg-rose-100",
+        clsActivo: "bg-rose-600 border-rose-600 text-white shadow-sm",
+        hdrCls: "bg-rose-50 border-rose-200 text-rose-950"
+      }
+    ].filter((s) => s.count > 0);
 
-    root.querySelector("#titNuevosPlanta").textContent = textos.tNue;
-    root.querySelector("#titSubieronPrecio").textContent = textos.tSub;
-    root.querySelector("#titLlegaronPlanta").textContent = textos.tLle;
-    root.querySelector("#titAgotadosPlanta").textContent = textos.tAgo;
+    if (!secciones.length) {
+      seccionReporteActiva = null;
+      hintEl.classList.add("hidden");
+      botonesEl.innerHTML = `
+        <div class="w-full p-2.5 rounded-xl bg-white border border-emerald-200 text-xs font-bold text-emerald-800">
+          ✓ Sin cambios detectados respecto a la actualización anterior (mismos productos, precios y disponibilidad).
+        </div>
+      `;
+      detalleEl.classList.add("hidden");
+      return;
+    }
 
-    root.querySelector("#resumenBadgesCambios").innerHTML = `
-      <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900">${textos.bNue}</span>
-      <span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">${textos.bSub}</span>
-      <span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-900">${textos.bLle}</span>
-      <span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-900">${textos.bAgo}</span>
-    `;
+    if (seccionReporteActiva && !secciones.some((s) => s.key === seccionReporteActiva)) {
+      seccionReporteActiva = null;
+    }
 
-    root.querySelector("#listSubieronPrecio").innerHTML = subieronPrecio.length
-      ? subieronPrecio.slice(0, 100).map((x) => `
-          <div class="py-1 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <strong class="font-mono-ve text-slate-900">${escaparHtml(x.codigo)}</strong> - ${escaparHtml(x.descripcion)}
-            </div>
-            <div class="font-mono-ve text-right shrink-0 text-amber-900 font-extrabold">
-              $${Number(x.costoAnterior || 0).toFixed(2)} → $${Number(x.costoNuevo || 0).toFixed(2)}
-              <span class="text-rose-600">(+${Number(x.pctSubida || 0).toFixed(1)}%)</span>
-            </div>
+    hintEl.classList.remove("hidden");
+    botonesEl.innerHTML = secciones.map((s) => {
+      const activo = seccionReporteActiva === s.key;
+      return `
+        <button
+          type="button"
+          data-rep-sec="${s.key}"
+          class="btn-sec-rep inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold cursor-pointer transition ${
+            activo ? s.clsActivo : s.clsInactivo
+          }"
+        >
+          <span>${s.icono}</span>
+          <span>${s.label}</span>
+          <span class="font-mono-ve px-1.5 py-0.5 rounded-full text-[10px] ${
+            activo ? "bg-white/20 text-white" : "bg-white/80 text-slate-900"
+          }">${s.count}</span>
+          <span class="text-[10px] opacity-80">${activo ? "▲" : "▼"}</span>
+        </button>
+      `;
+    }).join("");
+
+    if (!seccionReporteActiva) {
+      detalleEl.classList.add("hidden");
+      return;
+    }
+
+    const secActiva = secciones.find((s) => s.key === seccionReporteActiva);
+    if (!secActiva) {
+      detalleEl.classList.add("hidden");
+      return;
+    }
+
+    let filasHtml = "";
+    if (secActiva.key === "precios") {
+      filasHtml = secActiva.items.slice(0, 150).map((x) => `
+        <div class="py-2 px-3 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-[11px]">
+          <div class="min-w-0">
+            <strong class="font-mono-ve text-slate-900">${escaparHtml(x.codigo)}</strong>
+            <span class="text-slate-700"> — ${escaparHtml(x.descripcion)}</span>
           </div>
-        `).join("")
-      : `<div class="text-slate-400 py-2">Ningún producto subió de precio costo.</div>`;
-
-    const pintLista = (arr, vacio, mostrarCosto = true) => arr.length
-      ? arr.slice(0, 100).map((x) => {
-          const pillColor = x.colorNombre
-            ? `<span class="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 ml-1"><span class="w-2 h-2 rounded-full border border-slate-400 inline-block" style="background:${escaparHtml(x.colorHex || "#FFFFFF")}"></span>${escaparHtml(x.colorNombre)}</span>`
-            : "";
-          return `
-            <div class="py-0.5 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2">
-              <div class="min-w-0 truncate"><strong class="font-mono-ve">${escaparHtml(x.codigo)}</strong> - ${escaparHtml(x.descripcion)}${pillColor}</div>
-              ${mostrarCosto && x.costoUsd !== undefined ? `<span class="font-mono-ve font-extrabold text-slate-700 shrink-0">$${Number(x.costoUsd || 0).toFixed(2)}</span>` : ""}
+          <div class="font-mono-ve text-right shrink-0 text-amber-900 font-extrabold whitespace-nowrap">
+            $${Number(x.costoAnterior || 0).toFixed(2)} → $${Number(x.costoNuevo || 0).toFixed(2)}
+            <span class="text-rose-600">(+${Number(x.pctSubida || 0).toFixed(1)}%)</span>
+          </div>
+        </div>
+      `).join("");
+    } else {
+      const mostrarCosto = secActiva.key !== "agotados";
+      filasHtml = secActiva.items.slice(0, 150).map((x) => {
+        const pillColor = x.colorNombre
+          ? `<span class="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 ml-1"><span class="w-2 h-2 rounded-full border border-slate-400 inline-block" style="background:${escaparHtml(x.colorHex || "#FFFFFF")}"></span>${escaparHtml(x.colorNombre)}</span>`
+          : "";
+        return `
+          <div class="py-2 px-3 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-[11px]">
+            <div class="min-w-0">
+              <strong class="font-mono-ve text-slate-900">${escaparHtml(x.codigo)}</strong>
+              <span class="text-slate-700"> — ${escaparHtml(x.descripcion)}</span>${pillColor}
             </div>
-          `;
-        }).join("")
-      : `<div class="text-slate-400 py-2">${vacio}</div>`;
+            ${mostrarCosto && x.costoUsd !== undefined
+              ? `<span class="font-mono-ve font-extrabold text-slate-800 shrink-0">$${Number(x.costoUsd || 0).toFixed(2)}</span>`
+              : ""}
+          </div>
+        `;
+      }).join("");
+    }
 
-    root.querySelector("#listNuevosPlanta").innerHTML = pintLista(nuevos, textos.vNue, true);
-    root.querySelector("#listLlegaronPlanta").innerHTML = pintLista(llegaron, textos.vLle, true);
-    root.querySelector("#listAgotadosPlanta").innerHTML = pintLista(agotados, textos.vAgo, false);
+    detalleEl.innerHTML = `
+      <div class="px-3 py-2 border-b flex items-center justify-between gap-2 ${secActiva.hdrCls}">
+        <span class="text-xs font-extrabold">${secActiva.titulo} (${secActiva.count})</span>
+        <button type="button" id="btnCerrarDetalleRep" class="text-[11px] font-extrabold opacity-75 hover:opacity-100 cursor-pointer px-1.5 py-0.5">
+          Ocultar ✕
+        </button>
+      </div>
+      <div class="max-h-64 overflow-y-auto">
+        ${filasHtml}
+        ${secActiva.items.length > 150 ? `<div class="text-[10px] text-center text-slate-400 font-bold py-2">Mostrando 150 de ${secActiva.count} ítems.</div>` : ""}
+      </div>
+    `;
+    detalleEl.classList.remove("hidden");
   }
 
   root.querySelector("#tabsReportesProv").addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-tab-rep");
     if (!btn) return;
     provReporteActivo = btn.dataset.provid;
+    seccionReporteActiva = null;
     renderPanelCambios();
+  });
+
+  root.querySelector("#botonesReporteCambios").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-sec-rep");
+    if (!btn) return;
+    const key = btn.dataset.repSec;
+    seccionReporteActiva = seccionReporteActiva === key ? null : key;
+    renderPanelCambios();
+  });
+
+  root.querySelector("#detalleReporteActivo").addEventListener("click", (e) => {
+    if (e.target.closest("#btnCerrarDetalleRep")) {
+      seccionReporteActiva = null;
+      renderPanelCambios();
+    }
   });
 
   function poblarFiltros() {
@@ -2505,6 +2567,7 @@ export async function mount(root, state) {
       await setDoc(doc(refs.historialNovedades(), `prov_${provId}`), reportePayload);
       reportesPorProv.set(provId, reportePayload);
       provReporteActivo = provId;
+      seccionReporteActiva = null;
 
       panelProv.classList.add("hidden");
       progWrap.classList.add("hidden");
@@ -2514,32 +2577,32 @@ export async function mount(root, state) {
 
       if (esCargaInicial) {
         msgFinal = usaColores
-          ? `¡Carga inicial por colores de ${provNombre} lista!\n• Disponibles en Caja/Cotizaciones: ${totalDisponiblesColor}\n• En 0 / Ocultos: ${totalOcultosColor}`
+          ? `¡Carga inicial por colores de ${provNombre} lista!\n• Disponibles en Caja/Cotizaciones: ${totalDisponiblesColor}\n• Agotados (0): ${totalOcultosColor}`
           : noIncluyeStock
             ? `¡Carga inicial SIN STOCK de ${provNombre} lista!\n• ${itemsExcel.length} productos cargados solo con costo y habilitados en Caja y Cotizaciones.`
             : `¡Carga inicial de ${provNombre} lista!\n• ${itemsExcel.length} productos registrados en Planta y creados en Almacén en 0 para contar.`;
       } else if (usaColores) {
         msgFinal =
           `¡Lista por colores actualizada para ${provNombre}!\n` +
-          `• Disponibles en Caja: ${totalDisponiblesColor} | Ocultos (0): ${totalOcultosColor}\n` +
-          `• Productos nuevos en lista: ${nuevos.length}${detalleNuevosTxt}\n` +
-          `• Subieron de precio costo: ${subieronPrecio.length}\n` +
-          `• Pasaron a disponibles: ${llegaron.length}\n` +
-          `• Pasaron a no disponibles / salieron: ${agotados.length}`;
+          `• Disponibles en Caja: ${totalDisponiblesColor} | Agotados (0): ${totalOcultosColor}\n` +
+          `• Productos nuevos: ${nuevos.length}${detalleNuevosTxt}\n` +
+          `• Cambio de precio: ${subieronPrecio.length}\n` +
+          `• Agotados ya disponibles: ${llegaron.length}\n` +
+          `• Disponibles ya agotados: ${agotados.length}`;
       } else if (noIncluyeStock) {
         msgFinal =
           `¡Lista SIN STOCK actualizada para ${provNombre}!\n` +
-          `• Productos nuevos agregados a la lista: ${nuevos.length}${detalleNuevosTxt}\n` +
-          `• Subieron de precio costo: ${subieronPrecio.length}\n` +
-          `• Volvieron a aparecer en lista: ${llegaron.length}\n` +
-          `• Salieron de la lista: ${agotados.length}`;
+          `• Productos nuevos: ${nuevos.length}${detalleNuevosTxt}\n` +
+          `• Cambio de precio: ${subieronPrecio.length}\n` +
+          `• Reincorporados a lista: ${llegaron.length}\n` +
+          `• Retirados de lista: ${agotados.length}`;
       } else {
         msgFinal =
           `¡Planta actualizada para ${provNombre}!\n` +
-          `• Nuevos en Almacén (en 0): ${nuevos.length}${detalleNuevosTxt}\n` +
-          `• Subieron de precio costo: ${subieronPrecio.length}\n` +
-          `• No había y ahora sí en Planta: ${llegaron.length}\n` +
-          `• Había y ya no hay en Planta: ${agotados.length}` +
+          `• Productos nuevos: ${nuevos.length}${detalleNuevosTxt}\n` +
+          `• Cambio de precio: ${subieronPrecio.length}\n` +
+          `• Agotados ya disponibles: ${llegaron.length}\n` +
+          `• Disponibles ya agotados: ${agotados.length}` +
           (crucesInteligentes > 0 ? `\n• Cruces inteligentes: ${crucesInteligentes}` : "");
       }
 
@@ -2630,7 +2693,7 @@ export async function mount(root, state) {
       const msg = noIncluyeStock
         ? (esCargaInicial
             ? `Carga Inicial SIN STOCK para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos solo con su costo (habilitados en Caja y Cotizaciones como "Sin stock") y creados en Almacén en 0. ¿Continuar?`
-            : `Actualizar Lista SIN STOCK para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos solo con su costo. Se te notificará si hay productos nuevos agregados, cambios de precio o productos que salieron de la lista. Tu stock y ubicaciones de Almacén NO se modificarán. ¿Continuar?`)
+            : `Actualizar Lista SIN STOCK para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos solo con su costo. Se te notificará si hay productos nuevos, cambios de precio o productos retirados. Tu stock y ubicaciones de Almacén NO se modificarán. ¿Continuar?`)
         : (esCargaInicial
             ? `Carga Inicial de Planta para ${provNombre}:\nSe registrarán ${itemsExcel.length} productos con su stock de Planta y se crearán en Almacén en 0 para contarlos manualmente. ¿Continuar?`
             : `Actualizar Planta para ${provNombre}:\nSe procesarán ${itemsExcel.length} productos. Tu stock y ubicaciones de Almacén NO se modificarán; solo se crearán en 0 los productos nuevos que no existían. ¿Continuar?`);
@@ -2729,7 +2792,10 @@ export async function mount(root, state) {
     const provSel = provFilterEl.value;
     if (provSel) {
       const pid = normalizarIdProveedor(provSel);
-      if (reportesPorProv.has(pid)) provReporteActivo = pid;
+      if (reportesPorProv.has(pid)) {
+        provReporteActivo = pid;
+        seccionReporteActiva = null;
+      }
     }
     render();
   });
