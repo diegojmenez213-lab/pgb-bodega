@@ -106,7 +106,6 @@ export async function mount(root, state) {
           <select id="selAgruparConteo" class="sm:col-span-2 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             <option value="ubicacion">Por Ubicación</option>
             <option value="proveedor">Por Proveedor</option>
-            <option value="categoria">Por Categoría</option>
           </select>
         </div>
 
@@ -207,13 +206,10 @@ export async function mount(root, state) {
   }
 
   function claveGrupoDeProducto(p) {
-    if (modoAgrupacion === "ubicacion") {
-      return normalizarUbicacion(p.ubicacion) || "SIN UBICACIÓN";
-    }
     if (modoAgrupacion === "proveedor") {
       return normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
     }
-    return normalizarGrupo(p.categoria, "SIN CATEGORÍA");
+    return normalizarUbicacion(p.ubicacion) || "SIN UBICACIÓN";
   }
 
   function obtenerProveedoresUnicos() {
@@ -432,7 +428,7 @@ export async function mount(root, state) {
     if (estadoFiltro === "con_stock" && Number(p.stockAlmacen || 0) <= 0) return false;
 
     if (q) {
-      const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${prov} ${ubic}`.toLowerCase();
+      const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${prov} ${ubic}`.toLowerCase();
       if (!txt.includes(q)) return false;
     }
     return true;
@@ -448,7 +444,6 @@ export async function mount(root, state) {
     const stockAlm = Math.max(0, Number(p.stockAlmacen || 0));
     const stockPla = Math.max(0, Number(p.stockPlanta || 0));
     const prov = normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
-    const cat = normalizarGrupo(p.categoria, "SIN CATEGORÍA");
     const ubic = normalizarUbicacion(p.ubicacion);
     const contado = Boolean(p.contado);
     const valorInput = borradoresStock.has(p.id) ? borradoresStock.get(p.id) : String(stockAlm);
@@ -462,7 +457,6 @@ export async function mount(root, state) {
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
             <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(prov)}</span>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escaparHtml(cat)}</span>
             ${ubic
               ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>`
               : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`}
@@ -532,9 +526,8 @@ export async function mount(root, state) {
     });
 
     const iconoGrupo = (clave) => {
-      if (modoAgrupacion === "ubicacion") return clave === "SIN UBICACIÓN" ? "⬜ " : "📍 ";
       if (modoAgrupacion === "proveedor") return "🏭 ";
-      return "📁 ";
+      return clave === "SIN UBICACIÓN" ? "⬜ " : "📍 ";
     };
 
     listaEl.innerHTML = clavesOrdenadas.map((clave) => {
@@ -921,7 +914,6 @@ export async function mount(root, state) {
     render();
   });
 
-  // Reinicia solo las marcas de "contado" del filtro activo sin borrar stock
   root.querySelector("#btnReiniciarMarcas").addEventListener("click", async () => {
     const objetivo = obtenerUniversoActual().filter((p) => p.contado);
 
