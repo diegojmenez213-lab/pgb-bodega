@@ -12,10 +12,22 @@ import {
 } from "../core/db.js";
 import { abrirDocumentoPDF } from "./documentos-pdf.js";
 
+const MONEDAS_COT = [
+  { id: "USD", label: "$ USD" },
+  { id: "BS", label: "Bs. BCV" },
+  { id: "USDT", label: "USDT" },
+  { id: "EUR", label: "€ EUR" }
+];
+
 function getTasaActiva(state) {
   const t = state.tasas || {};
   const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
-  return { ...t, bcvActiva: Number(bcv || 0) };
+  return {
+    ...t,
+    bcvActiva: Number(bcv || 0),
+    usdtActiva: Number(t.usdt || 0),
+    eurActiva: Number(t.eur || 0)
+  };
 }
 
 function parseMultiplicadorTexto(raw) {
@@ -150,16 +162,29 @@ export async function mount(root, state) {
               <div class="text-xs text-slate-400 text-center py-6">Sin productos en la cotización.</div>
             </div>
 
-            <div class="pt-3 border-t border-slate-200 space-y-1">
-              <div class="flex justify-between text-base font-extrabold text-slate-950">
-                <span>TOTAL USD</span>
-                <span id="cotTotalUsd" class="font-mono-ve">$0.00</span>
+            <div class="pt-3 border-t border-slate-200 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Mostrar en Cotización
+                </span>
+                <button id="btnTodasMonedasCot" type="button" class="text-[10px] font-extrabold text-slate-700 hover:underline cursor-pointer">
+                  Seleccionar todas
+                </button>
               </div>
-              <div class="flex justify-between text-xs font-bold text-slate-500">
-                <span>Total Bs. (BCV)</span>
-                <span id="cotTotalBs" class="font-mono-ve">Bs. 0.00</span>
+              <div id="cotSelectorMonedas" class="grid grid-cols-4 gap-1.5">
+                ${MONEDAS_COT.map((m) => `
+                  <button
+                    type="button"
+                    data-mon="${m.id}"
+                    class="btn-mon-cot py-1.5 px-1 rounded-xl border text-[11px] font-extrabold transition cursor-pointer text-center"
+                  >
+                    ${m.label}
+                  </button>
+                `).join("")}
               </div>
             </div>
+
+            <div id="cotTotalesWrap" class="pt-2.5 border-t border-slate-200 space-y-1.5"></div>
 
             <button id="btnGuardarCot" type="button" class="w-full py-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer">
               Guardar Cotización y Generar PDF
@@ -184,6 +209,7 @@ export async function mount(root, state) {
   let clientes = [];
   let cotizaciones = [];
   let carrito = [];
+  let monedasActivas = new Set(["USD", "BS"]);
   let factorActual = fDetal;
   let ultimoFolioCot = Number(state.empresa?.correlativos?.cotizacionActual || 0);
   let busqAbierta = false;
@@ -198,6 +224,46 @@ export async function mount(root, state) {
   const busqEl = root.querySelector("#cotBusq");
   const resEl = root.querySelector("#cotResultados");
   const cartEl = root.querySelector("#cotCarrito");
+  const monWrapEl = root.querySelector("#cotSelectorMonedas");
+  const totalesWrapEl = root.querySelector("#cotTotalesWrap");
+
+  function obtenerMonedasOrdenadas() {
+    const lista = MONEDAS_COT.map((m) => m.id).filter((id) => monedasActivas.has(id));
+    return lista.length ? lista : ["USD"];
+  }
+
+  function renderSelectorMonedas() {
+    if (!root.isConnected) return;
+    monWrapEl.querySelectorAll(".btn-mon-cot").forEach((btn) => {
+      const id = btn.dataset.mon;
+      const activa = monedasActivas.has(id);
+      const info = MONEDAS_COT.find((m) => m.id === id);
+      btn.textContent = activa ? `✓ ${info.label}` : info.label;
+      btn.className = activa
+        ? "btn-mon-cot py-1.5 px-1 rounded-xl border text-[11px] font-extrabold transition cursor-pointer text-center bg-slate-950 text-white border-slate-950"
+        : "btn-mon-cot py-1.5 px-1 rounded-xl border text-[11px] font-bold transition cursor-pointer text-center bg-white text-slate-600 border-slate-300 hover:bg-slate-50";
+    });
+  }
+
+  monWrapEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-mon-cot");
+    if (!btn) return;
+    const id = btn.dataset.mon;
+    if (monedasActivas.has(id)) {
+      if (monedasActivas.size <= 1) return; // Siempre debe quedar al menos 1 moneda activa
+      monedasActivas.delete(id);
+    } else {
+      monedasActivas.add(id);
+    }
+    renderSelectorMonedas();
+    renderTotales();
+  });
+
+  root.querySelector("#btnTodasMonedasCot").addEventListener("click", () => {
+    MONEDAS_COT.forEach((m) => monedasActivas.add(m.id));
+    renderSelectorMonedas();
+    renderTotales();
+  });
 
   function actualizarFolioUI() {
     if (!root.isConnected) return;
@@ -359,10 +425,67 @@ export async function mount(root, state) {
 
   function renderTotales() {
     if (!root.isConnected) return;
-    const total = carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0);
+    const totalUsd = carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0);
     const tasas = getTasaActiva(state);
-    root.querySelector("#cotTotalUsd").textContent = `$${total.toFixed(2)}`;
-    root.querySelector("#cotTotalBs").textContent = tasas.bcvActiva ? `Bs. ${(total * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
+    const seleccionadas = obtenerMonedasOrdenadas();
+    const etiquetaBcv = state.modoTasaBCV === "manana" && tasas.bcvManana ? "BCV Mañana" : "BCV";
+
+    const filas = seleccionadas.map((mon, idx) => {
+      const esPrincipal = idx === 0;
+      const cls = esPrincipal
+        ? "flex items-center justify-between text-base font-extrabold text-slate-950"
+        : "flex items-center justify-between text-xs font-bold text-slate-600";
+
+      if (mon === "USD") {
+        return `
+          <div class="${cls}">
+            <span>TOTAL USD</span>
+            <span class="font-mono-ve">$${totalUsd.toFixed(2)}</span>
+          </div>
+        `;
+      }
+
+      if (mon === "BS") {
+        const valBs = tasas.bcvActiva ? `Bs. ${(totalUsd * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
+        const tasaTxt = tasas.bcvActiva ? ` (${etiquetaBcv} ${tasas.bcvActiva.toFixed(2)})` : ` (${etiquetaBcv})`;
+        return `
+          <div class="${cls}">
+            <span>Total Bs.<span class="text-[10px] font-semibold text-slate-400">${tasaTxt}</span></span>
+            <span class="font-mono-ve">${valBs}</span>
+          </div>
+        `;
+      }
+
+      if (mon === "USDT") {
+        const valUsdt = (tasas.bcvActiva > 0 && tasas.usdtActiva > 0)
+          ? `${((totalUsd * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2)} USDT`
+          : `${totalUsd.toFixed(2)} USDT`;
+        const tasaTxt = tasas.usdtActiva ? ` (${tasas.usdtActiva.toFixed(2)} Bs)` : "";
+        return `
+          <div class="${cls}">
+            <span>Total USDT<span class="text-[10px] font-semibold text-slate-400">${tasaTxt}</span></span>
+            <span class="font-mono-ve">${valUsdt}</span>
+          </div>
+        `;
+      }
+
+      if (mon === "EUR") {
+        const valEur = (tasas.bcvActiva > 0 && tasas.eurActiva > 0)
+          ? `€ ${((totalUsd * tasas.bcvActiva) / tasas.eurActiva).toFixed(2)}`
+          : "€ --";
+        const tasaTxt = tasas.eurActiva ? ` (${tasas.eurActiva.toFixed(2)} Bs)` : "";
+        return `
+          <div class="${cls}">
+            <span>Total EUR<span class="text-[10px] font-semibold text-slate-400">${tasaTxt}</span></span>
+            <span class="font-mono-ve">${valEur}</span>
+          </div>
+        `;
+      }
+
+      return "";
+    });
+
+    totalesWrapEl.innerHTML = filas.join("");
     root.querySelector("#cotCantItemsBadge").textContent = String(
       carrito.reduce((acc, it) => acc + Number(it.cantidad || 0), 0)
     );
@@ -531,6 +654,7 @@ export async function mount(root, state) {
     const nomCli = nomEl.value.trim() || "Consumidor Final";
     const totalUsd = Number(carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0).toFixed(2));
     const tasas = getTasaActiva(state);
+    const monedasElegidas = obtenerMonedasOrdenadas();
     const now = Date.now();
     const fechaLocalHoy = obtenerFechaLocalIso(now);
 
@@ -558,7 +682,10 @@ export async function mount(root, state) {
           totalUsd,
           multiplicador: factorActual,
           tasaBcvUsada: tasas.bcvActiva,
-          monedas: ["USD", "BS"],
+          tasaUsdtUsada: tasas.usdtActiva,
+          tasaEurUsada: tasas.eurActiva,
+          modoTasaBCV: state.modoTasaBCV || "hoy",
+          monedas: monedasElegidas,
           usuario: state.sesion.usuario || "Administrador",
           creadoEn: serverTimestamp()
         };
@@ -633,33 +760,37 @@ export async function mount(root, state) {
       return;
     }
 
-    cont.innerHTML = filtradas.map((c) => `
-      <div class="ve-card p-3.5 flex flex-wrap items-center justify-between gap-2" data-cotid="${c.id}">
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-mono-ve text-xs font-extrabold text-slate-950">#${c.folio || c.id}</span>
-            <span class="text-[10px] font-bold text-slate-500">${c.fechaIso || "---"}</span>
-            ${c.multiplicador ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">×${c.multiplicador}</span>` : ""}
+    cont.innerHTML = filtradas.map((c) => {
+      const mons = Array.isArray(c.monedas) && c.monedas.length ? c.monedas : ["USD", "BS"];
+      return `
+        <div class="ve-card p-3.5 flex flex-wrap items-center justify-between gap-2" data-cotid="${c.id}">
+          <div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono-ve text-xs font-extrabold text-slate-950">#${c.folio || c.id}</span>
+              <span class="text-[10px] font-bold text-slate-500">${c.fechaIso || "---"}</span>
+              ${c.multiplicador ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">×${c.multiplicador}</span>` : ""}
+              <span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${mons.join(" · ")}</span>
+            </div>
+            <div class="text-xs font-extrabold text-slate-800 mt-0.5">${c.cliente?.nombre || "Consumidor Final"} (${c.cliente?.documento || "---"})</div>
           </div>
-          <div class="text-xs font-extrabold text-slate-800 mt-0.5">${c.cliente?.nombre || "Consumidor Final"} (${c.cliente?.documento || "---"})</div>
-        </div>
-        <div class="flex items-center gap-2">
-          <div class="text-right mr-1">
-            <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${Number(c.totalUsd || 0).toFixed(2)}</div>
-            <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
+          <div class="flex items-center gap-2">
+            <div class="text-right mr-1">
+              <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${Number(c.totalUsd || 0).toFixed(2)}</div>
+              <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
+            </div>
+            <button type="button" class="btn-conv-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+              Facturar →
+            </button>
+            <button type="button" class="btn-pdf-cot px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+              PDF
+            </button>
+            <button type="button" class="btn-del-cot px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
+              ✕
+            </button>
           </div>
-          <button type="button" class="btn-conv-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
-            Facturar →
-          </button>
-          <button type="button" class="btn-pdf-cot px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
-            PDF
-          </button>
-          <button type="button" class="btn-del-cot px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
-            ✕
-          </button>
         </div>
-      </div>
-    `).join("");
+      `;
+    }).join("");
   }
 
   root.querySelector("#listaCotizaciones").addEventListener("click", async (e) => {
@@ -703,6 +834,7 @@ export async function mount(root, state) {
   }
 
   actualizarFolioUI();
+  renderSelectorMonedas();
   const [listaCat, snapCli, snapCot] = await Promise.all([
     typeof state.obtenerCatalogo === "function"
       ? state.obtenerCatalogo()
