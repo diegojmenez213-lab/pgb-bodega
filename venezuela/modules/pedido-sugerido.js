@@ -244,6 +244,7 @@ export async function mount(root, state) {
 
       const stockAlmacen = Math.max(0, Number(p.stockAlmacen || 0));
       const stockPlanta = Math.max(0, Number(p.stockPlanta || 0));
+      const plantaSinStock = Boolean(p.plantaSinStock);
       const costoUsd = Math.max(0, Number(p.costoUsd || 0));
 
       const ritmoDiario = v.vendidos30d / 30;
@@ -263,6 +264,7 @@ export async function mount(root, state) {
           ...v,
           stockAlmacen,
           stockPlanta,
+          plantaSinStock,
           costoUsd,
           ritmoDiario,
           objetivoUnidades,
@@ -281,6 +283,7 @@ export async function mount(root, state) {
           ...v,
           stockAlmacen,
           stockPlanta,
+          plantaSinStock,
           costoUsd,
           ritmoDiario,
           objetivoUnidades,
@@ -293,13 +296,14 @@ export async function mount(root, state) {
       }
 
       // Tiene demanda real (vendidos30d > 0) y falta stock en Almacén (pedirNecesario > 0)
-      if (soloDispPlanta && stockPlanta <= 0) {
+      if (soloDispPlanta && !plantaSinStock && stockPlanta <= 0) {
         motivo = `Necesitas ${pedirNecesario} und para cubrir ${diasCob} días (vendiste ${v.vendidos30d} und en 30d y tienes ${stockAlmacen} en Almacén), pero Planta reporta 0 disponibles.`;
         agotados_planta.push({
           ...p,
           ...v,
           stockAlmacen,
           stockPlanta,
+          plantaSinStock,
           costoUsd,
           ritmoDiario,
           objetivoUnidades,
@@ -311,7 +315,7 @@ export async function mount(root, state) {
         continue;
       }
 
-      sugeridoBase = soloDispPlanta
+      sugeridoBase = soloDispPlanta && !plantaSinStock
         ? Math.min(pedirNecesario, stockPlanta)
         : pedirNecesario;
 
@@ -319,19 +323,22 @@ export async function mount(root, state) {
         ? Math.max(0, Number(cantPedirManual.get(p.id)))
         : sugeridoBase;
 
-      const limitadoPorPlanta = stockPlanta > 0 && stockPlanta < pedirNecesario;
+      const limitadoPorPlanta = !plantaSinStock && stockPlanta > 0 && stockPlanta < pedirNecesario;
       motivo = `Vendiste ${v.vendidos30d} und en 30 días (${v.frecuenciaNotas} nota${v.frecuenciaNotas === 1 ? "" : "s"}). Almacén actual: ${stockAlmacen} und (~${diasStockActual}d). Necesitas ${pedirNecesario} und para ${diasCob}d` +
-        (limitadoPorPlanta
-          ? ` (topado a ${stockPlanta} und disponibles en Planta).`
-          : stockPlanta <= 0
-            ? ` (Planta en 0: consultar proveedor).`
-            : `.`);
+        (plantaSinStock
+          ? ` (lista sin stock: confirmar disponibilidad con el proveedor).`
+          : limitadoPorPlanta
+            ? ` (topado a ${stockPlanta} und disponibles en Planta).`
+            : stockPlanta <= 0
+              ? ` (Planta en 0: consultar proveedor).`
+              : `.`);
 
       pedir.push({
         ...p,
         ...v,
         stockAlmacen,
         stockPlanta,
+        plantaSinStock,
         costoUsd,
         ritmoDiario,
         objetivoUnidades,
@@ -428,27 +435,16 @@ export async function mount(root, state) {
     const mostrarInputPedir = tabActiva === "pedir";
     const mostrarInputPlanta = tabActiva === "pedir" || tabActiva === "agotados_planta";
 
-    listaEl.innerHTML = items.slice(0, 150).map((it) => `
-      <div class="ve-card p-3.5 space-y-2" data-pid="${encodeURIComponent(it.id)}">
-        <div class="flex flex-wrap items-start justify-between gap-2">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-mono-ve text-xs font-extrabold text-slate-950">${escaparHtml(it.codigo || it.id)}</span>
-              ${it.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(it.proveedor)}</span>` : ""}
-              <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${it.costoUsd.toFixed(2)}</span>
-              ${it.vendidos30d > 0 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">Vendidos 30d: ${it.vendidos30d}</span>` : ""}
-            </div>
-            <div class="text-xs font-bold text-slate-800 mt-0.5">${escaparHtml(it.descripcion || "")}</div>
-            <div class="text-[11px] text-slate-600 mt-1 leading-snug">${escaparHtml(it.motivo)}</div>
+    listaEl.innerHTML = items.slice(0, 150).map((it) => {
+      const bloquePlanta = it.plantaSinStock
+        ? `
+          <div class="text-center px-2.5 py-1 rounded-lg bg-sky-50/70 border border-sky-200">
+            <div class="text-[9px] font-extrabold uppercase text-sky-800">Planta</div>
+            <div class="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">Sin stock</div>
           </div>
-
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <div class="text-center px-2 py-1 rounded-lg bg-slate-50 border border-slate-200">
-              <div class="text-[9px] font-extrabold uppercase text-slate-400">Almacén</div>
-              <div class="font-mono-ve text-xs font-extrabold ${it.stockAlmacen > 0 ? "text-emerald-700" : "text-rose-600"}">${it.stockAlmacen}</div>
-            </div>
-
-            ${mostrarInputPlanta ? `
+        `
+        : (mostrarInputPlanta
+            ? `
               <div class="text-center px-2 py-1 rounded-lg bg-sky-50/70 border border-sky-200">
                 <label class="text-[9px] font-extrabold uppercase text-sky-900 block">Planta Real</label>
                 <input
@@ -460,34 +456,58 @@ export async function mount(root, state) {
                   class="inp-planta-real w-14 bg-white border border-sky-300 rounded-md px-1 py-0.5 text-xs font-mono-ve font-extrabold text-center text-sky-950"
                 />
               </div>
-            ` : `
+            `
+            : `
               <div class="text-center px-2 py-1 rounded-lg bg-sky-50/50 border border-sky-200">
                 <div class="text-[9px] font-extrabold uppercase text-sky-800">Planta</div>
                 <div class="font-mono-ve text-xs font-extrabold text-sky-900">${it.stockPlanta}</div>
               </div>
-            `}
+            `);
 
-            ${mostrarInputPedir ? `
-              <div class="text-center px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-300">
-                <label class="text-[9px] font-extrabold uppercase text-emerald-900 block">Pedir</label>
-                <input
-                  type="number"
-                  inputmode="numeric"
-                  min="0"
-                  value="${it.pedirFinal}"
-                  class="inp-cant-pedir w-14 bg-white border border-emerald-400 rounded-md px-1 py-0.5 text-xs font-mono-ve font-extrabold text-center text-emerald-950"
-                />
+      return `
+        <div class="ve-card p-3.5 space-y-2" data-pid="${encodeURIComponent(it.id)}">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-mono-ve text-xs font-extrabold text-slate-950">${escaparHtml(it.codigo || it.id)}</span>
+                ${it.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(it.proveedor)}</span>` : ""}
+                <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${it.costoUsd.toFixed(2)}</span>
+                ${it.vendidos30d > 0 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">Vendidos 30d: ${it.vendidos30d}</span>` : ""}
               </div>
-              <div class="text-right min-w-[68px]">
-                <div class="text-[9px] font-extrabold uppercase text-slate-400">Subtotal</div>
-                <div class="txt-sub-pedir font-mono-ve text-xs font-extrabold text-slate-950">$${Number(it.subtotalUsd || 0).toFixed(2)}</div>
+              <div class="text-xs font-bold text-slate-800 mt-0.5">${escaparHtml(it.descripcion || "")}</div>
+              <div class="text-[11px] text-slate-600 mt-1 leading-snug">${escaparHtml(it.motivo)}</div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <div class="text-center px-2 py-1 rounded-lg bg-slate-50 border border-slate-200">
+                <div class="text-[9px] font-extrabold uppercase text-slate-400">Almacén</div>
+                <div class="font-mono-ve text-xs font-extrabold ${it.stockAlmacen > 0 ? "text-emerald-700" : "text-rose-600"}">${it.stockAlmacen}</div>
               </div>
-            ` : ""}
+
+              ${bloquePlanta}
+
+              ${mostrarInputPedir ? `
+                <div class="text-center px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-300">
+                  <label class="text-[9px] font-extrabold uppercase text-emerald-900 block">Pedir</label>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    value="${it.pedirFinal}"
+                    class="inp-cant-pedir w-14 bg-white border border-emerald-400 rounded-md px-1 py-0.5 text-xs font-mono-ve font-extrabold text-center text-emerald-950"
+                  />
+                </div>
+                <div class="text-right min-w-[68px]">
+                  <div class="text-[9px] font-extrabold uppercase text-slate-400">Subtotal</div>
+                  <div class="txt-sub-pedir font-mono-ve text-xs font-extrabold text-slate-950">$${Number(it.subtotalUsd || 0).toFixed(2)}</div>
+                </div>
+              ` : ""}
+            </div>
           </div>
+          <div class="msg-sync-planta hidden text-[10px] font-extrabold text-emerald-700"></div>
         </div>
-        <div class="msg-sync-planta hidden text-[10px] font-extrabold text-emerald-700"></div>
-      </div>
-    `).join("") +
+      `;
+    }).join("") +
     (items.length > 150 ? `<div class="text-[11px] text-center text-slate-400 font-bold py-2">Mostrando 150 de ${items.length}. Usa el filtro por proveedor o el buscador.</div>` : "");
   }
 
@@ -543,7 +563,12 @@ export async function mount(root, state) {
       state.parchearStockCatalogo?.([{ id: pid, stockPlanta: nuevoStockPlanta }]);
 
       // Recalcula sin pisar una cantidad manual salvo si superaba la nueva Planta real
-      if (cantPedirManual.has(pid) && soloPlantaEl.checked && cantPedirManual.get(pid) > nuevoStockPlanta) {
+      if (
+        !prod?.plantaSinStock &&
+        cantPedirManual.has(pid) &&
+        soloPlantaEl.checked &&
+        cantPedirManual.get(pid) > nuevoStockPlanta
+      ) {
         cantPedirManual.set(pid, nuevoStockPlanta);
       }
 
@@ -575,7 +600,7 @@ export async function mount(root, state) {
         "Costo USD": Number(it.costoUsd.toFixed(2)),
         "Vendidos 30d": it.vendidos30d,
         "Stock Almacen": it.stockAlmacen,
-        "Planta Real": it.stockPlanta,
+        "Planta Real": it.plantaSinStock ? "Sin stock" : it.stockPlanta,
         "Cantidad a Pedir": it.pedirFinal,
         "Subtotal Costo USD": Number((it.pedirFinal * it.costoUsd).toFixed(2))
       }));
