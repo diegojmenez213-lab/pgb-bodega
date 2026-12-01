@@ -39,47 +39,81 @@ function obtenerLogoDocumento(empresa = {}) {
   );
 }
 
+function obtenerMonedaBaseTabla(monedas = ["USD", "BS"]) {
+  const lista = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
+  if (lista.includes("USD")) return "USD";
+  return lista[0] || "USD";
+}
+
+function etiquetaColumnaMoneda(moneda) {
+  if (moneda === "BS") return "Bs.";
+  if (moneda === "USDT") return "USDT";
+  if (moneda === "EUR") return "€";
+  return "$";
+}
+
+function formatearMontoEnMoneda(montoUsd, moneda, tasas = {}) {
+  const usd = Number(montoUsd || 0);
+  const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
+  const eur = Number(tasas.eur || 0);
+  const usdt = Number(tasas.usdt || 0);
+
+  if (moneda === "BS") {
+    return bcv > 0 ? `Bs. ${fmtNum(usd * bcv)}` : "Bs. --";
+  }
+  if (moneda === "USDT") {
+    const val = bcv > 0 && usdt > 0 ? (usd * bcv) / usdt : usd;
+    return `${fmtNum(val)} USDT`;
+  }
+  if (moneda === "EUR") {
+    return bcv > 0 && eur > 0 ? `€ ${fmtNum((usd * bcv) / eur)}` : "€ --";
+  }
+  return `$${fmtNum(usd)}`;
+}
+
 function construirFilasTotales(totalUsd, monedas = ["USD", "BS"], tasas = {}) {
   const usd = Number(totalUsd || 0);
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eur || 0);
   const usdt = Number(tasas.usdt || 0);
+  const etiquetaBcv = tasas.modoTasaBCV === "manana" ? "BCV Mañana" : "BCV";
   const listaMonedas = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
   const filas = [];
 
-  if (listaMonedas.includes("USD")) {
-    filas.push(`
-      <tr class="tot-row tot-main">
-        <td>TOTAL USD</td>
-        <td class="num">$${fmtNum(usd)}</td>
-      </tr>
-    `);
-  }
-  if (listaMonedas.includes("BS") && bcv > 0) {
-    filas.push(`
-      <tr class="tot-row">
-        <td>TOTAL Bs. (BCV ${bcv.toFixed(2)})</td>
-        <td class="num">Bs. ${fmtNum(usd * bcv)}</td>
-      </tr>
-    `);
-  }
-  if (listaMonedas.includes("USDT")) {
-    const valUsdt = bcv > 0 && usdt > 0 ? (usd * bcv) / usdt : usd;
-    filas.push(`
-      <tr class="tot-row">
-        <td>TOTAL USDT ${usdt > 0 ? `(Ref. ${usdt.toFixed(2)})` : ""}</td>
-        <td class="num">${fmtNum(valUsdt)} USDT</td>
-      </tr>
-    `);
-  }
-  if (listaMonedas.includes("EUR") && bcv > 0 && eur > 0) {
-    filas.push(`
-      <tr class="tot-row">
-        <td>TOTAL EUR (BCV ${eur.toFixed(2)})</td>
-        <td class="num">€ ${fmtNum((usd * bcv) / eur)}</td>
-      </tr>
-    `);
-  }
+  listaMonedas.forEach((mon) => {
+    const clase = filas.length === 0 ? "tot-row tot-main" : "tot-row";
+
+    if (mon === "USD") {
+      filas.push(`
+        <tr class="${clase}">
+          <td>TOTAL USD</td>
+          <td class="num">$${fmtNum(usd)}</td>
+        </tr>
+      `);
+    } else if (mon === "BS") {
+      filas.push(`
+        <tr class="${clase}">
+          <td>TOTAL Bs. (${bcv > 0 ? `${etiquetaBcv} ${bcv.toFixed(2)}` : etiquetaBcv})</td>
+          <td class="num">${bcv > 0 ? `Bs. ${fmtNum(usd * bcv)}` : "Bs. --"}</td>
+        </tr>
+      `);
+    } else if (mon === "USDT") {
+      const valUsdt = bcv > 0 && usdt > 0 ? (usd * bcv) / usdt : usd;
+      filas.push(`
+        <tr class="${clase}">
+          <td>TOTAL USDT ${usdt > 0 ? `(Ref. ${usdt.toFixed(2)} Bs)` : ""}</td>
+          <td class="num">${fmtNum(valUsdt)} USDT</td>
+        </tr>
+      `);
+    } else if (mon === "EUR") {
+      filas.push(`
+        <tr class="${clase}">
+          <td>TOTAL EUR ${eur > 0 ? `(BCV ${eur.toFixed(2)} Bs)` : ""}</td>
+          <td class="num">${bcv > 0 && eur > 0 ? `€ ${fmtNum((usd * bcv) / eur)}` : "€ --"}</td>
+        </tr>
+      `);
+    }
+  });
 
   return filas.join("");
 }
@@ -146,6 +180,9 @@ export function imprimirDocumentoCarta({
   const nomCli = escaparHtml(cliente.nombre || "Consumidor Final");
   const docCli = escaparHtml(cliente.documento || "V-00000000");
 
+  const monedaBase = obtenerMonedaBaseTabla(monedas);
+  const simboloCol = etiquetaColumnaMoneda(monedaBase);
+
   const filasItems = (items || []).map((it) => {
     const cant = Number(it.cantidad || 1);
     const pUnit = Number(it.precioUsd || 0);
@@ -156,8 +193,8 @@ export function imprimirDocumentoCarta({
         <td class="col-cod">${escaparHtml(it.codigo || "")}</td>
         <td class="col-desc">${escaparHtml(it.descripcion || "")}${origenTag}</td>
         <td class="num col-cant">${cant}</td>
-        <td class="num col-punit">$${fmtNum(pUnit)}</td>
-        <td class="num col-tot">$${fmtNum(sub)}</td>
+        <td class="num col-punit">${formatearMontoEnMoneda(pUnit, monedaBase, tasas)}</td>
+        <td class="num col-tot">${formatearMontoEnMoneda(sub, monedaBase, tasas)}</td>
       </tr>
     `;
   }).join("");
@@ -320,8 +357,8 @@ export function imprimirDocumentoCarta({
           word-break: break-word;
         }
         .col-cant { width: 55px; }
-        .col-punit { width: 95px; }
-        .col-tot { width: 100px; font-weight: 700; }
+        .col-punit { width: 110px; }
+        .col-tot { width: 115px; font-weight: 700; }
         .tag-origen {
           font-size: 10px;
           color: #475569;
@@ -360,7 +397,7 @@ export function imprimirDocumentoCarta({
           padding: 1px 0;
         }
         .totales-col {
-          width: 280px;
+          width: 300px;
           flex-shrink: 0;
         }
         table.totales {
@@ -370,13 +407,17 @@ export function imprimirDocumentoCarta({
         table.totales td {
           padding: 6px 8px;
           border-bottom: 1px solid #e2e8f0;
-          font-size: 12px;
+          font-size: 11.5px;
           font-weight: 700;
+        }
+        table.totales td.num {
+          text-align: right;
+          white-space: nowrap;
         }
         table.totales tr.tot-main td {
           background: #0f172a;
           color: #ffffff;
-          font-size: 13px;
+          font-size: 12.5px;
           font-weight: 800;
           border-bottom: none;
         }
@@ -414,8 +455,8 @@ export function imprimirDocumentoCarta({
               <th>Código</th>
               <th>Descripción</th>
               <th class="num">Cant.</th>
-              <th class="num">P. Unit ($)</th>
-              <th class="num">Total ($)</th>
+              <th class="num">P. Unit (${simboloCol})</th>
+              <th class="num">Total (${simboloCol})</th>
             </tr>
           </thead>
           <tbody>
@@ -458,6 +499,7 @@ export function imprimirTicket80mm({
 } = {}) {
   const logo = obtenerLogoDocumento(empresa);
   const fechaTxt = formatearFechaVE(fecha);
+  const monedaBase = obtenerMonedaBaseTabla(monedas);
 
   const html = `
     <!DOCTYPE html>
@@ -488,6 +530,8 @@ export function imprimirTicket80mm({
         .row { display: flex; justify-content: space-between; gap: 6px; }
         .bold { font-weight: 700; }
         .item { margin-bottom: 5px; }
+        td.num { text-align: right; white-space: nowrap; }
+        tr.tot-main td { font-weight: 700; }
       </style>
     </head>
     <body>
@@ -508,8 +552,8 @@ export function imprimirTicket80mm({
         <div class="item">
           <div class="bold">${escaparHtml(it.codigo || "")} - ${escaparHtml(it.descripcion || "")}</div>
           <div class="row">
-            <span>${it.cantidad} × $${fmtNum(it.precioUsd)}</span>
-            <span class="bold">$${fmtNum(Number(it.cantidad || 1) * Number(it.precioUsd || 0))}</span>
+            <span>${it.cantidad} × ${formatearMontoEnMoneda(it.precioUsd, monedaBase, tasas)}</span>
+            <span class="bold">${formatearMontoEnMoneda(Number(it.cantidad || 1) * Number(it.precioUsd || 0), monedaBase, tasas)}</span>
           </div>
         </div>
       `).join("")}
@@ -540,12 +584,21 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
       ? Number(tasasBase.bcvManana)
       : Number(tasasBase.bcvHoy || 0);
   const bcvDoc = Number(registro.tasaBcvUsada || 0) > 0 ? Number(registro.tasaBcvUsada) : bcvActual;
+  const usdtDoc = Number(registro.tasaUsdtUsada || 0) > 0 ? Number(registro.tasaUsdtUsada) : Number(tasasBase.usdt || 0);
+  const eurDoc = Number(registro.tasaEurUsada || 0) > 0 ? Number(registro.tasaEurUsada) : Number(tasasBase.eur || 0);
 
   const tasasDoc = {
     ...tasasBase,
     bcvActiva: bcvDoc,
-    bcvHoy: bcvDoc
+    bcvHoy: bcvDoc,
+    usdt: usdtDoc,
+    eur: eurDoc,
+    modoTasaBCV: registro.modoTasaBCV || state?.modoTasaBCV || "hoy"
   };
+
+  const monedasDoc = Array.isArray(registro.monedas) && registro.monedas.length
+    ? registro.monedas
+    : ["USD", "BS"];
 
   const fechaDoc = formatearFechaVE(registro.fechaIso || "", registro.creadoTs || 0);
   const obsPartes = [];
@@ -555,7 +608,12 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
   }
 
   if (esCotizacion) {
-    obsPartes.push("Presupuesto referencial sujeto a disponibilidad de inventario y tasa BCV vigente.");
+    const soloUsd = monedasDoc.length === 1 && monedasDoc[0] === "USD";
+    obsPartes.push(
+      soloUsd
+        ? "Presupuesto referencial sujeto a disponibilidad de inventario."
+        : "Presupuesto referencial sujeto a disponibilidad de inventario y tasas vigentes al momento del pago."
+    );
   } else {
     const descFavor = Number(registro.saldoFavorAplicadoUsd || 0);
     const vuelto = Number(registro.vueltoEntregadoUsd || 0);
@@ -581,7 +639,7 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     cliente: registro.cliente || { documento: "V-00000000", nombre: "Consumidor Final" },
     items: registro.items || [],
     totalUsd: Number(registro.totalUsd || 0),
-    monedas: Array.isArray(registro.monedas) && registro.monedas.length ? registro.monedas : ["USD", "BS"],
+    monedas: monedasDoc,
     tasas: tasasDoc,
     pagos: esCotizacion ? [] : (registro.pagos || []),
     fecha: fechaDoc,
