@@ -3,6 +3,7 @@ import {
   db,
   getTenantRefs,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   writeBatch,
@@ -27,6 +28,21 @@ function normalizarGrupo(valor, respaldo) {
   return limpio || respaldo;
 }
 
+function normalizarUbicacion(raw) {
+  return String(raw || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase()
+    .slice(0, 60);
+}
+
+function ordenarNatural(a, b) {
+  return String(a || "").localeCompare(String(b || ""), "es", {
+    numeric: true,
+    sensitivity: "base"
+  });
+}
+
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
 
@@ -49,7 +65,7 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- Barra de progreso del proveedor/vista actual -->
+        <!-- Barra de progreso de la vista actual -->
         <div class="space-y-1">
           <div class="flex flex-wrap justify-between gap-2 text-[11px] font-extrabold text-slate-700">
             <span id="txtProgresoConteo">0 de 0 revisados (0%)</span>
@@ -60,25 +76,37 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- Selector rápido por Proveedor (chips con avance) -->
+        <!-- Selector rápido por Proveedor -->
         <div class="space-y-1.5 pt-1 border-t border-slate-100">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Control por Proveedor (toca uno para contar su lista)
           </div>
           <div id="chipsProveedores" class="flex flex-wrap gap-1.5"></div>
         </div>
+
+        <!-- Selector rápido por Ubicación (Estante / Fila) -->
+        <div class="space-y-1.5 pt-2 border-t border-slate-100">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            Control por Ubicación (toca un estante o fila para contarlo)
+          </div>
+          <div id="chipsUbicacionesConteo" class="flex flex-wrap gap-1.5"></div>
+        </div>
       </div>
 
       <!-- Buscador, agrupación y filtros de estado -->
       <div class="ve-card p-3 space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <input id="busqConteo" type="text" placeholder="Buscar por código, medida, descripción o marca..." class="sm:col-span-6 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+          <input id="busqConteo" type="text" placeholder="Buscar por código, medida, descripción, marca o ubicación..." class="sm:col-span-4 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
           <select id="selProvConteo" class="sm:col-span-3 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             <option value="">Todos los Proveedores</option>
           </select>
-          <select id="selAgruparConteo" class="sm:col-span-3 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
-            <option value="proveedor">Agrupar por Proveedor</option>
-            <option value="categoria">Agrupar por Categoría</option>
+          <select id="selUbicConteo" class="sm:col-span-3 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
+            <option value="">Todas las Ubicaciones</option>
+          </select>
+          <select id="selAgruparConteo" class="sm:col-span-2 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
+            <option value="ubicacion">Por Ubicación</option>
+            <option value="proveedor">Por Proveedor</option>
+            <option value="categoria">Por Categoría</option>
           </select>
         </div>
 
@@ -95,15 +123,57 @@ export async function mount(root, state) {
         <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando productos para conteo...</div>
       </div>
     </div>
+
+    <!-- Modal rápido: Mover o sacar de ubicación durante el conteo -->
+    <div id="modalMoverConteo" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
+      <div class="bg-white w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-sm font-extrabold text-slate-950">Mover o quitar ubicación</h3>
+            <p id="subModalMoverConteo" class="text-[11px] font-semibold text-slate-600 truncate mt-0.5"></p>
+          </div>
+          <button type="button" id="btnCerrarModalMoverConteo" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
+        </div>
+
+        <div class="p-4 space-y-3 overflow-y-auto flex-1">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">+ Nueva ubicación (crear y mover)</div>
+            <div class="flex gap-1.5">
+              <input
+                id="inpNuevaUbicConteo"
+                type="text"
+                maxlength="60"
+                placeholder="Ej: Estante 1 - Fila 2"
+                class="flex-1 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none"
+              />
+              <button id="btnCrearYMoverConteo" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shrink-0">
+                Crear y mover
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Ubicaciones creadas</div>
+            <div id="listaDestinosConteo" class="space-y-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 
   const wrapEl = root.querySelector("#conteoWrap");
   let productos = [];
   let proveedores = [];
+  let ubicacionesGuardadas = Array.isArray(state.empresa?.ubicacionesAlmacen)
+    ? state.empresa.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean)
+    : [];
   let provSeleccionado = "";
+  let ubicSeleccionada = "";
   let estadoFiltro = "pendientes";
-  let modoAgrupacion = "proveedor";
+  let modoAgrupacion = "ubicacion";
   let cargando = false;
+  let moviendoUbic = false;
+  let moverProdIdActual = "";
 
   const guardandoIds = new Set();
   const borradoresStock = new Map();
@@ -111,16 +181,39 @@ export async function mount(root, state) {
   const limitesPorGrupo = new Map();
 
   const chipsEl = root.querySelector("#chipsProveedores");
+  const chipsUbicEl = root.querySelector("#chipsUbicacionesConteo");
   const selProvEl = root.querySelector("#selProvConteo");
+  const selUbicEl = root.querySelector("#selUbicConteo");
   const selAgrupEl = root.querySelector("#selAgruparConteo");
   const busqEl = root.querySelector("#busqConteo");
   const listaEl = root.querySelector("#listaConteo");
   const btnRecargarEl = root.querySelector("#btnRecargarConteo");
 
+  const modalMoverEl = root.querySelector("#modalMoverConteo");
+  const inpNuevaUbicEl = root.querySelector("#inpNuevaUbicConteo");
+  const listaDestinosEl = root.querySelector("#listaDestinosConteo");
+
+  function obtenerUbicacionesUnicas() {
+    const set = new Set();
+    for (const u of ubicacionesGuardadas) {
+      const n = normalizarUbicacion(u);
+      if (n) set.add(n);
+    }
+    for (const p of productos) {
+      const n = normalizarUbicacion(p.ubicacion);
+      if (n) set.add(n);
+    }
+    return Array.from(set).sort(ordenarNatural);
+  }
+
   function claveGrupoDeProducto(p) {
-    return modoAgrupacion === "proveedor"
-      ? normalizarGrupo(p.proveedor, "SIN PROVEEDOR")
-      : normalizarGrupo(p.categoria, "SIN CATEGORÍA");
+    if (modoAgrupacion === "ubicacion") {
+      return normalizarUbicacion(p.ubicacion) || "SIN UBICACIÓN";
+    }
+    if (modoAgrupacion === "proveedor") {
+      return normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
+    }
+    return normalizarGrupo(p.categoria, "SIN CATEGORÍA");
   }
 
   function obtenerProveedoresUnicos() {
@@ -144,6 +237,43 @@ export async function mount(root, state) {
     return Array.from(mapa.values())
       .filter((x) => x.total > 0)
       .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }
+
+  function obtenerStatsUbicaciones() {
+    const universoProv = provSeleccionado
+      ? productos.filter((p) => normalizarGrupo(p.proveedor, "SIN PROVEEDOR") === provSeleccionado)
+      : productos;
+
+    const mapa = new Map();
+    for (const u of obtenerUbicacionesUnicas()) {
+      mapa.set(u, { nombre: u, total: 0, contados: 0 });
+    }
+
+    let sinTotal = 0;
+    let sinContados = 0;
+    let totalGlobal = universoProv.length;
+    let contadosGlobal = 0;
+
+    for (const p of universoProv) {
+      if (p.contado) contadosGlobal += 1;
+      const u = normalizarUbicacion(p.ubicacion);
+      if (!u) {
+        sinTotal += 1;
+        if (p.contado) sinContados += 1;
+      } else {
+        if (!mapa.has(u)) mapa.set(u, { nombre: u, total: 0, contados: 0 });
+        const st = mapa.get(u);
+        st.total += 1;
+        if (p.contado) st.contados += 1;
+      }
+    }
+
+    return {
+      totalGlobal,
+      contadosGlobal,
+      sinUbic: { total: sinTotal, contados: sinContados },
+      lista: Array.from(mapa.values()).sort((a, b) => ordenarNatural(a.nombre, b.nombre))
+    };
   }
 
   function renderChipsYSelectProveedores() {
@@ -192,18 +322,93 @@ export async function mount(root, state) {
     chipsEl.innerHTML = chipTodos + chipsProvs;
   }
 
-  function actualizarBarraProgreso() {
-    const universo = provSeleccionado
-      ? productos.filter((p) => normalizarGrupo(p.proveedor, "SIN PROVEEDOR") === provSeleccionado)
-      : productos;
+  function renderChipsYSelectUbicaciones() {
+    const { totalGlobal, contadosGlobal, sinUbic, lista } = obtenerStatsUbicaciones();
 
+    if (
+      ubicSeleccionada &&
+      ubicSeleccionada !== "__SIN_UBIC__" &&
+      !lista.some((u) => u.nombre === ubicSeleccionada)
+    ) {
+      ubicSeleccionada = "";
+    }
+
+    selUbicEl.innerHTML =
+      `<option value="">Todas las Ubicaciones (${lista.length})</option>` +
+      `<option value="__SIN_UBIC__" ${ubicSeleccionada === "__SIN_UBIC__" ? "selected" : ""}>Sin ubicación (${sinUbic.contados}/${sinUbic.total})</option>` +
+      lista.map((u) => {
+        const nomEsc = escaparHtml(u.nombre);
+        return `<option value="${nomEsc}" ${ubicSeleccionada === u.nombre ? "selected" : ""}>📍 ${nomEsc} (${u.contados}/${u.total})</option>`;
+      }).join("");
+
+    const chipTodas = `
+      <button type="button" data-ubic="" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${
+        !ubicSeleccionada
+          ? "bg-slate-950 text-white"
+          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+      }">
+        Todas (${contadosGlobal}/${totalGlobal})
+      </button>
+    `;
+
+    const chipSinUbic = `
+      <button type="button" data-ubic="${encodeURIComponent("__SIN_UBIC__")}" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${
+        ubicSeleccionada === "__SIN_UBIC__"
+          ? "bg-slate-950 text-white"
+          : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"
+      }">
+        Sin ubicación (${sinUbic.contados}/${sinUbic.total})
+      </button>
+    `;
+
+    const chipsUbics = lista.map((u) => {
+      const act = ubicSeleccionada === u.nombre;
+      const completo = u.total > 0 && u.contados === u.total;
+      return `
+        <button type="button" data-ubic="${encodeURIComponent(u.nombre)}" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition flex items-center gap-1.5 ${
+          act
+            ? "bg-emerald-700 text-white"
+            : (completo
+              ? "bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100"
+              : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50")
+        }">
+          <span>📍 ${escaparHtml(u.nombre)}</span>
+          <span class="font-mono-ve opacity-85">${u.contados}/${u.total}${completo ? " ✓" : ""}</span>
+        </button>
+      `;
+    }).join("");
+
+    chipsUbicEl.innerHTML = chipTodas + chipSinUbic + chipsUbics;
+  }
+
+  function obtenerUniversoActual() {
+    return productos.filter((p) => {
+      if (provSeleccionado && normalizarGrupo(p.proveedor, "SIN PROVEEDOR") !== provSeleccionado) {
+        return false;
+      }
+      if (ubicSeleccionada) {
+        const u = normalizarUbicacion(p.ubicacion);
+        if (ubicSeleccionada === "__SIN_UBIC__" && u) return false;
+        if (ubicSeleccionada !== "__SIN_UBIC__" && u !== ubicSeleccionada) return false;
+      }
+      return true;
+    });
+  }
+
+  function actualizarBarraProgreso() {
+    const universo = obtenerUniversoActual();
     const total = universo.length;
     const contados = universo.filter((p) => p.contado).length;
     const unidades = universo.reduce((acc, p) => acc + Math.max(0, Number(p.stockAlmacen || 0)), 0);
     const pct = total ? Math.round((contados / total) * 100) : 0;
 
-    root.querySelector("#subConteo").textContent = provSeleccionado
-      ? `Contando proveedor: ${provSeleccionado} • ${total} productos`
+    const partes = [];
+    if (provSeleccionado) partes.push(`Proveedor: ${provSeleccionado}`);
+    if (ubicSeleccionada === "__SIN_UBIC__") partes.push("Sin ubicación");
+    else if (ubicSeleccionada) partes.push(`📍 ${ubicSeleccionada}`);
+
+    root.querySelector("#subConteo").textContent = partes.length
+      ? `${partes.join(" • ")} • ${total} productos`
       : `Vista global: ${total} productos en almacén`;
 
     root.querySelector("#txtProgresoConteo").textContent = `${contados} de ${total} revisados (${pct}%)`;
@@ -214,14 +419,20 @@ export async function mount(root, state) {
   function cumpleFiltroProducto(p) {
     const q = busqEl.value.trim().toLowerCase();
     const prov = normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
+    const ubic = normalizarUbicacion(p.ubicacion);
+
     if (provSeleccionado && prov !== provSeleccionado) return false;
+    if (ubicSeleccionada) {
+      if (ubicSeleccionada === "__SIN_UBIC__" && ubic) return false;
+      if (ubicSeleccionada !== "__SIN_UBIC__" && ubic !== ubicSeleccionada) return false;
+    }
 
     if (estadoFiltro === "pendientes" && p.contado) return false;
     if (estadoFiltro === "contados" && !p.contado) return false;
     if (estadoFiltro === "con_stock" && Number(p.stockAlmacen || 0) <= 0) return false;
 
     if (q) {
-      const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${prov}`.toLowerCase();
+      const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${prov} ${ubic}`.toLowerCase();
       if (!txt.includes(q)) return false;
     }
     return true;
@@ -238,6 +449,7 @@ export async function mount(root, state) {
     const stockPla = Math.max(0, Number(p.stockPlanta || 0));
     const prov = normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
     const cat = normalizarGrupo(p.categoria, "SIN CATEGORÍA");
+    const ubic = normalizarUbicacion(p.ubicacion);
     const contado = Boolean(p.contado);
     const valorInput = borradoresStock.has(p.id) ? borradoresStock.get(p.id) : String(stockAlm);
     const editado = borradoresStock.has(p.id) && String(borradoresStock.get(p.id)) !== String(stockAlm);
@@ -251,13 +463,16 @@ export async function mount(root, state) {
             <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
             <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(prov)}</span>
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escaparHtml(cat)}</span>
+            ${ubic
+              ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>`
+              : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`}
             ${contado
               ? `<span class="badge-estado text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">✓ CONTADO</span>`
               : `<span class="badge-estado text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">PENDIENTE</span>`}
           </div>
           <div class="text-xs font-semibold text-slate-800 mt-0.5">${escaparHtml(p.descripcion || "")}</div>
           <div class="text-[10px] font-bold text-slate-400 mt-0.5">
-            Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Ref. Planta: <span class="font-mono-ve text-sky-700">${stockPla}</span> • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>
+            Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Ref. Planta: <span class="font-mono-ve text-sky-700">${p.plantaSinStock ? "Sin stock" : stockPla}</span> • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>
           </div>
         </div>
 
@@ -272,6 +487,9 @@ export async function mount(root, state) {
           </button>
           <button type="button" class="btn-guardar-c px-3 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
             Guardar
+          </button>
+          <button type="button" class="btn-mover-ubic-c w-8 h-8 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 flex items-center justify-center text-sm font-extrabold cursor-pointer transition shrink-0" title="Mover o quitar de esta ubicación">
+            ➜
           </button>
         </div>
       </div>
@@ -291,6 +509,7 @@ export async function mount(root, state) {
   function render() {
     if (!wrapEl.isConnected || !root.isConnected) return;
     renderChipsYSelectProveedores();
+    renderChipsYSelectUbicaciones();
     actualizarBarraProgreso();
 
     const filtrados = obtenerFiltrados();
@@ -306,7 +525,18 @@ export async function mount(root, state) {
       grupos.get(clave).push(p);
     }
 
-    const clavesOrdenadas = Array.from(grupos.keys()).sort((a, b) => a.localeCompare(b, "es"));
+    const clavesOrdenadas = Array.from(grupos.keys()).sort((a, b) => {
+      if (a === "SIN UBICACIÓN") return 1;
+      if (b === "SIN UBICACIÓN") return -1;
+      return ordenarNatural(a, b);
+    });
+
+    const iconoGrupo = (clave) => {
+      if (modoAgrupacion === "ubicacion") return clave === "SIN UBICACIÓN" ? "⬜ " : "📍 ";
+      if (modoAgrupacion === "proveedor") return "🏭 ";
+      return "📁 ";
+    };
+
     listaEl.innerHTML = clavesOrdenadas.map((clave) => {
       const items = grupos.get(clave);
       const contadosGrupo = items.filter((x) => x.contado).length;
@@ -318,7 +548,7 @@ export async function mount(root, state) {
       return `
         <details class="ve-card p-3" data-grupo="${encodeURIComponent(clave)}" ${abierto ? "open" : ""}>
           <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
-            <span>${modoAgrupacion === "proveedor" ? "🏭 " : "📁 "}${escaparHtml(clave)}</span>
+            <span>${iconoGrupo(clave)}${escaparHtml(clave)}</span>
             <span class="badge-conteo-grupo px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono-ve text-[10px]">
               ${contadosGrupo}/${items.length} contados
             </span>
@@ -341,6 +571,7 @@ export async function mount(root, state) {
   function actualizarTrasGuardarItem(prod, rowEl) {
     if (!root.isConnected) return;
     renderChipsYSelectProveedores();
+    renderChipsYSelectUbicaciones();
     actualizarBarraProgreso();
 
     const detailsEl = rowEl.closest("details");
@@ -387,6 +618,135 @@ export async function mount(root, state) {
       renderEstadoVacio();
     }
   }
+
+  function cerrarModalMover() {
+    modalMoverEl.classList.add("hidden");
+    moverProdIdActual = "";
+  }
+
+  function abrirModalMoverConteo(prodId) {
+    const prod = productos.find((p) => p.id === prodId);
+    if (!prod) return;
+
+    moverProdIdActual = prod.id;
+    const ubicActual = normalizarUbicacion(prod.ubicacion);
+    root.querySelector("#subModalMoverConteo").textContent =
+      `${prod.codigo || prod.id} — ${prod.descripcion || ""}${ubicActual ? ` (Actual: ${ubicActual})` : ""}`;
+
+    inpNuevaUbicEl.value = "";
+    const { lista } = obtenerStatsUbicaciones();
+
+    if (!lista.length) {
+      listaDestinosEl.innerHTML = `
+        <div class="text-xs text-slate-400 font-bold text-center py-4">
+          Aún no hay ubicaciones creadas. Escribe una arriba para crearla y mover este producto.
+        </div>
+      `;
+    } else {
+      listaDestinosEl.innerHTML = lista.map((u) => {
+        const esActual = Boolean(ubicActual && ubicActual === u.nombre);
+        return `
+          <button
+            type="button"
+            data-destino="${encodeURIComponent(u.nombre)}"
+            class="btn-dest-conteo w-full p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition ${
+              esActual
+                ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                : "bg-white border-slate-200 hover:border-slate-950 hover:bg-slate-50 text-slate-900"
+            }"
+          >
+            <span class="text-xs font-extrabold truncate">📍 ${escaparHtml(u.nombre)}</span>
+            <span class="text-[10px] font-bold shrink-0 ${esActual ? "text-emerald-700" : "text-slate-500"}">
+              ${esActual ? "Ubicación actual" : `${u.total} ítems ➜`}
+            </span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    if (ubicActual) {
+      listaDestinosEl.innerHTML += `
+        <button
+          type="button"
+          data-destino=""
+          class="btn-dest-conteo w-full p-2.5 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 text-xs font-extrabold text-center cursor-pointer mt-2"
+        >
+          Sacar de ${escaparHtml(ubicActual)} (dejar Sin ubicación)
+        </button>
+      `;
+    }
+
+    modalMoverEl.classList.remove("hidden");
+  }
+
+  async function guardarUbicacionProducto(prodId, destinoRaw) {
+    if (moviendoUbic) return false;
+    const prod = productos.find((p) => p.id === prodId);
+    if (!prod) return false;
+
+    const destino = normalizarUbicacion(destinoRaw);
+    moviendoUbic = true;
+
+    try {
+      if (destino) {
+        const actuales = obtenerUbicacionesUnicas();
+        if (!actuales.includes(destino)) {
+          const nuevaLista = [...actuales, destino].sort(ordenarNatural);
+          await setDoc(
+            refs.empresaRef,
+            { ubicacionesAlmacen: nuevaLista, actualizadoEn: serverTimestamp() },
+            { merge: true }
+          );
+          ubicacionesGuardadas = nuevaLista;
+          if (state.empresa) state.empresa.ubicacionesAlmacen = nuevaLista;
+        }
+      }
+
+      await setDoc(
+        doc(refs.catalogo(), prod.id),
+        { ubicacion: destino, actualizadoEn: serverTimestamp() },
+        { merge: true }
+      );
+
+      prod.ubicacion = destino;
+      cerrarModalMover();
+      render();
+      return true;
+    } catch (err) {
+      alert("No se pudo cambiar la ubicación: " + err.message);
+      return false;
+    } finally {
+      moviendoUbic = false;
+    }
+  }
+
+  root.querySelector("#btnCerrarModalMoverConteo").addEventListener("click", cerrarModalMover);
+  modalMoverEl.addEventListener("click", (e) => {
+    if (e.target === modalMoverEl) cerrarModalMover();
+  });
+
+  listaDestinosEl.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".btn-dest-conteo");
+    if (!btn || !moverProdIdActual) return;
+    const destino = decodeURIComponent(btn.dataset.destino || "");
+    await guardarUbicacionProducto(moverProdIdActual, destino);
+  });
+
+  root.querySelector("#btnCrearYMoverConteo").addEventListener("click", async () => {
+    if (!moverProdIdActual) return;
+    const nombre = normalizarUbicacion(inpNuevaUbicEl.value);
+    if (!nombre || nombre.length < 2) {
+      return alert("Escribe el nombre de la nueva ubicación (ej: Estante 1 - Fila 2).");
+    }
+    await guardarUbicacionProducto(moverProdIdActual, nombre);
+  });
+
+  inpNuevaUbicEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      root.querySelector("#btnCrearYMoverConteo").click();
+    }
+  });
 
   function establecerBloqueoFila(rowEl, bloqueada) {
     if (!rowEl) return;
@@ -488,6 +848,11 @@ export async function mount(root, state) {
     const prodId = decodeURIComponent(row.dataset.id || "");
     if (guardandoIds.has(prodId)) return;
 
+    if (e.target.closest(".btn-mover-ubic-c")) {
+      abrirModalMoverConteo(prodId);
+      return;
+    }
+
     const inp = row.querySelector(".inp-stock-c");
     if (!inp) return;
 
@@ -519,8 +884,20 @@ export async function mount(root, state) {
     render();
   });
 
+  chipsUbicEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-chip-ubic");
+    if (!btn) return;
+    ubicSeleccionada = decodeURIComponent(btn.dataset.ubic || "");
+    render();
+  });
+
   selProvEl.addEventListener("change", () => {
     provSeleccionado = selProvEl.value;
+    render();
+  });
+
+  selUbicEl.addEventListener("change", () => {
+    ubicSeleccionada = selUbicEl.value;
     render();
   });
 
@@ -544,17 +921,20 @@ export async function mount(root, state) {
     render();
   });
 
-  // Reinicia solo las marcas de "contado" para iniciar un nuevo ciclo de auditoría sin borrar stock
+  // Reinicia solo las marcas de "contado" del filtro activo sin borrar stock
   root.querySelector("#btnReiniciarMarcas").addEventListener("click", async () => {
-    const objetivo = provSeleccionado
-      ? productos.filter((p) => normalizarGrupo(p.proveedor, "SIN PROVEEDOR") === provSeleccionado && p.contado)
-      : productos.filter((p) => p.contado);
+    const objetivo = obtenerUniversoActual().filter((p) => p.contado);
 
     if (!objetivo.length) {
       return alert("No hay productos marcados como contados para reiniciar en esta vista.");
     }
 
-    const etiqueta = provSeleccionado ? `del proveedor ${provSeleccionado}` : "de TODO el almacén";
+    const descFiltro = [];
+    if (provSeleccionado) descFiltro.push(`proveedor ${provSeleccionado}`);
+    if (ubicSeleccionada === "__SIN_UBIC__") descFiltro.push("Sin ubicación");
+    else if (ubicSeleccionada) descFiltro.push(`ubicación ${ubicSeleccionada}`);
+    const etiqueta = descFiltro.length ? `de ${descFiltro.join(" / ")}` : "de TODO el almacén";
+
     if (!confirm(`¿Iniciar un nuevo ciclo de conteo ${etiqueta}?\n\nSe quitará la marca "Contado ✓" a ${objetivo.length} producto(s) para volver a revisarlos (sus cantidades actuales de stock NO se borran).`)) {
       return;
     }
@@ -596,7 +976,7 @@ export async function mount(root, state) {
     btnRecargarEl.textContent = "...";
 
     try {
-      const [listaCat, listaProv] = await Promise.all([
+      const [listaCat, listaProv, snapEmp] = await Promise.all([
         typeof state.obtenerCatalogo === "function"
           ? state.obtenerCatalogo({ forzar })
           : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
@@ -605,13 +985,20 @@ export async function mount(root, state) {
           : getDocs(refs.proveedores()).then((s) =>
               s.docs.map((d) => ({ id: d.id, ...d.data() }))
                 .sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"))
-            )
+            ),
+        getDoc(refs.empresaRef).catch(() => null)
       ]);
 
       if (!root.isConnected) return;
 
       productos = listaCat;
       proveedores = listaProv;
+
+      const empUbics = snapEmp?.data()?.ubicacionesAlmacen;
+      if (Array.isArray(empUbics)) {
+        ubicacionesGuardadas = empUbics.map(normalizarUbicacion).filter(Boolean);
+        if (state.empresa) state.empresa.ubicacionesAlmacen = ubicacionesGuardadas;
+      }
 
       if (limpiarBorradores) {
         borradoresStock.clear();
