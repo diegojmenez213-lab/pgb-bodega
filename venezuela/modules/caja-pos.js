@@ -85,7 +85,8 @@ function normalizarBusquedaTexto(txt) {
 function cumpleFiltroEstricto(prod, queryRaw) {
   const dispAlm = Math.max(0, Number(prod.stockAlmacen || 0));
   const dispPla = Math.max(0, Number(prod.stockPlanta || 0));
-  if (dispAlm <= 0 && dispPla <= 0) return false;
+  const esSinStock = Boolean(prod.plantaSinStock);
+  if (dispAlm <= 0 && dispPla <= 0 && !esSinStock) return false;
 
   const qNorm = normalizarBusquedaTexto(queryRaw);
   if (!qNorm) return true;
@@ -398,16 +399,20 @@ export async function mount(root, state) {
       const prod = buscarProdCatalogo(it);
       const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
       const dispPla = Math.max(0, Number(prod?.stockPlanta || 0));
+      const esSinStock = Boolean(prod?.plantaSinStock);
+      const notaPlanta = esSinStock
+        ? " (Planta: sin stock)"
+        : (dispPla > 0 ? ` (disponibles en Planta: ${dispPla})` : "");
 
       if (it.origen === "almacen" && it.cantidad > dispAlm) {
         const excedente = it.cantidad - dispAlm;
         if (dispAlm > 0) {
           mensajes.push(
-            `<strong>${it.codigo}</strong>: solo hay <strong>${dispAlm} und</strong> en Almacén; se tomarán <strong>${dispAlm} und de Almacén</strong> y <strong>${excedente} und de Planta</strong>${dispPla > 0 ? ` (disponibles en Planta: ${dispPla})` : ""}.`
+            `<strong>${it.codigo}</strong>: solo hay <strong>${dispAlm} und</strong> en Almacén; se tomarán <strong>${dispAlm} und de Almacén</strong> y <strong>${excedente} und de Planta</strong>${notaPlanta}.`
           );
         } else {
           mensajes.push(
-            `<strong>${it.codigo}</strong>: no hay stock en Almacén (0 und); las <strong>${it.cantidad} und</strong> se tomarán de <strong>Planta</strong>${dispPla > 0 ? ` (disponibles: ${dispPla})` : ""}.`
+            `<strong>${it.codigo}</strong>: no hay stock en Almacén (0 und); las <strong>${it.cantidad} und</strong> se tomarán de <strong>Planta</strong>${notaPlanta}.`
           );
         }
       }
@@ -896,6 +901,7 @@ export async function mount(root, state) {
         const prod = buscarProdCatalogo(it);
         const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
         const dispPla = Math.max(0, Number(prod?.stockPlanta || 0));
+        const esSinStock = Boolean(prod?.plantaSinStock);
         const excedeAlm = it.origen === "almacen" && it.cantidad > dispAlm;
 
         return `
@@ -906,7 +912,9 @@ export async function mount(root, state) {
                   <span class="font-mono-ve text-[11px] font-extrabold text-slate-900">${it.codigo}</span>
                   <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
                     it.origen === "almacen" ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
-                  }">${it.origen === "almacen" ? `ALMACÉN (disp: ${dispAlm})` : `PLANTA (disp: ${dispPla})`}</span>
+                  }">${it.origen === "almacen"
+                    ? `ALMACÉN (disp: ${dispAlm})`
+                    : (esSinStock ? "PLANTA (sin stock)" : `PLANTA (disp: ${dispPla})`)}</span>
                 </div>
                 <div class="text-[11px] font-semibold text-slate-600 truncate">${it.descripcion}</div>
                 ${excedeAlm ? `<div class="text-[10px] font-extrabold text-amber-900 mt-0.5">Se tomarán ${dispAlm} de Almacén y ${it.cantidad - dispAlm} de Planta</div>` : ""}
@@ -953,6 +961,7 @@ export async function mount(root, state) {
       const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
       const dispPla = Math.max(0, Number(p.stockPlanta || 0));
       const esAlmacen = dispAlm > 0;
+      const esSinStock = Boolean(p.plantaSinStock);
       const precio = Number(((p.costoUsd || 0) * factorActual).toFixed(2));
 
       return `
@@ -962,7 +971,9 @@ export async function mount(root, state) {
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${p.codigo}</span>
               ${esAlmacen
                 ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Almacén: ${dispAlm}</span>`
-                : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: ${dispPla}</span>`}
+                : (esSinStock
+                    ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: Sin stock</span>`
+                    : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: ${dispPla}</span>`)}
               ${p.proveedor ? `<span class="text-[9px] font-bold text-slate-400">${p.proveedor}</span>` : ""}
             </div>
             <div class="text-[11px] font-semibold text-slate-600 truncate mt-0.5">${p.descripcion}</div>
@@ -1343,8 +1354,10 @@ export async function mount(root, state) {
         }
 
         const prodSnaps = new Map();
-        for (const pid of deltasPorProd.keys()) {
-          prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
+        for (const [pid, delta] of deltasPorProd.entries()) {
+          if (delta.almacen > 0) {
+            prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
+          }
         }
 
         // 2. TODAS las escrituras después
@@ -1399,22 +1412,18 @@ export async function mount(root, state) {
 
         const stockActualizado = [];
         for (const [pid, delta] of deltasPorProd.entries()) {
-          const pData = prodSnaps.get(pid)?.data() || {};
           const updateProd = { ultimaVentaTs: now };
-          const patchLocal = { id: pid };
           if (delta.almacen > 0) {
+            const pData = prodSnaps.get(pid)?.data() || {};
             const nuevoAlm = Math.max(0, Number(pData.stockAlmacen || 0) - delta.almacen);
             updateProd.stockAlmacen = nuevoAlm;
-            patchLocal.stockAlmacen = nuevoAlm;
+            stockActualizado.push({ id: pid, stockAlmacen: nuevoAlm });
           }
           if (delta.planta > 0) {
-            const nuevoPla = Math.max(0, Number(pData.stockPlanta || 0) - delta.planta);
-            updateProd.stockPlanta = nuevoPla;
+            // Planta no descuenta existencias; solo registra unidades vendidas
             updateProd.pedidosPlantaCount = increment(delta.planta);
-            patchLocal.stockPlanta = nuevoPla;
           }
           tx.set(doc(refs.catalogo(), pid), updateProd, { merge: true });
-          stockActualizado.push(patchLocal);
         }
 
         if (cotIdAEliminar) {
