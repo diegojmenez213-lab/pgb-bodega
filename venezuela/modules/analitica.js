@@ -1,58 +1,34 @@
 // venezuela/modules/analitica.js
 import {
-  db,
   getTenantRefs,
-  doc,
   getDocs,
-  setDoc,
   query,
   where,
-  writeBatch,
   normalizarIdVE,
-  serverTimestamp,
   obtenerFechaLocalIso
 } from "../core/db.js";
 
 const DIAS_90_MS = 90 * 24 * 60 * 60 * 1000;
-const LOTE_BATCH_MAX = 400;
 
-const METODOS_PAGO = [
-  "Efectivo USD",
-  "Pago Móvil Bs.",
-  "Transferencia Bs.",
-  "Zelle",
-  "Binance USDT",
-  "Punto de Venta Bs.",
-  "Efectivo Bs."
+const PALETA_PROVEEDORES = [
+  "#0f172a", // Slate 900
+  "#0284c7", // Sky 600
+  "#059669", // Emerald 600
+  "#d97706", // Amber 600
+  "#7c3aed", // Violet 600
+  "#e11d48", // Rose 600
+  "#0d9488", // Teal 600
+  "#ea580c", // Orange 600
+  "#2563eb", // Blue 600
+  "#4f46e5"  // Indigo 600
 ];
 
-function getTasaActiva(state) {
-  const t = state.tasas || {};
-  const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
-  return { ...t, bcvActiva: Number(bcv || 0) };
-}
-
-function formatearEntradaMoneda(inputEl) {
-  const digitos = String(inputEl.value || "").replace(/\D/g, "");
-  const centavos = parseInt(digitos || "0", 10);
-  const valor = Number((centavos / 100).toFixed(2));
-  const texto = valor.toFixed(2);
-  inputEl.value = texto;
-  requestAnimationFrame(() => {
-    try {
-      inputEl.setSelectionRange(texto.length, texto.length);
-    } catch {}
-  });
-  return valor;
-}
-
-function fijarCursorAlFinal(inputEl) {
-  requestAnimationFrame(() => {
-    try {
-      const len = inputEl.value.length;
-      inputEl.setSelectionRange(len, len);
-    } catch {}
-  });
+function escaparHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function diasEntre(inicioTs, finTs) {
@@ -60,195 +36,257 @@ function diasEntre(inicioTs, finTs) {
   return Math.max(0, (finTs - inicioTs) / 86400000);
 }
 
-function formatearFechaHora(ts, fechaIso = "") {
-  if (!ts) return fechaIso || "---";
-  try {
-    return new Intl.DateTimeFormat("es-VE", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true
-    }).format(new Date(Number(ts)));
-  } catch {
-    return fechaIso || "---";
-  }
-}
-
-function inicioRangoTs(filtro, ahora = Date.now()) {
+function inicioRangoPreset(preset, ahora = Date.now()) {
   const d = new Date(ahora);
-  if (filtro === "semana") {
+  if (preset === "semana") {
     const diaSemana = d.getDay();
     const diffLunes = (diaSemana + 6) % 7;
     return new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffLunes).getTime();
   }
-  if (filtro === "mes") {
+  if (preset === "mes") {
     return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
   }
-  if (filtro === "3meses") {
+  if (preset === "3meses") {
     return ahora - DIAS_90_MS;
   }
   return 0;
 }
 
-async function commitOperacionesEnLotes(operaciones) {
-  for (let i = 0; i < operaciones.length; i += LOTE_BATCH_MAX) {
-    const slice = operaciones.slice(i, i + LOTE_BATCH_MAX);
-    const batch = writeBatch(db);
-    for (const op of slice) {
-      if (op.merge) batch.set(op.ref, op.data, { merge: true });
-      else batch.set(op.ref, op.data);
-    }
-    await batch.commit();
+function parseFechaLocalInicioTs(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return 0;
+  const [y, m, d] = isoStr.split("-").map(Number);
+  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+}
+
+function parseFechaLocalFinTs(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return 0;
+  const [y, m, d] = isoStr.split("-").map(Number);
+  return new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+}
+
+function formatearFechaCorta(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || "";
+  const [, m, d] = isoStr.split("-");
+  return `${d}/${m}`;
+}
+
+function formatearMesCorto(ymStr) {
+  if (!ymStr || !/^\d{4}-\d{2}$/.test(ymStr)) return ymStr || "";
+  const [y, m] = ymStr.split("-");
+  const meses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+  return `${meses[Number(m) - 1] || m} ${y.slice(2)}`;
+}
+
+function obtenerClaveBucket(ts, fechaIsoFallback, granularidad) {
+  const d = ts ? new Date(Number(ts)) : null;
+  const iso = fechaIsoFallback && /^\d{4}-\d{2}-\d{2}$/.test(fechaIsoFallback)
+    ? fechaIsoFallback
+    : (d ? obtenerFechaLocalIso(d.getTime()) : "0000-00-00");
+
+  if (granularidad === "mes") {
+    const ym = iso.slice(0, 7);
+    return { key: ym, label: formatearMesCorto(ym) };
   }
+  if (granularidad === "semana") {
+    const [y, m, day] = iso.split("-").map(Number);
+    const dt = new Date(y, (m || 1) - 1, day || 1);
+    const diffLunes = (dt.getDay() + 6) % 7;
+    dt.setDate(dt.getDate() - diffLunes);
+    const lunesIso = obtenerFechaLocalIso(dt.getTime());
+    return { key: lunesIso, label: `Sem ${formatearFechaCorta(lunesIso)}` };
+  }
+  return { key: iso, label: formatearFechaCorta(iso) };
+}
+
+async function cargarChartJS() {
+  if (window.Chart) return window.Chart;
+  await new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-nexus-chartjs="1"]');
+    if (existing) {
+      existing.addEventListener("load", resolve, { once: true });
+      existing.addEventListener("error", () => reject(new Error("No se pudo cargar Chart.js")), { once: true });
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js";
+    s.dataset.nexusChartjs = "1";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("No se pudo cargar Chart.js"));
+    document.head.appendChild(s);
+  });
+  return window.Chart;
 }
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
 
   root.innerHTML = `
-    <div id="analiticaWrap" class="space-y-5 max-w-6xl mx-auto">
+    <div id="analiticaGerencialWrap" class="space-y-4 max-w-6xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-lg font-extrabold text-slate-900">Analítica & Cierre de Caja</h1>
+          <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Cuadre real (Ventas + Abonos − Salidas) por método de pago. Carga rápida de 3 meses con archivo histórico infinito bajo demanda.
+            Comparativa de ventas, inversión (costo) y ganancia entre Almacén, Planta y Proveedores.
           </p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button id="btnToggleGasto" type="button" class="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer">
-            − Salida / Gasto de Caja
+        <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
+          🔒 Ir a Cierre de Caja →
+        </button>
+      </div>
+
+      <!-- Barra de tiempo: atajos + selector Desde / Hasta -->
+      <div class="ve-card p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5" id="filtroPresetBtns">
+            <button type="button" data-preset="semana" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Esta Semana</button>
+            <button type="button" data-preset="mes" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer">Este Mes</button>
+            <button type="button" data-preset="3meses" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Últimos 3 Meses</button>
+            <button type="button" data-preset="todo" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Todo</button>
+          </div>
+          <div id="badgeRangoActivo" class="text-[11px] font-bold text-slate-500"></div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+          <div class="flex items-center gap-1.5">
+            <label for="inpFechaDesde" class="text-[11px] font-extrabold text-slate-600 shrink-0">Desde:</label>
+            <input id="inpFechaDesde" type="date" class="w-full sm:w-auto bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-slate-950" />
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label for="inpFechaHasta" class="text-[11px] font-extrabold text-slate-600 shrink-0">Hasta:</label>
+            <input id="inpFechaHasta" type="date" class="w-full sm:w-auto bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-slate-950" />
+          </div>
+          <button id="btnLimpiarFechas" type="button" class="hidden col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-extrabold cursor-pointer">
+            ✕ Quitar fechas exactas
           </button>
-          <button id="btnCerrarCaja" type="button" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer">
-            🔒 Cerrar Caja (<span id="cntNotasAbiertas">0</span>)
-          </button>
         </div>
       </div>
 
-      <!-- Formulario rápido de Salida / Gasto de Caja -->
-      <div id="panelNuevoGasto" class="hidden ve-card border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
-        <div class="text-xs font-extrabold text-amber-950">Registrar Salida / Gasto de Caja (Delivery, vueltos, compras, vales...)</div>
-        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <select id="gastoMetodo" class="sm:col-span-3 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-bold">
-            ${METODOS_PAGO.map((m) => `<option value="${m}">${m}</option>`).join("")}
-          </select>
-          <input id="gastoMonto" type="text" inputmode="numeric" value="0.00" class="sm:col-span-2 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-extrabold text-right" />
-          <input id="gastoMotivo" type="text" placeholder="Motivo / Concepto (ej. Delivery cliente, vuelto, compra...)" class="sm:col-span-5 bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold" />
-          <button id="btnGuardarGasto" type="button" class="sm:col-span-2 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
-            Guardar Salida
-          </button>
-        </div>
-      </div>
-
-      <!-- Filtros de período -->
-      <div class="ve-card p-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap gap-1.5" id="filtroRangoBtns">
-          <button type="button" data-rango="jornada" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer">Jornada Actual</button>
-          <button type="button" data-rango="semana" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Esta Semana</button>
-          <button type="button" data-rango="mes" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Este Mes</button>
-          <button type="button" data-rango="3meses" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Últimos 3 Meses</button>
-          <button type="button" data-rango="todo" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Archivo Infinito (Todo)</button>
-        </div>
-        <div id="infoCierreReciente" class="text-[11px] font-bold text-slate-500"></div>
-      </div>
-
-      <!-- KPIs -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <!-- 4 KPIs Gerenciales del Período -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas del Período</div>
-          <div id="kpiVentasUsd" class="font-mono-ve text-lg font-extrabold text-slate-900 mt-1">$0.00</div>
-          <div id="kpiVentasBs" class="font-mono-ve text-[11px] font-bold text-slate-500 mt-0.5">Bs. 0.00</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Vendido</div>
+          <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">$0.00</div>
+          <div id="kpiNotasCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 notas • 0 unds</div>
         </div>
 
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Abonos Cobrados</div>
-          <div id="kpiAbonosUsd" class="font-mono-ve text-lg font-extrabold text-sky-700 mt-1">$0.00</div>
-          <div id="kpiAbonosCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 abonos</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión / Costo</div>
+          <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">$0.00</div>
+          <div class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
+        </div>
+
+        <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
+          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta</div>
+          <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0.00</div>
+          <div class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Utilidad real del rango</div>
         </div>
 
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Salidas / Gastos</div>
-          <div id="kpiGastosUsd" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">-$0.00</div>
-          <div id="kpiGastosCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 salidas</div>
-        </div>
-
-        <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/30">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Neto Real en Caja</div>
-          <div id="kpiCajaTotalUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0.00</div>
-          <div id="kpiUtilidadSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Utilidad: $0.00</div>
-        </div>
-
-        <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Cartera a Crédito</div>
-          <div id="kpiCreditoUsd" class="font-mono-ve text-lg font-extrabold text-rose-700 mt-1">$0.00</div>
-          <div id="kpiClientesCred" class="text-[11px] font-bold text-slate-500 mt-0.5">0 clientes</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Promedio</div>
+          <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0.0%</div>
+          <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: $0.00</div>
         </div>
       </div>
 
-      <!-- Cuadre por Método de Pago -->
-      <div class="ve-card p-4 space-y-2.5 border-emerald-200">
-        <div>
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
-            Cuadre Real por Método de Pago (Ventas + Abonos − Salidas)
-          </h2>
-          <p class="text-[11px] text-slate-500">
-            Monto exacto que debe haber en cada gaveta física o cuenta bancaria al cerrar.
-          </p>
-        </div>
-        <div id="gridMetodosCaja" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          <div class="text-xs text-slate-400 py-3">Sin movimientos registrados en este período.</div>
-        </div>
-      </div>
-
-      <!-- Detalle de Abonos y Salidas de Caja -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="ve-card p-4 space-y-2.5 border-sky-200">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-900">Abonos Cobrados en Caja</h2>
-              <p class="text-[11px] text-slate-500">Cliente, nota pendiente, método, referencia, fecha y hora.</p>
+      <!-- Constructor de Gráfica Comparativa -->
+      <div class="ve-card p-4 space-y-3.5 border-slate-300">
+        <div class="space-y-2.5">
+          <!-- Fila 1: Qué comparar -->
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">1. ¿Qué quieres comparar?</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5" id="grupoModoComp">
+              <button type="button" data-comp="origen" class="btn-comp py-2 px-3 rounded-xl border-2 text-xs font-extrabold cursor-pointer transition bg-slate-950 text-white border-slate-950">
+                🏭 Almacén vs. Planta
+              </button>
+              <button type="button" data-comp="proveedores" class="btn-comp py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500">
+                🤝 Comparar Proveedores
+              </button>
+              <button type="button" data-comp="evolucion" class="btn-comp py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500">
+                📈 Evolución del Negocio
+              </button>
             </div>
-            <span id="badgeAbonosCaja" class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px] font-extrabold">0</span>
           </div>
-          <div id="listaAbonosCaja" class="space-y-1.5 max-h-72 overflow-y-auto">
-            <div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en este período.</div>
+
+          <!-- Sub-filtros dinámicos (botones de proveedores / filtro de origen) -->
+          <div id="panelSubFiltrosComp" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div id="tituloSubFiltro" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500"></div>
+            <div id="chipsSubFiltro" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- Fila 2 y 3: Métrica + Tipo de Gráfica -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-1">
+            <div id="wrapSelectorMetrica" class="lg:col-span-8">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">2. ¿Qué número quieres medir?</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5" id="grupoMetrica">
+                <button type="button" data-met="ventas" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-emerald-700 text-white border-emerald-700">Ventas ($)</button>
+                <button type="button" data-met="inversion" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Inversión ($)</button>
+                <button type="button" data-met="ganancia" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Ganancia ($)</button>
+                <button type="button" data-met="unidades" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Unidades</button>
+              </div>
+            </div>
+
+            <div class="lg:col-span-4">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">3. Tipo de Gráfica</div>
+              <div class="grid grid-cols-2 gap-1.5" id="grupoTipoChart">
+                <button type="button" data-tipo="line" class="btn-tipo py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-slate-950 text-white border-slate-950">📉 Líneas</button>
+                <button type="button" data-tipo="bar" class="btn-tipo py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">📊 Barras</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="ve-card p-4 space-y-2.5 border-amber-200">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-900">Salidas / Gastos de Caja</h2>
-              <p class="text-[11px] text-slate-500">Egresos descontados del cuadre de la jornada.</p>
-            </div>
-            <span id="badgeGastosCaja" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">0</span>
-          </div>
-          <div id="listaGastosCaja" class="space-y-1.5 max-h-72 overflow-y-auto">
-            <div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en este período.</div>
+        <!-- Resumen / Lectura Automática -->
+        <div id="insightComparativa" class="p-3 rounded-xl bg-sky-50/80 border border-sky-200 text-xs text-sky-950 font-semibold leading-relaxed">
+          Analizando movimientos...
+        </div>
+
+        <!-- Lienzo de Gráfica -->
+        <div class="relative w-full h-64 sm:h-80 bg-white rounded-xl border border-slate-200 p-2.5">
+          <canvas id="canvasAnaliticaPrincipal"></canvas>
+          <div id="msgSinDatosChart" class="hidden absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-400 bg-white/90 rounded-xl">
+            No hay ventas registradas con estos filtros en el período elegido.
           </div>
         </div>
       </div>
 
-      <!-- Ranking Mejores vs Peores Pagadores -->
+      <!-- Ranking de Productos Más Vendidos de la selección actual -->
+      <div class="ve-card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+              Top Productos Más Vendidos (Según filtro activo)
+            </h2>
+            <p id="subTopProductos" class="text-[11px] text-slate-500">
+              Desglose por unidades, inversión (costo), venta y origen Almacén / Planta.
+            </p>
+          </div>
+          <span id="badgeTopProductos" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 text-[11px] font-extrabold">0</span>
+        </div>
+
+        <div id="listaTopProductos" class="space-y-2 max-h-96 overflow-y-auto">
+          <div class="text-xs text-slate-400 py-6 text-center">Cargando ranking de productos...</div>
+        </div>
+      </div>
+
+      <!-- Comportamiento de Crédito (Cartera) -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="ve-card p-4 space-y-3 border-rose-200">
-          <div class="flex items-center justify-between">
+        <details class="ve-card p-4 border-rose-200" open>
+          <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-rose-800">
-                Se Pasan de los Días de Crédito (Atrasados / Riesgo)
+                Se Pasan de los Días de Crédito (Riesgo)
               </h2>
               <p class="text-[11px] text-slate-500">Ordenados por mayor exceso de días sobre el plazo pactado.</p>
             </div>
             <span id="badgePeores" class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-extrabold">0</span>
-          </div>
-          <div id="listaPeoresClientes" class="space-y-2 max-h-96 overflow-y-auto">
+          </summary>
+          <div id="listaPeoresClientes" class="mt-3 space-y-2 max-h-80 overflow-y-auto">
             <div class="text-xs text-slate-400 py-6 text-center">Analizando historial...</div>
           </div>
-        </div>
+        </details>
 
-        <div class="ve-card p-4 space-y-3 border-emerald-200">
-          <div class="flex items-center justify-between">
+        <details class="ve-card p-4 border-emerald-200" open>
+          <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
                 Mejores Clientes (Pagan al Día o Antes)
@@ -256,206 +294,594 @@ export async function mount(root, state) {
               <p class="text-[11px] text-slate-500">Cumplen dentro o antes del plazo de días de crédito.</p>
             </div>
             <span id="badgeMejores" class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">0</span>
-          </div>
-          <div id="listaMejoresClientes" class="space-y-2 max-h-96 overflow-y-auto">
+          </summary>
+          <div id="listaMejoresClientes" class="mt-3 space-y-2 max-h-80 overflow-y-auto">
             <div class="text-xs text-slate-400 py-6 text-center">Analizando historial...</div>
           </div>
-        </div>
-      </div>
-
-      <!-- Cierres Archivados -->
-      <div class="ve-card p-4 space-y-2.5">
-        <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Cierres de Caja Archivados</h2>
-        <div id="listaCierres" class="space-y-2">
-          <div class="text-xs text-slate-400 py-4 text-center">Sin cierres registrados aún.</div>
-        </div>
+        </details>
       </div>
     </div>
   `;
 
-  const wrapEl = root.querySelector("#analiticaWrap");
-  let rangoActual = "jornada";
-  let archivoCompletoCargado = false;
+  const wrapEl = root.querySelector("#analiticaGerencialWrap");
+  let chartInstance = null;
   let todasNotas = [];
-  let todosGastos = [];
-  let cierres = [];
+  let mapaProvPorProdId = new Map();
+  let listaProveedoresDisponibles = [];
+  let archivoCompletoCargado = false;
 
-  const gastoMontoEl = root.querySelector("#gastoMonto");
-  const gastoMotivoEl = root.querySelector("#gastoMotivo");
-  const gastoMetodoEl = root.querySelector("#gastoMetodo");
-  const btnGuardarGasto = root.querySelector("#btnGuardarGasto");
+  // Estado de controles
+  let presetActivo = "mes"; // "semana" | "mes" | "3meses" | "todo" | "custom"
+  let fechaDesdeIso = "";
+  let fechaHastaIso = "";
+  let modoComparacion = "origen"; // "origen" | "proveedores" | "evolucion"
+  let metricaActiva = "ventas"; // "ventas" | "inversion" | "ganancia" | "unidades"
+  let tipoChart = "line"; // "line" | "bar"
 
-  gastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(gastoMontoEl));
-  gastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(gastoMontoEl));
-  gastoMontoEl.addEventListener("input", () => formatearEntradaMoneda(gastoMontoEl));
+  // Sub-filtros de comparación
+  let provFiltroEnOrigen = ""; // "" = Todos los proveedores | "GLOBAL DIESEL" | etc.
+  let proveedoresSeleccionados = new Set(); // vacío = Todos
+  let origenFiltroEnProv = "todos"; // "todos" | "almacen" | "planta"
 
-  root.querySelector("#btnToggleGasto").addEventListener("click", () => {
-    const panel = root.querySelector("#panelNuevoGasto");
-    panel.classList.toggle("hidden");
-    if (!panel.classList.contains("hidden")) {
-      gastoMontoEl.focus();
-      fijarCursorAlFinal(gastoMontoEl);
+  const inpDesde = root.querySelector("#inpFechaDesde");
+  const inpHasta = root.querySelector("#inpFechaHasta");
+  const btnLimpiarFechas = root.querySelector("#btnLimpiarFechas");
+
+  root.querySelector("#btnIrCierreDesdeAnalitica").addEventListener("click", () => {
+    if (typeof window.NEXUS_VE_NAV === "function") {
+      window.NEXUS_VE_NAV("cierre-caja");
     }
   });
 
-  btnGuardarGasto.addEventListener("click", async () => {
-    const monto = parseFloat(gastoMontoEl.value || "0");
-    const motivo = gastoMotivoEl.value.trim();
-    const metodo = gastoMetodoEl.value;
-    if (monto <= 0) return alert("Ingresa un monto mayor a $0.00.");
-    if (!motivo) return alert("Escribe el motivo o concepto de la salida.");
-
-    btnGuardarGasto.disabled = true;
-    btnGuardarGasto.textContent = "Guardando...";
-
-    try {
-      const now = Date.now();
-      const gastoId = `GAS-${now}`;
-      await setDoc(doc(refs.gastosCaja(), gastoId), {
-        id: gastoId,
-        montoUsd: Number(monto.toFixed(2)),
-        metodo,
-        motivo,
-        cierreId: null,
-        creadoTs: now,
-        fechaIso: obtenerFechaLocalIso(now),
-        fechaHoraTxt: formatearFechaHora(now),
-        usuario: state.sesion?.usuario || "Administrador",
-        creadoEn: serverTimestamp()
-      });
-
-      gastoMontoEl.value = "0.00";
-      gastoMotivoEl.value = "";
-      root.querySelector("#panelNuevoGasto").classList.add("hidden");
-      await cargarDatos(archivoCompletoCargado);
-    } catch (err) {
-      alert("Error al guardar la salida: " + err.message);
-    } finally {
-      btnGuardarGasto.disabled = false;
-      btnGuardarGasto.textContent = "Guardar Salida";
-    }
-  });
-
-  function filtrarNotasPorRango(notasRaw) {
-    const validas = notasRaw.filter((n) => !n.anulada);
-    if (rangoActual === "jornada") return validas.filter((n) => !n.cierreId);
-    const desdeTs = inicioRangoTs(rangoActual);
-    if (!desdeTs) return validas;
-    return validas.filter((n) => Number(n.creadoTs || 0) >= desdeTs);
+  function resolverProveedorItem(it) {
+    const directo = String(it?.proveedor || "").trim().toUpperCase();
+    if (directo) return directo;
+    const pid = it?.prodId || it?.id || "";
+    if (pid && mapaProvPorProdId.has(pid)) return mapaProvPorProdId.get(pid);
+    return "SIN PROVEEDOR";
   }
 
-  function filtrarGastosPorRango(gastosRaw) {
-    if (rangoActual === "jornada") return gastosRaw.filter((g) => !g.cierreId);
-    const desdeTs = inicioRangoTs(rangoActual);
-    if (!desdeTs) return gastosRaw;
-    return gastosRaw.filter((g) => Number(g.creadoTs || 0) >= desdeTs);
-  }
-
-  function obtenerAbonosEnRango(notasRaw) {
-    const ultimoCierreTs = cierres[0]?.cerradoTs || 0;
-    const desdeTs = inicioRangoTs(rangoActual);
-
-    const lista = [];
-    for (const n of notasRaw) {
-      if (n.anulada || !Array.isArray(n.abonos)) continue;
-      for (const ab of n.abonos) {
-        const ts = Number(ab.ts || 0);
-        let incluir = false;
-        if (rangoActual === "jornada") {
-          incluir = ab.cierreId === null || (ab.cierreId === undefined && (!ultimoCierreTs || ts > ultimoCierreTs));
-        } else {
-          incluir = !desdeTs || ts >= desdeTs;
-        }
-        if (incluir) {
-          const monto = Number(ab.montoUsd || 0);
-          const sobre = Number(ab.sobrepagoUsd || 0);
-          lista.push({
-            notaId: n.id,
-            folio: n.folio || n.id,
-            clienteNombre: n.cliente?.nombre || "Consumidor Final",
-            montoUsd: monto,
-            sobrepagoUsd: sobre,
-            totalFisicoUsd: Number((monto + sobre).toFixed(2)),
-            metodo: ab.metodo || "Efectivo USD",
-            referencia: ab.referencia || "",
-            usandoSaldoFavor: Boolean(ab.usandoSaldoFavor),
-            fechaHoraTxt: ab.fechaHoraTxt || formatearFechaHora(ts, ab.fechaIso),
-            usuario: ab.usuario || "Admin",
-            ts
-          });
-        }
-      }
-    }
-    return lista.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-  }
-
-  function calcularDesgloseMetodos(notasRango, abonosRango, gastosRango) {
-    const mapa = new Map();
-    const sumar = (metodo, delta) => {
-      const m = metodo || "Efectivo USD";
-      const val = Number(delta || 0);
-      if (Math.abs(val) < 0.005) return;
-      mapa.set(m, Number(((mapa.get(m) || 0) + val).toFixed(2)));
-    };
-
-    for (const n of notasRango) {
-      if (Array.isArray(n.pagos)) {
-        for (const p of n.pagos) {
-          if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
-          sumar(p.metodo, p.montoUsd);
-        }
-      }
-    }
-    for (const a of abonosRango) {
-      if (!a.usandoSaldoFavor) sumar(a.metodo, a.totalFisicoUsd);
-    }
-    for (const g of gastosRango) {
-      sumar(g.metodo, -Number(g.montoUsd || 0));
-    }
-    return Array.from(mapa.entries()).sort((a, b) => b[1] - a[1]);
-  }
-
-  function pintarAnalitica() {
-    if (!wrapEl.isConnected) return;
+  function obtenerRangoActualTs() {
     const ahora = Date.now();
-    const tasas = getTasaActiva(state);
-    const notasAbiertas = todasNotas.filter((n) => !n.anulada && !n.cierreId);
-    root.querySelector("#cntNotasAbiertas").textContent = String(notasAbiertas.length);
+    if (presetActivo === "custom") {
+      const d1 = parseFechaLocalInicioTs(fechaDesdeIso);
+      const d2 = parseFechaLocalFinTs(fechaHastaIso);
+      return {
+        desdeTs: d1 || 0,
+        hastaTs: d2 || ahora,
+        etiqueta: `${fechaDesdeIso || "Inicio"} → ${fechaHastaIso || "Hoy"}`
+      };
+    }
+    if (presetActivo === "semana") {
+      return { desdeTs: inicioRangoPreset("semana", ahora), hastaTs: ahora, etiqueta: "Esta Semana" };
+    }
+    if (presetActivo === "mes") {
+      return { desdeTs: inicioRangoPreset("mes", ahora), hastaTs: ahora, etiqueta: "Este Mes" };
+    }
+    if (presetActivo === "3meses") {
+      return { desdeTs: inicioRangoPreset("3meses", ahora), hastaTs: ahora, etiqueta: "Últimos 3 Meses" };
+    }
+    return { desdeTs: 0, hastaTs: ahora, etiqueta: "Todo el Historial" };
+  }
 
-    const ultimoCierre = cierres[0];
-    root.querySelector("#infoCierreReciente").textContent = ultimoCierre
-      ? `Último cierre: ${ultimoCierre.fechaHoraTxt || ultimoCierre.fechaIso || ""} (Neto: $${Number(ultimoCierre.netoCajaUsd ?? ultimoCierre.totalVentasUsd ?? 0).toFixed(2)})`
-      : "Aún no se ha realizado ningún cierre de caja.";
+  function filtrarNotasEnRango() {
+    const { desdeTs, hastaTs } = obtenerRangoActualTs();
+    return todasNotas.filter((n) => {
+      if (n.anulada) return false;
+      const ts = Number(n.creadoTs || 0);
+      if (desdeTs && ts < desdeTs) return false;
+      if (hastaTs && ts > hastaTs) return false;
+      return true;
+    });
+  }
 
-    const notasRango = filtrarNotasPorRango(todasNotas);
-    const abonosRango = obtenerAbonosEnRango(todasNotas);
-    const gastosRango = filtrarGastosPorRango(todosGastos);
-    const desgloseMetodos = calcularDesgloseMetodos(notasRango, abonosRango, gastosRango);
+  function extraerLineasVendidas(notasRango) {
+    const lineas = [];
+    for (const n of notasRango) {
+      const ts = Number(n.creadoTs || 0);
+      const fechaIso = n.fechaIso || (ts ? obtenerFechaLocalIso(ts) : "");
+      const items = Array.isArray(n.items) ? n.items : [];
+      for (const it of items) {
+        const cant = Math.max(0, Number(it.cantidad || 0));
+        if (cant <= 0) continue;
+        const venta = Number((cant * Number(it.precioUsd || 0)).toFixed(2));
+        const costo = Number((cant * Number(it.costoUsd || 0)).toFixed(2));
+        const ganancia = Number((venta - costo).toFixed(2));
+        const origen = it.origen === "planta" ? "planta" : "almacen";
+        const proveedor = resolverProveedorItem(it);
 
-    const ventasUsd = notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
-    const utilidadUsd = notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
-    const pagosNotasRangoUsd = notasRango.reduce(
-      (acc, n) => acc + (
-        Array.isArray(n.pagos)
-          ? n.pagos.reduce((s, p) => (p.usandoSaldoFavor || p.metodo === "Saldo a Favor" ? s : s + Number(p.montoUsd || 0)), 0)
-          : 0
-      ),
-      0
-    );
-    const abonosEfectivoCajaUsd = abonosRango
-      .filter((a) => !a.usandoSaldoFavor)
-      .reduce((acc, a) => acc + a.totalFisicoUsd, 0);
-    const gastosUsd = gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
-    const totalCajaRealUsd = Number((pagosNotasRangoUsd + abonosEfectivoCajaUsd - gastosUsd).toFixed(2));
+        lineas.push({
+          ts,
+          fechaIso,
+          codigo: String(it.codigo || it.id || "---").trim().toUpperCase(),
+          descripcion: String(it.descripcion || it.codigo || "Producto").trim(),
+          proveedor,
+          origen,
+          cantidad: cant,
+          ventaUsd: venta,
+          costoUsd: costo,
+          gananciaUsd: ganancia
+        });
+      }
+    }
+    return lineas;
+  }
 
-    const porCliente = new Map();
+  function valorMetrica(linea, metrica = metricaActiva) {
+    if (metrica === "inversion") return linea.costoUsd;
+    if (metrica === "ganancia") return linea.gananciaUsd;
+    if (metrica === "unidades") return linea.cantidad;
+    return linea.ventaUsd;
+  }
+
+  function formatearValorMetrica(val, metrica = metricaActiva) {
+    const num = Number(val || 0);
+    if (metrica === "unidades") return `${Math.round(num)} und`;
+    return `$${num.toFixed(2)}`;
+  }
+
+  function detectarProveedoresUnicos() {
+    const set = new Set();
+    for (const p of listaProveedoresDisponibles) {
+      const nom = String(p.nombre || "").trim().toUpperCase();
+      if (nom) set.add(nom);
+    }
+    for (const n of todasNotas) {
+      if (n.anulada || !Array.isArray(n.items)) continue;
+      for (const it of n.items) {
+        const prov = resolverProveedorItem(it);
+        if (prov && prov !== "SIN PROVEEDOR") set.add(prov);
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
+  }
+
+  function renderSubFiltros() {
+    const panel = root.querySelector("#panelSubFiltrosComp");
+    const titulo = root.querySelector("#tituloSubFiltro");
+    const chips = root.querySelector("#chipsSubFiltro");
+    const wrapMet = root.querySelector("#wrapSelectorMetrica");
+
+    wrapMet.classList.toggle("opacity-45", modoComparacion === "evolucion");
+    wrapMet.classList.toggle("pointer-events-none", modoComparacion === "evolucion");
+
+    const provs = detectarProveedoresUnicos();
+
+    if (modoComparacion === "origen") {
+      panel.classList.remove("hidden");
+      titulo.textContent = "Filtrar Almacén vs. Planta por Proveedor (opcional):";
+      const clsBtn = (act) =>
+        act
+          ? "px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
+          : "px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border border-slate-300 text-slate-700 hover:border-slate-900 cursor-pointer";
+
+      chips.innerHTML =
+        `<button type="button" data-sub-prov="" class="${clsBtn(provFiltroEnOrigen === "")}">Todos los Proveedores</button>` +
+        provs.map((pr) => `
+          <button type="button" data-sub-prov="${encodeURIComponent(pr)}" class="${clsBtn(provFiltroEnOrigen === pr)}">${escaparHtml(pr)}</button>
+        `).join("");
+      return;
+    }
+
+    if (modoComparacion === "proveedores") {
+      panel.classList.remove("hidden");
+      titulo.textContent = "Toca los proveedores que quieres enfrentar (o deja Todos):";
+      const todosActivos = proveedoresSeleccionados.size === 0;
+      const clsProv = (act) =>
+        act
+          ? "px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-sky-800 text-white cursor-pointer"
+          : "px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border border-slate-300 text-slate-700 hover:border-sky-800 cursor-pointer";
+
+      const chipsProvs =
+        `<button type="button" data-toggle-prov="__TODOS__" class="${clsProv(todosActivos)}">Todos (${provs.length})</button>` +
+        provs.map((pr) => `
+          <button type="button" data-toggle-prov="${encodeURIComponent(pr)}" class="${clsProv(proveedoresSeleccionados.has(pr))}">${escaparHtml(pr)}</button>
+        `).join("");
+
+      const clsOri = (act) =>
+        act
+          ? "px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-slate-900 text-white cursor-pointer"
+          : "px-2 py-0.5 rounded-lg text-[10px] font-bold bg-white border border-slate-300 text-slate-600 cursor-pointer";
+
+      chips.innerHTML = `
+        <div class="w-full flex flex-wrap gap-1.5">${chipsProvs}</div>
+        <div class="w-full flex items-center gap-1.5 pt-1.5 border-t border-slate-200/80">
+          <span class="text-[10px] font-extrabold text-slate-500">Origen:</span>
+          <button type="button" data-ori-prov="todos" class="${clsOri(origenFiltroEnProv === "todos")}">Almacén + Planta</button>
+          <button type="button" data-ori-prov="almacen" class="${clsOri(origenFiltroEnProv === "almacen")}">Solo Almacén</button>
+          <button type="button" data-ori-prov="planta" class="${clsOri(origenFiltroEnProv === "planta")}">Solo Planta</button>
+        </div>
+      `;
+      return;
+    }
+
+    // Evolución del negocio
+    panel.classList.remove("hidden");
+    titulo.textContent = "Filtrar evolución por origen:";
+    const clsOri = (act) =>
+      act
+        ? "px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
+        : "px-2.5 py-1 rounded-full text-[11px] font-bold bg-white border border-slate-300 text-slate-700 cursor-pointer";
+
+    chips.innerHTML = `
+      <button type="button" data-ori-prov="todos" class="${clsOri(origenFiltroEnProv === "todos")}">Todo el Negocio</button>
+      <button type="button" data-ori-prov="almacen" class="${clsOri(origenFiltroEnProv === "almacen")}">Solo Almacén Físico</button>
+      <button type="button" data-ori-prov="planta" class="${clsOri(origenFiltroEnProv === "planta")}">Solo Planta</button>
+    `;
+  }
+
+  function calcularGranularidad(lineas) {
+    const { desdeTs, hastaTs } = obtenerRangoActualTs();
+    let minTs = desdeTs;
+    if (!minTs && lineas.length) {
+      minTs = Math.min(...lineas.map((l) => l.ts || Date.now()));
+    }
+    const dias = minTs ? diasEntre(minTs, hastaTs || Date.now()) : 30;
+    if (dias <= 45) return "dia";
+    if (dias <= 185) return "semana";
+    return "mes";
+  }
+
+  async function pintarGraficaYRanking() {
+    if (!wrapEl.isConnected) return;
+
+    const rangoInfo = obtenerRangoActualTs();
+    root.querySelector("#badgeRangoActivo").textContent = `Período: ${rangoInfo.etiqueta}`;
+
+    const notasRango = filtrarNotasEnRango();
+    const lineasTodas = extraerLineasVendidas(notasRango);
+
+    // KPIs globales del rango seleccionado
+    const totalVendido = notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
+    const totalInversion = notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0);
+    const totalGanancia = notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
+    const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
+    const margenPct = totalVendido > 0 ? (totalGanancia / totalVendido) * 100 : 0;
+
     let carteraActivaUsd = 0;
-
     for (const n of todasNotas) {
       if (n.anulada) continue;
       const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
       if (saldo > 0.01) carteraActivaUsd += saldo;
+    }
 
+    root.querySelector("#kpiVendidoUsd").textContent = `$${totalVendido.toFixed(2)}`;
+    root.querySelector("#kpiNotasCount").textContent = `${notasRango.length} nota(s) • ${totalUnidades} und`;
+    root.querySelector("#kpiInversionUsd").textContent = `$${totalInversion.toFixed(2)}`;
+    root.querySelector("#kpiGananciaUsd").textContent = `$${totalGanancia.toFixed(2)}`;
+    root.querySelector("#kpiMargenPct").textContent = `${margenPct.toFixed(1)}%`;
+    root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: $${carteraActivaUsd.toFixed(2)}`;
+
+    // Filtrar líneas según el comparador activo
+    let lineasFiltradas = lineasTodas;
+    if (modoComparacion === "origen" && provFiltroEnOrigen) {
+      lineasFiltradas = lineasTodas.filter((l) => l.proveedor === provFiltroEnOrigen);
+    } else if (modoComparacion === "proveedores") {
+      lineasFiltradas = lineasTodas.filter((l) => {
+        if (proveedoresSeleccionados.size > 0 && !proveedoresSeleccionados.has(l.proveedor)) return false;
+        if (origenFiltroEnProv !== "todos" && l.origen !== origenFiltroEnProv) return false;
+        return true;
+      });
+    } else if (modoComparacion === "evolucion" && origenFiltroEnProv !== "todos") {
+      lineasFiltradas = lineasTodas.filter((l) => l.origen === origenFiltroEnProv);
+    }
+
+    // Construir datasets y lectura inteligente
+    const insightEl = root.querySelector("#insightComparativa");
+    const msgVacioEl = root.querySelector("#msgSinDatosChart");
+    let labelsChart = [];
+    let datasetsChart = [];
+
+    if (!lineasFiltradas.length) {
+      msgVacioEl.classList.remove("hidden");
+      insightEl.textContent = "No hay movimientos en este período con el filtro seleccionado.";
+    } else {
+      msgVacioEl.classList.add("hidden");
+      const granularidad = calcularGranularidad(lineasFiltradas);
+
+      // Recolectar buckets ordenados cronológicamente
+      const bucketsMap = new Map();
+      for (const l of lineasFiltradas) {
+        const b = obtenerClaveBucket(l.ts, l.fechaIso, granularidad);
+        if (!bucketsMap.has(b.key)) bucketsMap.set(b.key, b.label);
+      }
+      const bucketKeys = Array.from(bucketsMap.keys()).sort();
+      const bucketLabels = bucketKeys.map((k) => bucketsMap.get(k));
+
+      if (modoComparacion === "origen") {
+        let totAlm = 0;
+        let totPla = 0;
+        const serieAlm = new Map();
+        const seriePla = new Map();
+
+        for (const l of lineasFiltradas) {
+          const val = valorMetrica(l);
+          const b = obtenerClaveBucket(l.ts, l.fechaIso, granularidad);
+          if (l.origen === "almacen") {
+            totAlm += val;
+            serieAlm.set(b.key, (serieAlm.get(b.key) || 0) + val);
+          } else {
+            totPla += val;
+            seriePla.set(b.key, (seriePla.get(b.key) || 0) + val);
+          }
+        }
+
+        const totalAmbos = totAlm + totPla;
+        const pctAlm = totalAmbos > 0 ? Math.round((totAlm / totalAmbos) * 100) : 0;
+        const pctPla = totalAmbos > 0 ? 100 - pctAlm : 0;
+        const tagProv = provFiltroEnOrigen ? ` de <strong>${escaparHtml(provFiltroEnOrigen)}</strong>` : "";
+
+        insightEl.innerHTML = totPla >= totAlm
+          ? `En este período${tagProv}, <strong>Planta (${pctPla}%)</strong> superó a <strong>Almacén (${pctAlm}%)</strong>: <strong>${formatearValorMetrica(totPla)}</strong> frente a <strong>${formatearValorMetrica(totAlm)}</strong>.`
+          : `En este período${tagProv}, <strong>Almacén Físico (${pctAlm}%)</strong> superó a <strong>Planta (${pctPla}%)</strong>: <strong>${formatearValorMetrica(totAlm)}</strong> frente a <strong>${formatearValorMetrica(totPla)}</strong>.`;
+
+        if (tipoChart === "bar") {
+          labelsChart = ["Almacén Físico", "Planta"];
+          datasetsChart = [{
+            label: metricaActiva.toUpperCase(),
+            data: [Number(totAlm.toFixed(2)), Number(totPla.toFixed(2))],
+            backgroundColor: ["#059669", "#0284c7"],
+            borderRadius: 10
+          }];
+        } else {
+          labelsChart = bucketLabels;
+          datasetsChart = [
+            {
+              label: "Almacén Físico",
+              data: bucketKeys.map((k) => Number((serieAlm.get(k) || 0).toFixed(2))),
+              borderColor: "#059669",
+              backgroundColor: "rgba(5, 150, 105, 0.14)",
+              tension: 0.3,
+              fill: true
+            },
+            {
+              label: "Planta",
+              data: bucketKeys.map((k) => Number((seriePla.get(k) || 0).toFixed(2))),
+              borderColor: "#0284c7",
+              backgroundColor: "rgba(2, 132, 199, 0.14)",
+              tension: 0.3,
+              fill: true
+            }
+          ];
+        }
+      } else if (modoComparacion === "proveedores") {
+        const totalesPorProv = new Map();
+        const seriesPorProv = new Map();
+
+        for (const l of lineasFiltradas) {
+          const val = valorMetrica(l);
+          const b = obtenerClaveBucket(l.ts, l.fechaIso, granularidad);
+          totalesPorProv.set(l.proveedor, (totalesPorProv.get(l.proveedor) || 0) + val);
+          if (!seriesPorProv.has(l.proveedor)) seriesPorProv.set(l.proveedor, new Map());
+          const m = seriesPorProv.get(l.proveedor);
+          m.set(b.key, (m.get(b.key) || 0) + val);
+        }
+
+        const rankingProvs = Array.from(totalesPorProv.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8);
+
+        if (rankingProvs.length >= 2) {
+          const [p1, v1] = rankingProvs[0];
+          const [p2, v2] = rankingProvs[1];
+          const diffPct = v2 > 0 ? Math.round(((v1 - v2) / v2) * 100) : 100;
+          insightEl.innerHTML = `Lidera <strong>${escaparHtml(p1)}</strong> con <strong>${formatearValorMetrica(v1)}</strong>, superando en un <strong>${diffPct}%</strong> a <strong>${escaparHtml(p2)}</strong> (${formatearValorMetrica(v2)}).`;
+        } else if (rankingProvs.length === 1) {
+          const [p1, v1] = rankingProvs[0];
+          insightEl.innerHTML = `<strong>${escaparHtml(p1)}</strong> acumula <strong>${formatearValorMetrica(v1)}</strong> en el período seleccionado.`;
+        }
+
+        if (tipoChart === "bar") {
+          labelsChart = rankingProvs.map(([nom]) => nom);
+          datasetsChart = [{
+            label: metricaActiva.toUpperCase(),
+            data: rankingProvs.map(([, val]) => Number(val.toFixed(2))),
+            backgroundColor: rankingProvs.map((_, i) => PALETA_PROVEEDORES[i % PALETA_PROVEEDORES.length]),
+            borderRadius: 10
+          }];
+        } else {
+          labelsChart = bucketLabels;
+          datasetsChart = rankingProvs.map(([nom], idx) => {
+            const color = PALETA_PROVEEDORES[idx % PALETA_PROVEEDORES.length];
+            const mapaBucket = seriesPorProv.get(nom) || new Map();
+            return {
+              label: nom,
+              data: bucketKeys.map((k) => Number((mapaBucket.get(k) || 0).toFixed(2))),
+              borderColor: color,
+              backgroundColor: color,
+              tension: 0.3,
+              fill: false
+            };
+          });
+        }
+      } else {
+        // Evolución del negocio: Ventas vs Inversión vs Ganancia
+        const sVentas = new Map();
+        const sCosto = new Map();
+        const sGanancia = new Map();
+        let sumV = 0;
+        let sumC = 0;
+        let sumG = 0;
+
+        for (const l of lineasFiltradas) {
+          const b = obtenerClaveBucket(l.ts, l.fechaIso, granularidad);
+          sVentas.set(b.key, (sVentas.get(b.key) || 0) + l.ventaUsd);
+          sCosto.set(b.key, (sCosto.get(b.key) || 0) + l.costoUsd);
+          sGanancia.set(b.key, (sGanancia.get(b.key) || 0) + l.gananciaUsd);
+          sumV += l.ventaUsd;
+          sumC += l.costoUsd;
+          sumG += l.gananciaUsd;
+        }
+
+        const retornoPct = sumC > 0 ? ((sumG / sumC) * 100).toFixed(1) : "0.0";
+        insightEl.innerHTML = `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${(100 + Number(retornoPct)).toFixed(1)}</strong> en ventas (retorno sobre costo: <strong>+${retornoPct}%</strong>).`;
+
+        if (tipoChart === "bar") {
+          labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Ganancia Neta ($)"];
+          datasetsChart = [{
+            label: "Totales USD",
+            data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumG.toFixed(2))],
+            backgroundColor: ["#0f172a", "#0284c7", "#059669"],
+            borderRadius: 10
+          }];
+        } else {
+          labelsChart = bucketLabels;
+          datasetsChart = [
+            {
+              label: "Ventas ($)",
+              data: bucketKeys.map((k) => Number((sVentas.get(k) || 0).toFixed(2))),
+              borderColor: "#0f172a",
+              backgroundColor: "rgba(15, 23, 42, 0.08)",
+              tension: 0.3,
+              fill: true
+            },
+            {
+              label: "Inversión / Costo ($)",
+              data: bucketKeys.map((k) => Number((sCosto.get(k) || 0).toFixed(2))),
+              borderColor: "#0284c7",
+              backgroundColor: "rgba(2, 132, 199, 0.08)",
+              tension: 0.3,
+              fill: false
+            },
+            {
+              label: "Ganancia ($)",
+              data: bucketKeys.map((k) => Number((sGanancia.get(k) || 0).toFixed(2))),
+              borderColor: "#059669",
+              backgroundColor: "rgba(5, 150, 105, 0.12)",
+              tension: 0.3,
+              fill: true
+            }
+          ];
+        }
+      }
+    }
+
+    // Dibujar Chart.js
+    try {
+      const ChartLib = await cargarChartJS();
+      if (!wrapEl.isConnected) return;
+      const canvas = root.querySelector("#canvasAnaliticaPrincipal");
+      if (chartInstance) {
+        chartInstance.destroy();
+        chartInstance = null;
+      }
+
+      if (lineasFiltradas.length) {
+        const esUnidades = modoComparacion !== "evolucion" && metricaActiva === "unidades";
+        chartInstance = new ChartLib(canvas, {
+          type: tipoChart,
+          data: { labels: labelsChart, datasets: datasetsChart },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: {
+                display: datasetsChart.length > 1,
+                position: "bottom",
+                labels: { boxWidth: 10, font: { size: 11, weight: "bold" } }
+              },
+              tooltip: {
+                callbacks: {
+                  label(ctx) {
+                    const val = Number(ctx.parsed.y || 0);
+                    return esUnidades
+                      ? `${ctx.dataset.label}: ${Math.round(val)} und`
+                      : `${ctx.dataset.label}: $${val.toFixed(2)}`;
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: { font: { size: 10, weight: "bold" }, maxRotation: 0 }
+              },
+              y: {
+                beginAtZero: true,
+                ticks: {
+                  font: { size: 10, weight: "bold" },
+                  callback(val) {
+                    return esUnidades ? `${val}` : `$${val}`;
+                  }
+                }
+              }
+            }
+          }
+        });
+      }
+    } catch (err) {
+      console.warn("Chart.js:", err);
+    }
+
+    // Ranking Top Productos de la selección actual
+    const mapaProds = new Map();
+    for (const l of lineasFiltradas) {
+      const key = `${l.proveedor}__${l.codigo}`;
+      if (!mapaProds.has(key)) {
+        mapaProds.set(key, {
+          codigo: l.codigo,
+          descripcion: l.descripcion,
+          proveedor: l.proveedor,
+          undAlm: 0,
+          undPla: 0,
+          cantidad: 0,
+          costoUsd: 0,
+          ventaUsd: 0,
+          gananciaUsd: 0
+        });
+      }
+      const p = mapaProds.get(key);
+      if (l.origen === "almacen") p.undAlm += l.cantidad;
+      else p.undPla += l.cantidad;
+      p.cantidad += l.cantidad;
+      p.costoUsd += l.costoUsd;
+      p.ventaUsd += l.ventaUsd;
+      p.gananciaUsd += l.gananciaUsd;
+    }
+
+    const topProds = Array.from(mapaProds.values())
+      .sort((a, b) => {
+        if (metricaActiva === "unidades") return b.cantidad - a.cantidad;
+        if (metricaActiva === "inversion") return b.costoUsd - a.costoUsd;
+        if (metricaActiva === "ganancia") return b.gananciaUsd - a.gananciaUsd;
+        return b.ventaUsd - a.ventaUsd;
+      })
+      .slice(0, 12);
+
+    root.querySelector("#badgeTopProductos").textContent = String(mapaProds.size);
+    root.querySelector("#listaTopProductos").innerHTML = topProds.length
+      ? topProds.map((p, idx) => `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="w-5 h-5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold inline-flex items-center justify-center shrink-0">${idx + 1}</span>
+              <span class="font-mono-ve font-extrabold text-slate-950">${escaparHtml(p.codigo)}</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>
+              ${p.undAlm > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">Alm: ${p.undAlm}</span>` : ""}
+              ${p.undPla > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">Planta: ${p.undPla}</span>` : ""}
+            </div>
+            <div class="text-[11px] font-semibold text-slate-700 truncate mt-1">${escaparHtml(p.descripcion)}</div>
+          </div>
+          <div class="text-right font-mono-ve shrink-0">
+            <div class="text-xs font-extrabold text-slate-950">${p.cantidad} und • $${p.ventaUsd.toFixed(2)}</div>
+            <div class="text-[10px] font-bold text-slate-500">
+              Costo: $${p.costoUsd.toFixed(2)} • <span class="text-emerald-700">Gan: +$${p.gananciaUsd.toFixed(2)}</span>
+            </div>
+          </div>
+        </div>
+      `).join("")
+      : `<div class="text-xs text-slate-400 py-6 text-center">Sin productos vendidos en este filtro.</div>`;
+  }
+
+  function pintarRankingCartera() {
+    if (!wrapEl.isConnected) return;
+    const ahora = Date.now();
+    const porCliente = new Map();
+
+    for (const n of todasNotas) {
+      if (n.anulada) continue;
+      const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
       const fueCredito = Boolean(n.esCredito) || Number(n.diasCredito || 0) > 0 || saldo > 0.01 || (Array.isArray(n.abonos) && n.abonos.length > 0);
       if (!fueCredito) continue;
 
@@ -512,59 +938,6 @@ export async function mount(root, state) {
     const peores = evaluados.filter((c) => c.vecesPasado > 0).sort((a, b) => b.scoreAtraso - a.scoreAtraso);
     const mejores = evaluados.filter((c) => c.vecesPasado === 0).sort((a, b) => b.totalCreditoUsd - a.totalCreditoUsd);
 
-    root.querySelector("#kpiVentasUsd").textContent = `$${ventasUsd.toFixed(2)}`;
-    root.querySelector("#kpiVentasBs").textContent = tasas.bcvActiva ? `Bs. ${(ventasUsd * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
-    root.querySelector("#kpiAbonosUsd").textContent = `$${abonosEfectivoCajaUsd.toFixed(2)}`;
-    root.querySelector("#kpiAbonosCount").textContent = `${abonosRango.length} abono(s)`;
-    root.querySelector("#kpiGastosUsd").textContent = `-$${gastosUsd.toFixed(2)}`;
-    root.querySelector("#kpiGastosCount").textContent = `${gastosRango.length} salida(s)`;
-    root.querySelector("#kpiCajaTotalUsd").textContent = `$${totalCajaRealUsd.toFixed(2)}`;
-    root.querySelector("#kpiUtilidadSub").textContent = `Utilidad: $${utilidadUsd.toFixed(2)} (${notasRango.length} notas)`;
-    root.querySelector("#kpiCreditoUsd").textContent = `$${carteraActivaUsd.toFixed(2)}`;
-    root.querySelector("#kpiClientesCred").textContent = `${evaluados.length} clientes`;
-
-    root.querySelector("#gridMetodosCaja").innerHTML = desgloseMetodos.length
-      ? desgloseMetodos.map(([met, val]) => `
-        <div class="p-3 rounded-xl ${val >= 0 ? "bg-emerald-50/60 border-emerald-200" : "bg-rose-50/60 border-rose-200"} border flex items-center justify-between gap-2">
-          <span class="text-xs font-extrabold text-slate-800 truncate">${met}</span>
-          <span class="font-mono-ve text-sm font-extrabold ${val >= 0 ? "text-emerald-800" : "text-rose-700"}">${val < 0 ? "-" : ""}$${Math.abs(val).toFixed(2)}</span>
-        </div>
-      `).join("")
-      : `<div class="text-xs text-slate-400 py-3 col-span-full text-center">Sin movimientos registrados en este período.</div>`;
-
-    root.querySelector("#badgeAbonosCaja").textContent = String(abonosRango.length);
-    root.querySelector("#listaAbonosCaja").innerHTML = abonosRango.length
-      ? abonosRango.map((a) => `
-        <div class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="min-w-0 flex-1">
-            <div class="font-extrabold text-slate-900">
-              ${a.clienteNombre} • <span class="font-mono-ve text-sky-900">Nota #${a.folio}</span>
-              ${a.sobrepagoUsd > 0.01 ? `<span class="text-[10px] font-bold text-emerald-700 ml-1">(+$${a.sobrepagoUsd.toFixed(2)} a favor)</span>` : ""}
-            </div>
-            <div class="text-[11px] text-slate-600 font-mono-ve">
-              ${a.fechaHoraTxt} • <strong>${a.metodo}</strong>${a.referencia ? ` (Ref: ${a.referencia})` : ""}
-            </div>
-          </div>
-          <div class="font-mono-ve text-sm font-extrabold text-emerald-700 shrink-0">+$${a.totalFisicoUsd.toFixed(2)}</div>
-        </div>
-      `).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en este período.</div>`;
-
-    root.querySelector("#badgeGastosCaja").textContent = String(gastosRango.length);
-    root.querySelector("#listaGastosCaja").innerHTML = gastosRango.length
-      ? gastosRango.map((g) => `
-        <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="min-w-0 flex-1">
-            <div class="font-extrabold text-slate-900">${g.motivo || "Salida de caja"}</div>
-            <div class="text-[11px] text-slate-600 font-mono-ve">
-              ${g.fechaHoraTxt || g.fechaIso || ""} • <strong>${g.metodo}</strong> • por ${g.usuario || "Admin"}
-            </div>
-          </div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
-        </div>
-      `).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en este período.</div>`;
-
     root.querySelector("#badgePeores").textContent = String(peores.length);
     root.querySelector("#badgeMejores").textContent = String(mejores.length);
 
@@ -572,7 +945,7 @@ export async function mount(root, state) {
       ? peores.map((c) => `
         <div class="p-3 rounded-xl bg-rose-50/60 border border-rose-200 flex items-center justify-between gap-2">
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-extrabold text-slate-900 truncate">${c.nombre} <span class="font-mono-ve text-[10px] text-slate-500">(${c.documento})</span></div>
+            <div class="text-xs font-extrabold text-slate-900 truncate">${escaparHtml(c.nombre)} <span class="font-mono-ve text-[10px] text-slate-500">(${escaparHtml(c.documento)})</span></div>
             <div class="text-[11px] text-rose-800 font-semibold mt-0.5">
               Se pasó en <strong>${c.vecesPasado}</strong> de ${c.operaciones} crédito(s) • Prom. exceso: <strong>+${c.promExceso}d</strong> (tarda ~${c.promDias}d vs plazo ${c.promPlazo}d)
             </div>
@@ -589,7 +962,7 @@ export async function mount(root, state) {
       ? mejores.map((c) => `
         <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 flex items-center justify-between gap-2">
           <div class="min-w-0 flex-1">
-            <div class="text-xs font-extrabold text-slate-900 truncate">${c.nombre} <span class="font-mono-ve text-[10px] text-slate-500">(${c.documento})</span></div>
+            <div class="text-xs font-extrabold text-slate-900 truncate">${escaparHtml(c.nombre)} <span class="font-mono-ve text-[10px] text-slate-500">(${escaparHtml(c.documento)})</span></div>
             <div class="text-[11px] text-emerald-800 font-semibold mt-0.5">
               <strong>100% puntual</strong> en ${c.operaciones} crédito(s) • Prom. pago: <strong>${c.promDias}d</strong> (plazo ${c.promPlazo}d)
             </div>
@@ -601,218 +974,188 @@ export async function mount(root, state) {
         </div>
       `).join("")
       : `<div class="text-xs text-slate-400 py-6 text-center">Aún no hay clientes con historial puntual a crédito.</div>`;
-
-    root.querySelector("#listaCierres").innerHTML = cierres.length
-      ? cierres.slice(0, 15).map((ci) => `
-        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            <span class="font-mono-ve font-extrabold text-slate-900">${ci.id}</span>
-            <span class="text-slate-500 ml-2">${ci.fechaHoraTxt || ci.fechaIso || ""} • ${ci.cantidadNotas || 0} notas • ${ci.cantidadAbonos || 0} abonos • ${ci.cantidadGastos || 0} salidas</span>
-          </div>
-          <div class="font-mono-ve font-extrabold text-slate-900">
-            Ventas: $${Number(ci.totalVentasUsd || 0).toFixed(2)} • Abonos: <span class="text-sky-700">$${Number(ci.totalAbonosUsd || 0).toFixed(2)}</span> • Gastos: <span class="text-rose-700">-$${Number(ci.totalGastosUsd || 0).toFixed(2)}</span>
-          </div>
-        </div>
-      `).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin cierres registrados aún.</div>`;
   }
 
-  root.querySelector("#filtroRangoBtns").addEventListener("click", async (e) => {
-    const btn = e.target.closest(".btn-rango");
-    if (!btn) return;
-    rangoActual = btn.dataset.rango;
-    root.querySelectorAll(".btn-rango").forEach((b) => {
-      const act = b.dataset.rango === rangoActual;
+  function actualizarBotonesPresetUI() {
+    root.querySelectorAll(".btn-preset").forEach((b) => {
+      const act = b.dataset.preset === presetActivo;
       b.className = act
-        ? "btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer"
-        : "btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer";
+        ? "btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer"
+        : "btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer";
     });
-    if (rangoActual === "todo" && !archivoCompletoCargado) {
+    btnLimpiarFechas.classList.toggle("hidden", presetActivo !== "custom");
+  }
+
+  root.querySelector("#filtroPresetBtns").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".btn-preset");
+    if (!btn) return;
+    presetActivo = btn.dataset.preset;
+    fechaDesdeIso = "";
+    fechaHastaIso = "";
+    inpDesde.value = "";
+    inpHasta.value = "";
+    actualizarBotonesPresetUI();
+
+    if (presetActivo === "todo" && !archivoCompletoCargado) {
       await cargarDatos(true);
     } else {
-      pintarAnalitica();
+      await pintarGraficaYRanking();
     }
   });
 
-  root.querySelector("#btnCerrarCaja").addEventListener("click", async () => {
-    const rangoPrevio = rangoActual;
-    rangoActual = "jornada";
-    const abiertas = todasNotas.filter((n) => !n.anulada && !n.cierreId);
-    const abonosAbiertos = obtenerAbonosEnRango(todasNotas);
-    const gastosAbiertos = todosGastos.filter((g) => !g.cierreId);
-    rangoActual = rangoPrevio;
-
-    if (!abiertas.length && !abonosAbiertos.length && !gastosAbiertos.length) {
-      return alert("No hay notas, abonos ni salidas abiertas en la jornada actual para cerrar.");
-    }
-
-    const totalVentas = abiertas.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
-    const totalUtilidad = abiertas.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
-    const pagosVentas = abiertas.reduce(
-      (acc, n) => acc + (
-        Array.isArray(n.pagos)
-          ? n.pagos.reduce((s, p) => (p.usandoSaldoFavor || p.metodo === "Saldo a Favor" ? s : s + Number(p.montoUsd || 0)), 0)
-          : 0
-      ),
-      0
-    );
-    const totalAbonos = abonosAbiertos
-      .filter((a) => !a.usandoSaldoFavor)
-      .reduce((acc, a) => acc + a.totalFisicoUsd, 0);
-    const totalGastos = gastosAbiertos.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
-    const netoCaja = Number((pagosVentas + totalAbonos - totalGastos).toFixed(2));
-    const desglose = Object.fromEntries(calcularDesgloseMetodos(abiertas, abonosAbiertos, gastosAbiertos));
-
-    if (!confirm(`¿Cerrar caja?\n• Notas: ${abiertas.length} ($${totalVentas.toFixed(2)})\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto en caja: $${netoCaja.toFixed(2)}`)) {
+  async function manejarCambioFechaManual() {
+    fechaDesdeIso = inpDesde.value;
+    fechaHastaIso = inpHasta.value;
+    if (!fechaDesdeIso && !fechaHastaIso) {
+      presetActivo = "mes";
+      actualizarBotonesPresetUI();
+      await pintarGraficaYRanking();
       return;
     }
 
-    const btn = root.querySelector("#btnCerrarCaja");
-    btn.disabled = true;
+    presetActivo = "custom";
+    actualizarBotonesPresetUI();
 
-    try {
-      const now = Date.now();
-      const fechaHoyIso = obtenerFechaLocalIso(now);
-      const cierreId = `CIERRE-${fechaHoyIso}-${String(now).slice(-4)}`;
-      const fechaHoraTxt = formatearFechaHora(now);
-      const nuevaJornadaId = obtenerFechaLocalIso(now + 86400000);
+    const desdeTs = parseFechaLocalInicioTs(fechaDesdeIso);
+    const hace90 = Date.now() - DIAS_90_MS;
+    if (!archivoCompletoCargado && (!desdeTs || desdeTs < hace90)) {
+      await cargarDatos(true);
+    } else {
+      await pintarGraficaYRanking();
+    }
+  }
 
-      const operaciones = [];
+  inpDesde.addEventListener("change", manejarCambioFechaManual);
+  inpHasta.addEventListener("change", manejarCambioFechaManual);
 
-      // Combinar notas abiertas y notas con abonos abiertos para no duplicar escrituras al mismo doc
-      const notasConAbonosAbiertos = new Set(abonosAbiertos.map((a) => a.notaId));
-      const idsNotasAActualizar = new Set([
-        ...abiertas.map((n) => n.id),
-        ...notasConAbonosAbiertos
-      ]);
+  btnLimpiarFechas.addEventListener("click", async () => {
+    fechaDesdeIso = "";
+    fechaHastaIso = "";
+    inpDesde.value = "";
+    inpHasta.value = "";
+    presetActivo = "mes";
+    actualizarBotonesPresetUI();
+    await pintarGraficaYRanking();
+  });
 
-      for (const notaId of idsNotasAActualizar) {
-        const nota = todasNotas.find((x) => x.id === notaId);
-        if (!nota) continue;
-        const patch = {};
+  root.querySelector("#grupoModoComp").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".btn-comp");
+    if (!btn) return;
+    modoComparacion = btn.dataset.comp;
+    root.querySelectorAll(".btn-comp").forEach((b) => {
+      const act = b.dataset.comp === modoComparacion;
+      b.className = act
+        ? "btn-comp py-2 px-3 rounded-xl border-2 text-xs font-extrabold cursor-pointer transition bg-slate-950 text-white border-slate-950"
+        : "btn-comp py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500";
+    });
+    renderSubFiltros();
+    await pintarGraficaYRanking();
+  });
 
-        if (!nota.cierreId && !nota.anulada) {
-          patch.cierreId = cierreId;
-          patch.cerradoEnTs = now;
-        }
-        if (notasConAbonosAbiertos.has(notaId) && Array.isArray(nota.abonos)) {
-          patch.abonos = nota.abonos.map((ab) => (
-            ab.cierreId === null || ab.cierreId === undefined ? { ...ab, cierreId } : ab
-          ));
-          patch.tieneAbonosSinCerrar = false;
-        }
+  root.querySelector("#chipsSubFiltro").addEventListener("click", async (e) => {
+    const btnSubProv = e.target.closest("[data-sub-prov]");
+    if (btnSubProv) {
+      provFiltroEnOrigen = decodeURIComponent(btnSubProv.dataset.subProv || "");
+      renderSubFiltros();
+      await pintarGraficaYRanking();
+      return;
+    }
 
-        if (Object.keys(patch).length) {
-          operaciones.push({
-            ref: doc(refs.notasEntrega(), notaId),
-            data: patch,
-            merge: true
-          });
-        }
+    const btnToggleProv = e.target.closest("[data-toggle-prov]");
+    if (btnToggleProv) {
+      const val = decodeURIComponent(btnToggleProv.dataset.toggleProv || "");
+      if (val === "__TODOS__") {
+        proveedoresSeleccionados.clear();
+      } else if (proveedoresSeleccionados.has(val)) {
+        proveedoresSeleccionados.delete(val);
+      } else {
+        proveedoresSeleccionados.add(val);
       }
+      renderSubFiltros();
+      await pintarGraficaYRanking();
+      return;
+    }
 
-      for (const g of gastosAbiertos) {
-        operaciones.push({
-          ref: doc(refs.gastosCaja(), g.id),
-          data: { cierreId, cerradoEnTs: now },
-          merge: true
-        });
-      }
-
-      // Registro del cierre y avance de jornada al final
-      operaciones.push({
-        ref: doc(refs.cierresCaja(), cierreId),
-        data: {
-          cierreId,
-          fechaIso: fechaHoyIso,
-          fechaHoraTxt,
-          cerradoTs: now,
-          cantidadNotas: abiertas.length,
-          cantidadAbonos: abonosAbiertos.length,
-          cantidadGastos: gastosAbiertos.length,
-          totalVentasUsd: Number(totalVentas.toFixed(2)),
-          totalAbonosUsd: Number(totalAbonos.toFixed(2)),
-          totalGastosUsd: Number(totalGastos.toFixed(2)),
-          netoCajaUsd: netoCaja,
-          totalUtilidadUsd: Number(totalUtilidad.toFixed(2)),
-          desgloseMetodos: desglose,
-          usuario: state.sesion?.usuario || "Administrador",
-          creadoEn: serverTimestamp()
-        },
-        merge: false
-      });
-
-      operaciones.push({
-        ref: refs.empresaRef,
-        data: { jornadaActivaId: nuevaJornadaId },
-        merge: true
-      });
-
-      await commitOperacionesEnLotes(operaciones);
-      if (state.empresa) state.empresa.jornadaActivaId = nuevaJornadaId;
-
-      await cargarDatos(archivoCompletoCargado);
-      alert(`Caja cerrada (${cierreId}). Ventas, abonos y salidas quedaron archivados.`);
-    } catch (err) {
-      alert("Error al cerrar caja: " + err.message);
-    } finally {
-      btn.disabled = false;
+    const btnOri = e.target.closest("[data-ori-prov]");
+    if (btnOri) {
+      origenFiltroEnProv = btnOri.dataset.oriProv || "todos";
+      renderSubFiltros();
+      await pintarGraficaYRanking();
     }
   });
 
-  const onTasaChanged = () => {
-    if (!wrapEl.isConnected) {
-      window.removeEventListener("ve-tasa-changed", onTasaChanged);
-      return;
-    }
-    pintarAnalitica();
-  };
-  window.addEventListener("ve-tasa-changed", onTasaChanged);
+  root.querySelector("#grupoMetrica").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".btn-met");
+    if (!btn) return;
+    metricaActiva = btn.dataset.met;
+    root.querySelectorAll(".btn-met").forEach((b) => {
+      const act = b.dataset.met === metricaActiva;
+      b.className = act
+        ? "btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-emerald-700 text-white border-emerald-700"
+        : "btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300";
+    });
+    await pintarGraficaYRanking();
+  });
+
+  root.querySelector("#grupoTipoChart").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".btn-tipo");
+    if (!btn) return;
+    tipoChart = btn.dataset.tipo;
+    root.querySelectorAll(".btn-tipo").forEach((b) => {
+      const act = b.dataset.tipo === tipoChart;
+      b.className = act
+        ? "btn-tipo py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-slate-950 text-white border-slate-950"
+        : "btn-tipo py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300";
+    });
+    await pintarGraficaYRanking();
+  });
 
   async function cargarDatos(cargarTodo = false) {
     const hace90Dias = Date.now() - DIAS_90_MS;
-    const snapCierres = await getDocs(refs.cierresCaja());
-    cierres = snapCierres.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.cerradoTs || 0) - (a.cerradoTs || 0));
+
+    const [listaCat, listaProv] = await Promise.all([
+      typeof state.obtenerCatalogo === "function"
+        ? state.obtenerCatalogo()
+        : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      typeof state.obtenerProveedores === "function"
+        ? state.obtenerProveedores()
+        : getDocs(refs.proveedores()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+    ]);
+
+    mapaProvPorProdId = new Map();
+    for (const p of listaCat) {
+      const prov = String(p.proveedor || "").trim().toUpperCase();
+      if (p.id && prov) mapaProvPorProdId.set(p.id, prov);
+    }
+    listaProveedoresDisponibles = listaProv;
 
     if (cargarTodo) {
-      const [snapNotas, snapGastos] = await Promise.all([
-        getDocs(refs.notasEntrega()),
-        getDocs(refs.gastosCaja())
-      ]);
+      const snapNotas = await getDocs(refs.notasEntrega());
       todasNotas = snapNotas.docs.map((d) => ({ id: d.id, ...d.data() }));
-      todosGastos = snapGastos.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (b.creadoTs || 0) - (a.creadoTs || 0));
       archivoCompletoCargado = true;
     } else {
-      // Ventana rápida: últimos 3 meses + deudas activas + jornada abierta + abonos sin cerrar + gastos abiertos
-      const [snapRecientes, snapDeudas, snapAbiertas, snapAbonosPend, snapGastosRec, snapGastosAbiertos] = await Promise.all([
+      const [snapRecientes, snapDeudas] = await Promise.all([
         getDocs(query(refs.notasEntrega(), where("creadoTs", ">=", hace90Dias))),
-        getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))),
-        getDocs(query(refs.notasEntrega(), where("cierreId", "==", null))),
-        getDocs(query(refs.notasEntrega(), where("tieneAbonosSinCerrar", "==", true))),
-        getDocs(query(refs.gastosCaja(), where("creadoTs", ">=", hace90Dias))),
-        getDocs(query(refs.gastosCaja(), where("cierreId", "==", null)))
+        getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0)))
       ]);
-
       const mapaNotas = new Map();
-      for (const s of [snapRecientes, snapDeudas, snapAbiertas, snapAbonosPend]) {
+      for (const s of [snapRecientes, snapDeudas]) {
         s.forEach((d) => mapaNotas.set(d.id, { id: d.id, ...d.data() }));
       }
       todasNotas = Array.from(mapaNotas.values());
-
-      const mapaGastos = new Map();
-      for (const s of [snapGastosRec, snapGastosAbiertos]) {
-        s.forEach((d) => mapaGastos.set(d.id, { id: d.id, ...d.data() }));
-      }
-      todosGastos = Array.from(mapaGastos.values())
-        .sort((a, b) => (b.creadoTs || 0) - (a.creadoTs || 0));
     }
 
-    pintarAnalitica();
+    renderSubFiltros();
+    await pintarGraficaYRanking();
+    pintarRankingCartera();
   }
 
   await cargarDatos(false);
+
+  return () => {
+    if (chartInstance) {
+      try { chartInstance.destroy(); } catch {}
+      chartInstance = null;
+    }
+  };
 }
