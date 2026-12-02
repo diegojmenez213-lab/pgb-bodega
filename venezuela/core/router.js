@@ -6,12 +6,25 @@ export const RUTAS_VE = {
   catalogo: { titulo: "Catálogo & Stock", archivo: "../modules/catalogo.js" },
   "caja-pos": { titulo: "Caja / Notas de Entrega", archivo: "../modules/caja-pos.js" },
   cotizaciones: { titulo: "Cotizaciones (72h)", archivo: "../modules/cotizaciones.js" },
-  "inventario-planta": { titulo: "Planta & Novedades", archivo: "../modules/inventario-planta.js" },
-  "conteo-bodega": { titulo: "Conteo Digital Almacén", archivo: "../modules/conteo-bodega.js" },
+  deudores: { titulo: "Deudores Activos", archivo: "../modules/deudores.js" },
   clientes: { titulo: "Clientes Inteligentes", archivo: "../modules/clientes.js" },
-  analitica: { titulo: "Analítica & Ganancias", archivo: "../modules/analitica.js" },
-  "pedido-sugerido": { titulo: "Pedido Sugerido", archivo: "../modules/pedido-sugerido.js" }
+  "inventario-planta": { titulo: "Ventas Realizadas", archivo: "../modules/inventario-planta.js" },
+  "conteo-bodega": { titulo: "Conteo Digital Almacén", archivo: "../modules/conteo-bodega.js" },
+  "cierre-caja": { titulo: "Cierre de Caja", archivo: "../modules/cierre-caja.js" },
+  analitica: { titulo: "Analítica de Negocio", archivo: "../modules/analitica.js" },
+  "pedido-sugerido": { titulo: "Pedido Sugerido", archivo: "../modules/pedido-sugerido.js" },
+  "configuracion-logos": { titulo: "Personalización", archivo: "../modules/configuracion-logos.js" }
 };
+
+function marcarNavegacionActiva(nombre) {
+  document.querySelectorAll("[data-route]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.route === nombre);
+  });
+}
+
+export function getModuloActual() {
+  return moduloActual;
+}
 
 export async function cargarModulo(nombre, contenedor, contexto) {
   const ruta = RUTAS_VE[nombre];
@@ -36,7 +49,7 @@ export async function cargarModulo(nombre, contenedor, contexto) {
   `;
 
   try {
-    const mod = await import(`${ruta.archivo}?v=1`);
+    const mod = await import(`${ruta.archivo}?v=2`);
     if (typeof mod.mount === "function") {
       cleanupActual = await mod.mount(contenedor, contexto);
     } else {
@@ -44,4 +57,11 @@ export async function cargarModulo(nombre, contenedor, contexto) {
     }
   } catch (err) {
     contenedor.innerHTML = `
-      <div class="bg-white border border-slate-200 rounded-2xl p-8 max-w-xl mx-auto text-
+      <div class="bg-white border border-slate-200 rounded-2xl p-8 max-w-xl mx-auto text-center space-y-2">
+        <div class="text-xs font-extrabold uppercase tracking-wider text-rose-600">Error cargando módulo</div>
+        <h2 class="text-base font-extrabold text-slate-900">${ruta.titulo}</h2>
+        <p class="text-xs text-slate-500">${err?.message || "No se pudo inicializar la vista."}</p>
+      </div>
+    `;
+  }
+}
