@@ -71,7 +71,8 @@
         <button class="ve-nav-btn" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
 
         <div class="ve-nav-group">Gerencia</div>
-        <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica & Cierre</button>
+        <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Cierre de Caja</button>
+        <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica</button>
         <button class="ve-nav-btn" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
         <button class="ve-nav-btn" data-route="configuracion-logos"><span>🎨</span> Personalización</button>
       </nav>
@@ -177,7 +178,8 @@
       <button class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Digital Almacén</button>
       <button class="ve-nav-btn" data-route="clientes"><span>👥</span> Clientes</button>
       <button class="ve-nav-btn" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
-      <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica & Cierre</button>
+      <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Cierre de Caja</button>
+      <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica</button>
       <button class="ve-nav-btn" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
       <button class="ve-nav-btn" data-route="configuracion-logos"><span>🎨</span> Personalización</button>
       <div class="pt-2 border-t border-slate-200">
@@ -294,12 +296,14 @@
       "catalogo": "Inventario (Almacén / Planta)",
       "conteo-bodega": "Conteo Digital de Almacén",
       "inventario-planta": "Ventas Realizadas",
-      "analitica": "Analítica Financiera & Cierre",
+      "cierre-caja": "Cierre de Caja",
+      "analitica": "Analítica de Negocio",
       "pedido-sugerido": "Pedido Sugerido",
       "configuracion-logos": "Configuración y Personalización"
     };
 
     let navSeq = 0;
+    let cleanupModuloActual = null;
 
     function escaparHtml(str = "") {
       return String(str)
@@ -546,6 +550,11 @@
         return;
       }
 
+      if (typeof cleanupModuloActual === "function") {
+        try { cleanupModuloActual(); } catch {}
+        cleanupModuloActual = null;
+      }
+
       const drawer = document.getElementById("mobDrawer");
       if (drawer.classList.contains("open")) {
         drawer.classList.remove("open");
@@ -610,8 +619,11 @@
       if (mySeq !== navSeq) return;
 
       try {
-        if (typeof mod.mount === "function") await mod.mount(host, state);
-        else if (typeof mod.default === "function") await mod.default(host, state);
+        if (typeof mod.mount === "function") {
+          cleanupModuloActual = await mod.mount(host, state);
+        } else if (typeof mod.default === "function") {
+          cleanupModuloActual = await mod.default(host, state);
+        }
       } catch (err) {
         if (mySeq !== navSeq) return;
         console.error(`Error ejecutando módulo ${route}:`, err);
