@@ -568,12 +568,12 @@ export async function mount(root, state) {
     const lineasTodas = extraerLineasVendidas(notasRango);
 
     // KPIs globales del rango seleccionado
-    const totalVendido = notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
-    const totalEnviosCobrados = notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0);
-    const totalInversion = notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0);
-    const utilidadBruta = notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
-    const totalGastosOperativos = gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
-    const gananciaNetaReal = Number((utilidadBruta - totalGastosOperativos).toFixed(2));
+    const totalVendido = Number(notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
+    const totalEnviosCobrados = Number(notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0).toFixed(2));
+    const totalInversion = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
+    const utilidadBruta = Number(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0).toFixed(2));
+    const totalGastosOperativos = Number(gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2));
+    const gananciaNetaReal = Number((utilidadBruta + totalEnviosCobrados - totalGastosOperativos).toFixed(2));
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
     const margenNetoPct = totalVendido > 0 ? (gananciaNetaReal / totalVendido) * 100 : 0;
 
@@ -601,9 +601,15 @@ export async function mount(root, state) {
       cardGanancia.className = "ve-card p-3.5 border-rose-200 bg-rose-50/40";
       kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
     }
-    root.querySelector("#kpiGananciaDetalle").textContent = totalGastosOperativos > 0.005
-      ? `Bruta $${utilidadBruta.toFixed(2)} − Gastos $${totalGastosOperativos.toFixed(2)}`
-      : "Utilidad real del rango";
+
+    if (totalGastosOperativos > 0.005 || totalEnviosCobrados > 0.005) {
+      const partesDet = [`Merc. $${utilidadBruta.toFixed(2)}`];
+      if (totalEnviosCobrados > 0.005) partesDet.push(`+ Envíos $${totalEnviosCobrados.toFixed(2)}`);
+      if (totalGastosOperativos > 0.005) partesDet.push(`− Gastos $${totalGastosOperativos.toFixed(2)}`);
+      root.querySelector("#kpiGananciaDetalle").textContent = partesDet.join(" ");
+    } else {
+      root.querySelector("#kpiGananciaDetalle").textContent = "Utilidad real del rango";
+    }
 
     root.querySelector("#kpiMargenPct").textContent = `${margenNetoPct.toFixed(1)}%`;
     root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: $${carteraActivaUsd.toFixed(2)}`;
@@ -630,7 +636,10 @@ export async function mount(root, state) {
 
       const subBalanceEl = root.querySelector("#subBalanceDeliveryGasolina");
       if (totalEnviosCobrados > 0.005 || gastoGasolinaDelivery > 0.005) {
-        subBalanceEl.innerHTML = `Delivery cobrado a clientes: <strong>$${totalEnviosCobrados.toFixed(2)}</strong> vs. Gastado en Gasolina/Delivery: <strong>$${gastoGasolinaDelivery.toFixed(2)}</strong>`;
+        const difLogistica = Number((totalEnviosCobrados - gastoGasolinaDelivery).toFixed(2));
+        const difTxt = `${difLogistica >= 0 ? "+" : "-"}$${Math.abs(difLogistica).toFixed(2)}`;
+        const difCls = difLogistica >= 0 ? "text-emerald-700" : "text-rose-700";
+        subBalanceEl.innerHTML = `Envíos cobrados: <strong>$${totalEnviosCobrados.toFixed(2)}</strong> vs. Gasolina/Delivery: <strong>$${gastoGasolinaDelivery.toFixed(2)}</strong> • Balance: <strong class="${difCls}">${difTxt}</strong>`;
       } else {
         subBalanceEl.textContent = `${gastosRango.length} salida(s) registrada(s) en ${rangoInfo.etiqueta}`;
       }
@@ -684,7 +693,12 @@ export async function mount(root, state) {
         const b = obtenerClaveBucket(l.ts, l.fechaIso, granularidad);
         if (!bucketsMap.has(b.key)) bucketsMap.set(b.key, b.label);
       }
-      if (modoComparacion === "evolucion") {
+      if (modoComparacion === "evolucion" && origenFiltroEnProv === "todos") {
+        for (const n of notasRango) {
+          if (Number(n.montoEnvioUsd || 0) <= 0.005) continue;
+          const b = obtenerClaveBucket(Number(n.creadoTs || 0), n.fechaIso, granularidad);
+          if (!bucketsMap.has(b.key)) bucketsMap.set(b.key, b.label);
+        }
         for (const g of gastosRango) {
           const b = obtenerClaveBucket(Number(g.creadoTs || 0), g.fechaIso, granularidad);
           if (!bucketsMap.has(b.key)) bucketsMap.set(b.key, b.label);
@@ -800,7 +814,7 @@ export async function mount(root, state) {
           });
         }
       } else {
-        // Evolución del negocio: Ventas vs Inversión vs Gastos Operativos vs Ganancia Neta Real
+        // Evolución del negocio: Ventas (incl. envíos) vs Inversión vs Gastos Operativos vs Ganancia Neta Real
         const sVentas = new Map();
         const sCosto = new Map();
         const sGastos = new Map();
@@ -808,6 +822,7 @@ export async function mount(root, state) {
         let sumV = 0;
         let sumC = 0;
         let sumGBruta = 0;
+        let sumEnvios = 0;
         let sumGasOp = 0;
 
         for (const l of lineasFiltradas) {
@@ -821,6 +836,15 @@ export async function mount(root, state) {
         }
 
         if (origenFiltroEnProv === "todos") {
+          for (const n of notasRango) {
+            const env = Number(n.montoEnvioUsd || 0);
+            if (env <= 0.005) continue;
+            const b = obtenerClaveBucket(Number(n.creadoTs || 0), n.fechaIso, granularidad);
+            sVentas.set(b.key, (sVentas.get(b.key) || 0) + env);
+            sGananciaNeta.set(b.key, (sGananciaNeta.get(b.key) || 0) + env);
+            sumV += env;
+            sumEnvios += env;
+          }
           for (const g of gastosRango) {
             const b = obtenerClaveBucket(Number(g.creadoTs || 0), g.fechaIso, granularidad);
             const m = Number(g.montoUsd || 0);
@@ -830,11 +854,15 @@ export async function mount(root, state) {
           }
         }
 
-        const sumGReal = Number((sumGBruta - sumGasOp).toFixed(2));
+        const sumGReal = Number((sumGBruta + sumEnvios - sumGasOp).toFixed(2));
         const retornoPct = sumC > 0 ? ((sumGBruta / sumC) * 100).toFixed(1) : "0.0";
-        insightEl.innerHTML = sumGasOp > 0.005
-          ? `Utilidad bruta de mercancía: <strong>$${sumGBruta.toFixed(2)}</strong> (+${retornoPct}% sobre costo). Descontando <strong>$${sumGasOp.toFixed(2)}</strong> de gastos operativos, la <strong>ganancia neta real es $${sumGReal.toFixed(2)}</strong>.`
-          : `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${(100 + Number(retornoPct)).toFixed(1)}</strong> en ventas (retorno sobre costo: <strong>+${retornoPct}%</strong>).`;
+        if (sumGasOp > 0.005 || sumEnvios > 0.005) {
+          const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${sumEnvios.toFixed(2)}</strong> en envíos cobrados` : "";
+          const txtGas = sumGasOp > 0.005 ? ` − <strong>$${sumGasOp.toFixed(2)}</strong> en gastos operativos` : "";
+          insightEl.innerHTML = `Utilidad de mercancía: <strong>$${sumGBruta.toFixed(2)}</strong> (+${retornoPct}% sobre costo)${txtEnv}${txtGas} = <strong>ganancia neta real de ${sumGReal < 0 ? "-" : ""}$${Math.abs(sumGReal).toFixed(2)}</strong>.`;
+        } else {
+          insightEl.innerHTML = `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${(100 + Number(retornoPct)).toFixed(1)}</strong> en ventas (retorno sobre costo: <strong>+${retornoPct}%</strong>).`;
+        }
 
         if (tipoChart === "bar") {
           if (sumGasOp > 0.005) {
@@ -849,7 +877,7 @@ export async function mount(root, state) {
             labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Ganancia Neta ($)"];
             datasetsChart = [{
               label: "Totales USD",
-              data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGBruta.toFixed(2))],
+              data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), sumGReal],
               backgroundColor: ["#0f172a", "#0284c7", "#059669"],
               borderRadius: 10
             }];
