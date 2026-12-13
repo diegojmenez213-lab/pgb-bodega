@@ -91,11 +91,15 @@ function normalizarBusquedaTexto(txt) {
     .trim();
 }
 
-function cumpleFiltroEstricto(prod, queryRaw) {
+function cumpleFiltroEstricto(prod, queryRaw, usaDobleInventario = true) {
   const dispAlm = Math.max(0, Number(prod.stockAlmacen || 0));
-  const dispPla = Math.max(0, Number(prod.stockPlanta || 0));
-  const esSinStock = Boolean(prod.plantaSinStock);
-  if (dispAlm <= 0 && dispPla <= 0 && !esSinStock) return false;
+  if (!usaDobleInventario) {
+    if (dispAlm <= 0) return false;
+  } else {
+    const dispPla = Math.max(0, Number(prod.stockPlanta || 0));
+    const esSinStock = Boolean(prod.plantaSinStock);
+    if (dispAlm <= 0 && dispPla <= 0 && !esSinStock) return false;
+  }
 
   const qNorm = normalizarBusquedaTexto(queryRaw);
   if (!qNorm) return true;
@@ -160,6 +164,7 @@ export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const fMayor = Number(state.empresa?.precios?.factorMayor) || 2.0;
   const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
+  const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
   const esModoCalzado = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
   );
@@ -170,8 +175,14 @@ export async function mount(root, state) {
     state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || esModoCalzado
   );
 
-  const lblAlm = esModoCalzado ? "Tienda" : "Almacén";
+  const lblAlm = usaDobleInventario ? (esModoCalzado ? "Tienda" : "Almacén") : "Stock";
   const lblPla = esModoCalzado ? "Depósito" : "Planta";
+
+  const placeholderBusqPos = esModoCalzado
+    ? "Buscar modelo, código, talla, color o marca (F1)..."
+    : (usaDobleInventario
+        ? `Buscar producto disponible (${lblAlm} o ${lblPla}) (F1)...`
+        : "Buscar producto disponible en inventario (F1)...");
 
   root.innerHTML = `
     <div class="space-y-4 max-w-7xl mx-auto">
@@ -281,7 +292,7 @@ export async function mount(root, state) {
 
           <div class="ve-card p-3 space-y-2">
             <div class="flex items-center gap-2">
-              <input id="posBusq" type="text" placeholder="${esModoCalzado ? "Buscar modelo, código, talla, color o marca (F1)..." : `Buscar producto disponible (${lblAlm} o ${lblPla}) (F1)...`}" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-slate-950" />
+              <input id="posBusq" type="text" placeholder="${placeholderBusqPos}" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-slate-950" />
               <button id="btnToggleBusqPos" type="button" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer shrink-0">
                 Disponibles
               </button>
@@ -305,7 +316,7 @@ export async function mount(root, state) {
             </div>
 
             <div id="avisoExcesoAlmacen" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-1">
-              <div class="font-extrabold">⚠️ Cantidad superior al stock de ${lblAlm}</div>
+              <div class="font-extrabold">⚠️ ${usaDobleInventario ? `Cantidad superior al stock de ${lblAlm}` : "Cantidad superior al stock disponible"}</div>
               <div id="txtAvisoExcesoAlmacen" class="font-semibold leading-snug"></div>
             </div>
 
@@ -549,12 +560,9 @@ export async function mount(root, state) {
   let emitiendo = false;
   let ultimoClienteAplicadoId = "";
 
-  // Estado logística
   let tipoEntrega = "retiro";
   let modalidadPagoEnvio = "cod";
   let costoEnvioUsd = 0;
-
-  // Estado gasto rápido
   let captureGastoDraft = null;
 
   const docEl = root.querySelector("#posCliDoc");
@@ -746,6 +754,16 @@ export async function mount(root, state) {
     for (const it of carrito) {
       const prod = buscarProdCatalogo(it);
       const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
+
+      if (!usaDobleInventario) {
+        if (it.cantidad > dispAlm) {
+          mensajes.push(
+            `<strong>${escaparHtml(it.codigo)}</strong>: estás facturando <strong>${it.cantidad} und</strong>, pero solo hay <strong>${dispAlm} und</strong> en inventario.`
+          );
+        }
+        continue;
+      }
+
       const dispPla = Math.max(0, Number(prod?.stockPlanta || 0));
       const esSinStock = Boolean(prod?.plantaSinStock);
       const notaPlanta = esSinStock
@@ -1356,7 +1374,7 @@ export async function mount(root, state) {
     if (!p) return;
     const sum = Math.max(1, parseInt(cantAgregar, 10) || 1);
     const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
-    const origenInicial = dispAlm > 0 ? "almacen" : "planta";
+    const origenInicial = (!usaDobleInventario || dispAlm > 0) ? "almacen" : "planta";
 
     const ex = carrito.find((x) => x.prodId === p.id && x.origen === origenInicial);
     if (ex) {
@@ -1370,6 +1388,7 @@ export async function mount(root, state) {
         marca: p.marca || "",
         talla: p.talla || "",
         colorProducto: p.colorProducto || "",
+        categoria: p.categoria || "",
         proveedor: p.proveedor || "",
         costoUsd: Number(p.costoUsd || 0),
         precioVentaFijoUsd: Number(p.precioVentaFijoUsd || 0),
@@ -1382,7 +1401,10 @@ export async function mount(root, state) {
     renderCarrito();
     busqAbierta = false;
     busqEl.value = "";
-    resEl.innerHTML = `<div class="text-xs text-emerald-700 font-bold text-center py-2">✓ Agregado (${origenInicial === "almacen" ? lblAlm : lblPla}). Toca "Disponibles" o escribe para sumar más.</div>`;
+    const msgAdd = usaDobleInventario
+      ? `✓ Agregado (${origenInicial === "almacen" ? lblAlm : lblPla}). Toca "Disponibles" o escribe para sumar más.`
+      : `✓ Agregado al carrito. Toca "Disponibles" o escribe para sumar más.`;
+    resEl.innerHTML = `<div class="text-xs text-emerald-700 font-bold text-center py-2">${msgAdd}</div>`;
     root.querySelector("#posCarritoCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -1400,9 +1422,23 @@ export async function mount(root, state) {
         const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
         const dispPla = Math.max(0, Number(prod?.stockPlanta || 0));
         const esSinStock = Boolean(prod?.plantaSinStock);
-        const excedeAlm = it.origen === "almacen" && it.cantidad > dispAlm;
+        const excedeAlm = (!usaDobleInventario || it.origen === "almacen") && it.cantidad > dispAlm;
         const tallaIt = it.talla || prod?.talla || "";
         const colorIt = it.colorProducto || prod?.colorProducto || "";
+
+        const badgeStockHtml = !usaDobleInventario
+          ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${excedeAlm ? "bg-amber-200 text-amber-950" : "bg-emerald-100 text-emerald-800"}">STOCK: ${dispAlm}</span>`
+          : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
+              it.origen === "almacen" ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
+            }">${it.origen === "almacen"
+              ? `${lblAlm.toUpperCase()} (disp: ${dispAlm})`
+              : (esSinStock ? `${lblPla.toUpperCase()} (sin stock)` : `${lblPla.toUpperCase()} (disp: ${dispPla})`)}</span>`;
+
+        const avisoLineaHtml = excedeAlm
+          ? (usaDobleInventario
+              ? `<div class="text-[10px] font-extrabold text-amber-900 mt-0.5">Se tomarán ${dispAlm} de ${lblAlm} y ${it.cantidad - dispAlm} de ${lblPla}</div>`
+              : `<div class="text-[10px] font-extrabold text-amber-900 mt-0.5">⚠️ Solo hay ${dispAlm} und registradas en stock</div>`)
+          : "";
 
         return `
           <div class="p-2.5 rounded-xl ${excedeAlm ? "bg-amber-50/70 border border-amber-300" : "bg-slate-50 border border-slate-200"} space-y-2" data-idx="${idx}">
@@ -1412,14 +1448,10 @@ export async function mount(root, state) {
                   <span class="font-mono-ve text-[11px] font-extrabold text-slate-900">${escaparHtml(it.codigo)}</span>
                   ${tallaIt ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(tallaIt)}</span>` : ""}
                   ${colorIt ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(colorIt)}</span>` : ""}
-                  <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
-                    it.origen === "almacen" ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
-                  }">${it.origen === "almacen"
-                    ? `${lblAlm.toUpperCase()} (disp: ${dispAlm})`
-                    : (esSinStock ? `${lblPla.toUpperCase()} (sin stock)` : `${lblPla.toUpperCase()} (disp: ${dispPla})`)}</span>
+                  ${badgeStockHtml}
                 </div>
                 <div class="text-[11px] font-semibold text-slate-600 truncate">${escaparHtml(it.descripcion)}</div>
-                ${excedeAlm ? `<div class="text-[10px] font-extrabold text-amber-900 mt-0.5">Se tomarán ${dispAlm} de ${lblAlm} y ${it.cantidad - dispAlm} de ${lblPla}</div>` : ""}
+                ${avisoLineaHtml}
               </div>
               <button type="button" class="btn-rm text-xs font-bold text-rose-600 cursor-pointer px-1.5 py-0.5">✕</button>
             </div>
@@ -1451,20 +1483,31 @@ export async function mount(root, state) {
     }
 
     const disponibles = catalogo
-      .filter((p) => cumpleFiltroEstricto(p, q))
+      .filter((p) => cumpleFiltroEstricto(p, q, usaDobleInventario))
       .slice(0, 25);
 
     if (!disponibles.length) {
-      resEl.innerHTML = `<div class="text-xs text-slate-500 font-bold text-center py-6">No disponible / Sin stock en ${lblAlm} ni en ${lblPla}.</div>`;
+      const msgVacio = usaDobleInventario
+        ? `No disponible / Sin stock en ${lblAlm} ni en ${lblPla}.`
+        : "No disponible / Sin stock en inventario.";
+      resEl.innerHTML = `<div class="text-xs text-slate-500 font-bold text-center py-6">${msgVacio}</div>`;
       return;
     }
 
     resEl.innerHTML = disponibles.map((p) => {
       const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
       const dispPla = Math.max(0, Number(p.stockPlanta || 0));
-      const esAlmacen = dispAlm > 0;
+      const esAlmacen = !usaDobleInventario || dispAlm > 0;
       const esSinStock = Boolean(p.plantaSinStock);
       const precio = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual);
+
+      const badgeDisp = !usaDobleInventario
+        ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Stock: ${dispAlm}</span>`
+        : (esAlmacen
+            ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">${lblAlm}: ${dispAlm}</span>`
+            : (esSinStock
+                ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">${lblPla}: Sin stock</span>`
+                : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">${lblPla}: ${dispPla}</span>`));
 
       return `
         <div class="fila-prod-pos p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 active:bg-slate-100 flex items-center justify-between gap-2 cursor-pointer select-none" data-id="${encodeURIComponent(p.id)}">
@@ -1473,13 +1516,9 @@ export async function mount(root, state) {
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo)}</span>
               ${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
               ${p.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
-              ${esAlmacen
-                ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">${lblAlm}: ${dispAlm}</span>`
-                : (esSinStock
-                    ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">${lblPla}: Sin stock</span>`
-                    : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">${lblPla}: ${dispPla}</span>`)}
+              ${badgeDisp}
               ${p.marca && p.marca !== "GENÉRICO" ? `<span class="text-[9px] font-bold text-slate-500">${escaparHtml(p.marca)}</span>` : ""}
-              ${p.proveedor ? `<span class="text-[9px] font-bold text-slate-400">${escaparHtml(p.proveedor)}</span>` : ""}
+              ${usaDobleInventario && p.proveedor ? `<span class="text-[9px] font-bold text-slate-400">${escaparHtml(p.proveedor)}</span>` : ""}
             </div>
             <div class="text-[11px] font-semibold text-slate-600 truncate mt-0.5">${escaparHtml(p.descripcion)}</div>
           </div>
@@ -1746,8 +1785,25 @@ export async function mount(root, state) {
         marca: it.marca || prod?.marca || "",
         talla: it.talla || prod?.talla || "",
         colorProducto: it.colorProducto || prod?.colorProducto || "",
+        categoria: it.categoria || prod?.categoria || "",
         precioVentaFijoUsd: Number(it.precioVentaFijoUsd ?? prod?.precioVentaFijoUsd ?? 0)
       };
+
+      if (!usaDobleInventario) {
+        itemsFinales.push({
+          ...it,
+          ...metaExtra,
+          id: prod?.id || it.prodId || it.id,
+          prodId: prod?.id || it.prodId || it.id,
+          costoUsd: costoFresco,
+          cantidad: cantTotal,
+          origen: "almacen"
+        });
+        if (cantTotal > dispAlm) {
+          avisosDivision.push(`${it.codigo}: vendiendo ${cantTotal} und (stock actual: ${dispAlm} und)`);
+        }
+        continue;
+      }
 
       if (it.origen === "almacen" && cantTotal > dispAlm) {
         if (dispAlm > 0) {
@@ -1880,10 +1936,10 @@ export async function mount(root, state) {
 
     const { itemsFinales, avisosDivision } = construirItemsClasificados();
     if (avisosDivision.length) {
-      const ok = confirm(
-        `Aviso de clasificación ${lblAlm} / ${lblPla}:\n\n• ${avisosDivision.join("\n• ")}\n\n¿Confirmar la nota con esta clasificación?`
-      );
-      if (!ok) return;
+      const msgConfirm = usaDobleInventario
+        ? `Aviso de clasificación ${lblAlm} / ${lblPla}:\n\n• ${avisosDivision.join("\n• ")}\n\n¿Confirmar la nota con esta clasificación?`
+        : `⚠️ Stock registrado insuficiente:\n\n• ${avisosDivision.join("\n• ")}\n\nEl stock quedará en 0. ¿Confirmar la venta de todas formas?`;
+      if (!confirm(msgConfirm)) return;
     }
 
     const subtotalProductosUsd = Number(
@@ -1988,7 +2044,7 @@ export async function mount(root, state) {
           const cant = Number(it.cantidad || 0);
           if (cant <= 0) continue;
           const acc = deltasPorProd.get(pid) || { almacen: 0, planta: 0 };
-          if (it.origen === "almacen") acc.almacen += cant;
+          if (!usaDobleInventario || it.origen === "almacen") acc.almacen += cant;
           else acc.planta += cant;
           deltasPorProd.set(pid, acc);
         }
@@ -2107,7 +2163,7 @@ export async function mount(root, state) {
             updateProd.stockAlmacen = nuevoAlm;
             stockActualizado.push({ id: pid, stockAlmacen: nuevoAlm });
           }
-          if (delta.planta > 0) {
+          if (usaDobleInventario && delta.planta > 0) {
             updateProd.pedidosPlantaCount = increment(delta.planta);
           }
           tx.set(doc(refs.catalogo(), pid), updateProd, { merge: true });
@@ -2241,7 +2297,7 @@ export async function mount(root, state) {
         );
       }
       const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
-      const origenActualizado = dispAlm > 0 ? "almacen" : (it.origen || "planta");
+      const origenActualizado = !usaDobleInventario ? "almacen" : (dispAlm > 0 ? "almacen" : (it.origen || "planta"));
       return {
         ...it,
         id: prod?.id || it.prodId || it.id,
@@ -2249,6 +2305,7 @@ export async function mount(root, state) {
         marca: it.marca || prod?.marca || "",
         talla: it.talla || prod?.talla || "",
         colorProducto: it.colorProducto || prod?.colorProducto || "",
+        categoria: it.categoria || prod?.categoria || "",
         precioVentaFijoUsd: Number(prod?.precioVentaFijoUsd ?? it.precioVentaFijoUsd ?? 0),
         costoUsd: costoActual,
         origen: origenActualizado
