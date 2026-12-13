@@ -624,19 +624,24 @@ export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const fMayor = Number(state.empresa?.precios?.factorMayor) || 2.0;
   const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
+  const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
   const esModoCalzado = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
   );
 
-  const lblAlmTitulo = esModoCalzado ? "Tienda / Vitrina" : "Almacén Físico";
+  const lblAlmTitulo = usaDobleInventario
+    ? (esModoCalzado ? "Tienda / Vitrina" : "Almacén Físico")
+    : "Inventario";
   const lblAlmSub = esModoCalzado ? "Existencias y Exhibidores" : "Control Manual y Ubicaciones";
   const lblPlaTitulo = esModoCalzado ? "Depósito / Suplidor" : "Planta";
   const lblPlaSub = esModoCalzado ? "Bodega Extra o Listas" : "Listas por Proveedor";
-  const lblUbicGrupo = esModoCalzado ? "Exhibidores / Estantes de Tienda" : "Ubicaciones de Almacén (Estantes / Filas)";
+  const lblUbicGrupo = esModoCalzado
+    ? "Exhibidores / Estantes / Cajas"
+    : "Ubicaciones de Almacén (Estantes / Filas)";
 
   root.innerHTML = `
     <div class="space-y-4 max-w-6xl mx-auto">
-      <div class="grid grid-cols-2 gap-2">
+      <div class="${usaDobleInventario ? "grid grid-cols-2 gap-2" : "hidden"}">
         <button id="tabAlmacen" type="button" class="p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950">
           <div class="text-[10px] font-extrabold uppercase tracking-wider opacity-75">${lblAlmSub}</div>
           <div class="text-sm font-extrabold">${lblAlmTitulo}</div>
@@ -650,7 +655,7 @@ export async function mount(root, state) {
       <div class="ve-card p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 id="tituloInv" class="text-base font-extrabold text-slate-900">Inventario ${lblAlmTitulo}</h1>
+            <h1 id="tituloInv" class="text-base font-extrabold text-slate-900">${usaDobleInventario ? `Inventario ${lblAlmTitulo}` : "Inventario General"}</h1>
             <p id="subResumenCat" class="text-xs text-slate-500">Cargando...</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -659,7 +664,7 @@ export async function mount(root, state) {
             <button id="btnNuevaUbicacion" type="button" class="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">+ Añadir ubicación</button>
             <button id="btnModoSeleccion" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">☑ Seleccionar</button>
             <input id="fileExcelCat" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
-            <button id="btnAbrirPanelExcel" type="button" class="${esModoCalzado ? "" : "hidden "}px-4 py-2 rounded-xl bg-sky-900 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">↑ Subir / Actualizar Excel</button>
+            <button id="btnAbrirPanelExcel" type="button" class="${(!usaDobleInventario || esModoCalzado) ? "" : "hidden "}px-4 py-2 rounded-xl bg-sky-900 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">↑ Subir / Actualizar Excel</button>
             <button id="btnRecargarCat" type="button" class="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer" title="Sincronizar con servidor">↻</button>
           </div>
         </div>
@@ -675,17 +680,17 @@ export async function mount(root, state) {
 
         <div id="panelSelectorProveedor" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <div id="titPanelExcelProv" class="text-xs font-extrabold text-slate-900">1. Selecciona o crea el Proveedor / Marca de la lista Excel</div>
+            <div id="titPanelExcelProv" class="text-xs font-extrabold text-slate-900">${usaDobleInventario ? "1. Selecciona o crea el Proveedor / Marca de la lista Excel" : "Subir o actualizar inventario desde Excel"}</div>
             <button id="btnCerrarPanelExcel" type="button" class="text-xs font-bold text-slate-500 cursor-pointer">✕</button>
           </div>
           <div class="flex flex-col sm:flex-row gap-2">
             <div class="relative flex-1">
-              <input id="inpProveedorExcel" type="text" autocomplete="off" placeholder="Escribe el nombre del proveedor o catálogo (ej. GENERAL)..." class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none focus:border-slate-950" />
+              <input id="inpProveedorExcel" type="text" autocomplete="off" placeholder="${usaDobleInventario ? "Escribe el nombre del proveedor o catálogo (ej. GENERAL)..." : "Nombre de lote o catálogo (ej. GENERAL)..."}" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none focus:border-slate-950" />
               <div id="sugerenciasProv" class="hidden mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-40 overflow-y-auto divide-y divide-slate-100"></div>
             </div>
-            <button id="btnConfirmarSubirExcel" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shrink-0">2. Elegir archivo Excel →</button>
+            <button id="btnConfirmarSubirExcel" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shrink-0">Elegir archivo Excel →</button>
           </div>
-          <div class="space-y-1.5">
+          <div class="${usaDobleInventario ? "space-y-1.5" : "hidden"}">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Tipo de lista de este proveedor (se guarda como predeterminado)</div>
             <div id="selectorModoExcel" class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
               <button type="button" data-modo="normal" class="btn-modo-excel p-2 rounded-xl border text-left cursor-pointer transition">
@@ -702,7 +707,7 @@ export async function mount(root, state) {
               </button>
             </div>
           </div>
-          <div id="estadoProvBadge" class="text-[11px] font-bold text-slate-500">Escribe el proveedor o deja "GENERAL" para tu inventario propio.</div>
+          <div id="estadoProvBadge" class="text-[11px] font-bold text-slate-500">${usaDobleInventario ? 'Escribe el proveedor o deja "GENERAL" para tu inventario propio.' : 'Deja "GENERAL" para cargar o actualizar tu stock y precios directamente desde Excel.'}</div>
         </div>
 
         <div id="progExcelWrap" class="hidden space-y-1 pt-1">
@@ -715,9 +720,9 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 ${usaDobleInventario ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-2 pt-1">
           <input id="busqCat" type="text" placeholder="${esModoCalzado ? "Buscar modelo, talla, color, marca o código..." : "Buscar código, medida, descripción o ubicación..."}" class="lg:col-span-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
-          <select id="filtroProv" class="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
+          <select id="filtroProv" class="${usaDobleInventario ? "" : "hidden "}bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
           <select id="filtroUbic" class="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todas las Ubicaciones</option></select>
           <label class="flex items-center gap-2 text-xs font-bold text-slate-700 px-2 cursor-pointer"><input id="chkSoloStock" type="checkbox" /> Ocultar en 0</label>
         </div>
@@ -827,12 +832,12 @@ export async function mount(root, state) {
           <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
         <div class="p-3 border-b border-slate-200 bg-slate-50 space-y-2">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="grid grid-cols-1 ${usaDobleInventario ? "sm:grid-cols-2" : ""} gap-2">
             <input id="busqModalAnadir" type="text" placeholder="Buscar código o descripción..." class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
-            <select id="provModalAnadir" class="bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
+            <select id="provModalAnadir" class="${usaDobleInventario ? "" : "hidden "}bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
           </div>
           <div class="flex flex-wrap items-center gap-4 text-[11px] font-bold text-slate-700">
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkModalSoloStock" type="checkbox" /> Solo con stock en ${lblAlmTitulo}</label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkModalSoloStock" type="checkbox" /> Solo con stock</label>
             <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkModalSoloSinUbic" type="checkbox" /> Solo sin ubicación</label>
           </div>
         </div>
@@ -869,7 +874,7 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 5: Producto Manual (con Venta Fijo opcional) -->
+    <!-- Modal 5: Producto Manual -->
     <div id="modalProductoManual" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -911,20 +916,20 @@ export async function mount(root, state) {
               <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Negro, Blanco, Rojo" : "Opcional"}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
+          <div class="grid grid-cols-1 ${usaDobleInventario ? "sm:grid-cols-2" : ""} gap-2.5">
+            <div class="${usaDobleInventario ? "" : "hidden"}">
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Proveedor / Suplidor</label>
               <input id="pmProveedor" list="listaProvsManual" type="text" placeholder="Ej: GENERAL" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-extrabold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaProvsManual"></datalist>
             </div>
             <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Ubicación en ${lblAlmTitulo}</label>
+              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Ubicación física (opcional)</label>
               <input id="pmUbicacion" list="listaUbicsManual" type="text" placeholder="Ej: Vitrina 1 - Estante 2" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaUbicsManual"></datalist>
             </div>
           </div>
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div class="grid grid-cols-2 ${usaDobleInventario ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-2.5">
               <div>
                 <label class="text-[10px] font-extrabold uppercase text-slate-600 block mb-1">Costo USD ($) *</label>
                 <input id="pmCostoUsd" type="number" step="0.01" min="0" value="0.00" required class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
@@ -934,10 +939,10 @@ export async function mount(root, state) {
                 <input id="pmPrecioVentaFijo" type="number" step="0.01" min="0" placeholder="Auto" class="w-full bg-white border border-indigo-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-indigo-700" />
               </div>
               <div>
-                <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">Stock ${lblAlmTitulo}</label>
+                <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">${usaDobleInventario ? `Stock ${lblAlmTitulo}` : "Stock Disponible"}</label>
                 <input id="pmStockAlm" type="number" min="0" step="1" value="0" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
               </div>
-              <div>
+              <div class="${usaDobleInventario ? "" : "hidden"}">
                 <label class="text-[10px] font-extrabold uppercase text-sky-800 block mb-1">Stock ${lblPlaTitulo}</label>
                 <input id="pmStockPla" type="number" min="0" step="1" value="0" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
               </div>
@@ -1081,12 +1086,12 @@ export async function mount(root, state) {
   }
 
   function obtenerProductosBasePorOrigenYProv() {
-    const prov = provFilterEl.value;
+    const prov = usaDobleInventario ? provFilterEl.value : "";
     const soloConStock = soloStockEl.checked;
     return productos.filter((p) => {
       if (prov && (p.proveedor || "") !== prov) return false;
       if (soloConStock) {
-        const disponible = origen === "almacen"
+        const disponible = (!usaDobleInventario || origen === "almacen")
           ? Number(p.stockAlmacen || 0) > 0
           : (Boolean(p.plantaSinStock) || Number(p.stockPlanta || 0) > 0);
         if (!disponible) return false;
@@ -1530,7 +1535,7 @@ export async function mount(root, state) {
   function contarProductosPorUbicacion() {
     const conteo = new Map();
     let sinUbic = 0;
-    const provSel = provFilterEl.value;
+    const provSel = usaDobleInventario ? provFilterEl.value : "";
     for (const p of productos) {
       if (provSel && (p.proveedor || "") !== provSel) continue;
       const u = normalizarUbicacion(p.ubicacion);
@@ -1632,13 +1637,13 @@ export async function mount(root, state) {
     root.querySelector("#pmMarca").value = prodEditar?.marca && prodEditar.marca !== "GENÉRICO" ? prodEditar.marca : "";
     root.querySelector("#pmTalla").value = prodEditar?.talla || "";
     root.querySelector("#pmColor").value = prodEditar?.colorProducto || "";
-    root.querySelector("#pmProveedor").value = prodEditar?.proveedor || provFilterEl.value || "GENERAL";
+    root.querySelector("#pmProveedor").value = prodEditar?.proveedor || (usaDobleInventario ? provFilterEl.value : "") || "GENERAL";
     root.querySelector("#pmUbicacion").value = prodEditar?.ubicacion || (ubicFilterEl.value && ubicFilterEl.value !== "__SIN_UBIC__" ? ubicFilterEl.value : "");
     root.querySelector("#pmCostoUsd").value = Number(prodEditar?.costoUsd || 0).toFixed(2);
     const fijoVal = Number(prodEditar?.precioVentaFijoUsd || 0);
     root.querySelector("#pmPrecioVentaFijo").value = fijoVal > 0 ? fijoVal.toFixed(2) : "";
     root.querySelector("#pmStockAlm").value = Number(prodEditar?.stockAlmacen || 0);
-    root.querySelector("#pmStockPla").value = Number(prodEditar?.stockPlanta || 0);
+    root.querySelector("#pmStockPla").value = usaDobleInventario ? Number(prodEditar?.stockPlanta || 0) : 0;
 
     actualizarPreviewPreciosManual();
     modalProdManual.classList.remove("hidden");
@@ -1660,13 +1665,13 @@ export async function mount(root, state) {
     const categoria = (root.querySelector("#pmCategoria").value.trim() || "SIN CATEGORÍA").toUpperCase();
     const marca = (root.querySelector("#pmMarca").value.trim() || inferido.marca || "GENÉRICO").toUpperCase();
     const colorProducto = normalizarNombreColor(root.querySelector("#pmColor").value) || inferido.color || "";
-    const provNombre = (root.querySelector("#pmProveedor").value.trim() || "GENERAL").toUpperCase();
+    const provNombre = usaDobleInventario ? ((root.querySelector("#pmProveedor").value.trim() || "GENERAL").toUpperCase()) : "GENERAL";
     const provId = normalizarIdProveedor(provNombre) || "GENERAL";
     const ubicacion = normalizarUbicacion(root.querySelector("#pmUbicacion").value);
     const costoUsd = Number(Math.max(0, parseFloat(root.querySelector("#pmCostoUsd").value || "0") || 0).toFixed(2));
     const precioVentaFijoUsd = Number(Math.max(0, parseFloat(root.querySelector("#pmPrecioVentaFijo").value || "0") || 0).toFixed(2));
     const stockAlmacen = Math.max(0, parseInt(root.querySelector("#pmStockAlm").value || "0", 10) || 0);
-    const stockPlanta = Math.max(0, parseInt(root.querySelector("#pmStockPla").value || "0", 10) || 0);
+    const stockPlanta = usaDobleInventario ? Math.max(0, parseInt(root.querySelector("#pmStockPla").value || "0", 10) || 0) : 0;
     const targetId = productoEditandoId || limpiarDocId(`${provId}__${limpiarDocId(codigoFinal)}`);
 
     btn.disabled = true;
@@ -1743,7 +1748,7 @@ export async function mount(root, state) {
 
   function renderListaModalAnadir() {
     const q = busqModalAnadir.value.trim().toLowerCase();
-    const provSel = provModalAnadir.value;
+    const provSel = usaDobleInventario ? provModalAnadir.value : "";
     const soloStock = chkModalSoloStock.checked;
     const soloSinUbic = chkModalSoloSinUbic.checked;
 
@@ -1774,13 +1779,13 @@ export async function mount(root, state) {
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
               ${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
               ${p.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
-              ${p.proveedor ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
+              ${usaDobleInventario && p.proveedor ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
               ${ubicActual ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Actual: ${escaparHtml(ubicActual)}</span>` : ""}
             </div>
             <div class="text-[11px] font-semibold text-slate-700 truncate mt-0.5">${escaparHtml(p.descripcion || "")}</div>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-[9px] font-extrabold uppercase text-slate-400">${lblAlmTitulo}</div>
+            <div class="text-[9px] font-extrabold uppercase text-slate-400">Stock</div>
             <div class="font-mono-ve text-xs font-extrabold ${stockAlm > 0 ? "text-emerald-700" : "text-slate-400"}">${stockAlm}</div>
           </div>
         </label>
@@ -1956,7 +1961,7 @@ export async function mount(root, state) {
   });
 
   function actualizarBarraSeleccion() {
-    if (origen !== "almacen" || !modoSeleccion) {
+    if ((usaDobleInventario && origen !== "almacen") || !modoSeleccion) {
       barraSelMasiva.classList.add("hidden");
       btnModoSel.className = "px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer";
       btnModoSel.textContent = "☑ Seleccionar";
@@ -2017,6 +2022,10 @@ export async function mount(root, state) {
   });
 
   function renderSugerenciasProveedor() {
+    if (!usaDobleInventario) {
+      sugProv.classList.add("hidden");
+      return;
+    }
     const raw = inpProv.value.trim();
     const norm = normalizarTexto(raw);
     const exacto = proveedores.find((p) => normalizarTexto(p.nombre) === norm);
@@ -2047,6 +2056,12 @@ export async function mount(root, state) {
   btnAbrirExcel.addEventListener("click", () => {
     panelProv.classList.toggle("hidden");
     if (!panelProv.classList.contains("hidden")) {
+      if (!usaDobleInventario) {
+        root.querySelector("#titPanelExcelProv").textContent = "Subir o actualizar inventario desde Excel (tallas o lista)";
+        if (!inpProv.value.trim()) inpProv.value = "GENERAL";
+        modoCargaExcel = "normal";
+        return;
+      }
       root.querySelector("#titPanelExcelProv").textContent = esModoCalzado && origen === "almacen"
         ? `1. Selecciona o crea el Proveedor para cargar en ${lblAlmTitulo}`
         : `1. Selecciona o crea el Proveedor de la lista de ${lblPlaTitulo}`;
@@ -2072,25 +2087,42 @@ export async function mount(root, state) {
   });
 
   root.querySelector("#btnConfirmarSubirExcel").addEventListener("click", () => {
-    const nombreLimpio = inpProv.value.trim().toUpperCase();
+    const nombreLimpio = (inpProv.value.trim() || (!usaDobleInventario ? "GENERAL" : "")).toUpperCase();
     if (!nombreLimpio || nombreLimpio.length < 2) return alert("Escribe o selecciona el nombre del proveedor antes de cargar el Excel.");
-    const norm = normalizarTexto(nombreLimpio);
-    const existente = proveedores.find((p) => normalizarTexto(p.nombre) === norm);
-    if (!existente) {
-      const parecido = proveedores.find((p) => { const np = normalizarTexto(p.nombre); return np.includes(norm) || norm.includes(np); });
-      if (parecido && confirm(`¿Te refieres al proveedor ya registrado "${parecido.nombre}"?\n\nACEPTAR para usarlo o CANCELAR para crear "${nombreLimpio}".`)) {
-        inpProv.value = parecido.nombre;
-        if (!modoCargaEditadoManual) { modoCargaExcel = inferirModoProveedor(parecido.nombre, parecido); renderSelectorModoExcel(); }
-        proveedorActivoSubida = parecido.nombre;
-        fileInput.click();
-        return;
+    if (usaDobleInventario) {
+      const norm = normalizarTexto(nombreLimpio);
+      const existente = proveedores.find((p) => normalizarTexto(p.nombre) === norm);
+      if (!existente) {
+        const parecido = proveedores.find((p) => { const np = normalizarTexto(p.nombre); return np.includes(norm) || norm.includes(np); });
+        if (parecido && confirm(`¿Te refieres al proveedor ya registrado "${parecido.nombre}"?\n\nACEPTAR para usarlo o CANCELAR para crear "${nombreLimpio}".`)) {
+          inpProv.value = parecido.nombre;
+          if (!modoCargaEditadoManual) { modoCargaExcel = inferirModoProveedor(parecido.nombre, parecido); renderSelectorModoExcel(); }
+          proveedorActivoSubida = parecido.nombre;
+          fileInput.click();
+          return;
+        }
       }
+      proveedorActivoSubida = existente ? existente.nombre : nombreLimpio;
+    } else {
+      proveedorActivoSubida = nombreLimpio;
     }
-    proveedorActivoSubida = existente ? existente.nombre : nombreLimpio;
     fileInput.click();
   });
 
   function actualizarTabsUI() {
+    if (!usaDobleInventario) {
+      origen = "almacen";
+      tituloInv.textContent = "Inventario General";
+      btnAbrirExcel.classList.remove("hidden");
+      btnNuevaUbic.classList.remove("hidden");
+      btnModoSel.classList.remove("hidden");
+      ubicFilterEl.classList.remove("hidden");
+      bloqueUbicAlmacen.classList.remove("hidden");
+      bloqueColoresPlanta.classList.add("hidden");
+      actualizarBarraSeleccion();
+      return;
+    }
+
     const esAlm = origen === "almacen";
     tabAlm.className = esAlm ? "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950" : "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
     tabPla.className = !esAlm ? "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-sky-900 text-white border-sky-900" : "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
@@ -2106,7 +2138,7 @@ export async function mount(root, state) {
   }
 
   function renderBarraUbicaciones() {
-    if (origen !== "almacen") return;
+    if (usaDobleInventario && origen !== "almacen") return;
     const ubicaciones = obtenerUbicacionesUnicas();
     const { conteo, sinUbic } = contarProductosPorUbicacion();
     const sel = ubicFilterEl.value;
@@ -2118,13 +2150,15 @@ export async function mount(root, state) {
     ].join("");
     if (sel && sel !== "__SIN_UBIC__") {
       root.querySelector("#txtBannerUbicNombre").textContent = sel;
-      root.querySelector("#txtBannerUbicCount").textContent = provFilterEl.value ? `• ${conteo.get(sel) || 0} ítem(s) de ${provFilterEl.value}` : `• ${conteo.get(sel) || 0} ítem(s) en total`;
+      root.querySelector("#txtBannerUbicCount").textContent = (usaDobleInventario && provFilterEl.value)
+        ? `• ${conteo.get(sel) || 0} ítem(s) de ${provFilterEl.value}`
+        : `• ${conteo.get(sel) || 0} ítem(s) en total`;
       bannerUbicEl.classList.remove("hidden");
     } else bannerUbicEl.classList.add("hidden");
   }
 
   function renderBarraColoresPlanta() {
-    if (origen !== "planta") { bloqueColoresPlanta.classList.add("hidden"); return; }
+    if (!usaDobleInventario || origen !== "planta") { bloqueColoresPlanta.classList.add("hidden"); return; }
     const provSel = provFilterEl.value;
     const mapa = new Map();
     let totalConColor = 0;
@@ -2151,10 +2185,12 @@ export async function mount(root, state) {
     if (!provReporteActivo || !reportesPorProv.has(provReporteActivo)) { provReporteActivo = listaReportes[0].proveedorId; seccionReporteActiva = null; }
     panelCambios.classList.remove("hidden");
 
-    root.querySelector("#tabsReportesProv").innerHTML = listaReportes.map((rep) => {
-      const activo = rep.proveedorId === provReporteActivo;
-      return `<button type="button" class="btn-tab-rep px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${activo ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"}" data-provid="${rep.proveedorId}">${escaparHtml(rep.proveedor || rep.proveedorId)}</button>`;
-    }).join("");
+    root.querySelector("#tabsReportesProv").innerHTML = listaReportes.length > 1
+      ? listaReportes.map((rep) => {
+          const activo = rep.proveedorId === provReporteActivo;
+          return `<button type="button" class="btn-tab-rep px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${activo ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"}" data-provid="${rep.proveedorId}">${escaparHtml(rep.proveedor || rep.proveedorId)}</button>`;
+        }).join("")
+      : "";
 
     const r = reportesPorProv.get(provReporteActivo);
     const boxInicial = root.querySelector("#boxCargaInicial");
@@ -2165,12 +2201,12 @@ export async function mount(root, state) {
     const esColores = Boolean(r.usaColores);
     const esSinStock = Boolean(r.noIncluyeStock) && !esColores;
     const cruces = Number(r.crucesInteligentes || 0);
-    root.querySelector("#metaUltimaAct").textContent = `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"} • ${esColores ? "Por colores" : (esSinStock ? "Sin stock" : "Con stock")}${cruces > 0 ? ` • ${cruces} cruce(s)` : ""}`;
+    root.querySelector("#metaUltimaAct").textContent = `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"}${cruces > 0 ? ` • ${cruces} cruce(s)` : ""}`;
 
     if (r.esCargaInicial) {
       boxInicial.classList.remove("hidden");
       boxDetalle.classList.add("hidden");
-      boxInicial.innerHTML = `<div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial de ${escaparHtml(r.proveedor)}</div><div>Se registraron <strong>${r.totalCargados || 0} variantes</strong>. En la próxima actualización aparecerán aquí alzas de precio, modelos nuevos y agotados.</div>`;
+      boxInicial.innerHTML = `<div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial completada (${escaparHtml(r.archivo || "Excel")})</div><div>Se registraron <strong>${r.totalCargados || 0} variantes</strong>. En la próxima actualización aparecerán aquí alzas de precio, modelos nuevos y agotados.</div>`;
       return;
     }
 
@@ -2225,9 +2261,9 @@ export async function mount(root, state) {
 
   function obtenerFiltrados() {
     const q = busqEl.value.trim().toLowerCase();
-    const prov = provFilterEl.value;
-    const ubicSel = origen === "almacen" ? ubicFilterEl.value : "";
-    const colorSel = origen === "planta" ? colorFiltroPlanta : "";
+    const prov = usaDobleInventario ? provFilterEl.value : "";
+    const ubicSel = (!usaDobleInventario || origen === "almacen") ? ubicFilterEl.value : "";
+    const colorSel = (usaDobleInventario && origen === "planta") ? colorFiltroPlanta : "";
     const soloConStock = soloStockEl.checked;
     const nodoCatActivo = esModoCalzado && catArbolActiva
       ? configFiltros.categorias.find((c) => c.id === catArbolActiva) || { id: catArbolActiva, incluyeSubcategoriasZapato: false }
@@ -2242,7 +2278,7 @@ export async function mount(root, state) {
       }
       if (colorSel && String(p.colorPlantaGrupo || "") !== colorSel) return false;
       if (soloConStock) {
-        const disp = origen === "almacen" ? Number(p.stockAlmacen || 0) > 0 : (Boolean(p.plantaSinStock) || Number(p.stockPlanta || 0) > 0);
+        const disp = (!usaDobleInventario || origen === "almacen") ? Number(p.stockAlmacen || 0) > 0 : (Boolean(p.plantaSinStock) || Number(p.stockPlanta || 0) > 0);
         if (!disp) return false;
       }
       if (nodoCatActivo && !productoPerteneceACategoriaNodo(p, nodoCatActivo)) return false;
@@ -2261,7 +2297,7 @@ export async function mount(root, state) {
     const pMayor = (costo * fMayor).toFixed(2);
     const pDetal = (precioFijo > 0 ? precioFijo : costo * fDetal).toFixed(2);
     const lblDetalTxt = precioFijo > 0 ? "Venta:" : "Detal:";
-    const esAlm = origen === "almacen";
+    const esAlm = !usaDobleInventario || origen === "almacen";
     const esSinStockPlanta = !esAlm && Boolean(p.plantaSinStock);
     const stock = esAlm ? (p.stockAlmacen ?? 0) : (p.stockPlanta ?? 0);
     const colorStock = stock > 0 ? (esAlm ? "text-emerald-700" : "text-sky-700") : "text-slate-400";
@@ -2273,9 +2309,10 @@ export async function mount(root, state) {
     const badgeColorProd = p.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : "";
     const badgeColorPlanta = !esAlm && p.colorPlantaNombre ? `<span class="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700"><span class="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block" style="background:${escaparHtml(p.colorPlantaHex || "#FFFFFF")}"></span>${escaparHtml(p.colorPlantaNombre)}</span>` : "";
 
+    const lblColStock = !usaDobleInventario ? "Stock" : (esAlm ? lblAlmTitulo : lblPlaTitulo);
     const bloqueStock = esSinStockPlanta
       ? `<div><div class="text-[9px] font-extrabold uppercase text-slate-400">${lblPlaTitulo}</div><div class="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">Sin stock</div></div>`
-      : `<div><div class="text-[9px] font-extrabold uppercase text-slate-400">${esAlm ? lblAlmTitulo : lblPlaTitulo}</div><div class="font-mono-ve text-sm font-extrabold ${colorStock}">${stock}</div></div>`;
+      : `<div><div class="text-[9px] font-extrabold uppercase text-slate-400">${lblColStock}</div><div class="font-mono-ve text-sm font-extrabold ${colorStock}">${stock}</div></div>`;
 
     return `
       <div class="fila-prod-cat p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 ${estaSel ? "ring-2 ring-emerald-500 bg-emerald-50/50" : ""}">
@@ -2287,7 +2324,7 @@ export async function mount(root, state) {
               ${badgeCat}
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escaparHtml(p.marca || "GENÉRICO")}</span>
               ${badgeTalla}${badgeColorProd}
-              ${p.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
+              ${usaDobleInventario && p.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
               <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${costo.toFixed(2)}</span>
               ${badgeColorPlanta}
               ${esAlm ? (ubic ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`) : ""}
@@ -2317,23 +2354,26 @@ export async function mount(root, state) {
     renderPanelCambios();
 
     const filtrados = obtenerFiltrados();
-    root.querySelector("#subResumenCat").textContent = origen === "almacen"
-      ? `${filtrados.length} variantes en ${lblAlmTitulo} • ${obtenerUbicacionesUnicas().length} ubicación(es) • ${proveedores.length} proveedor(es)`
-      : `${filtrados.length} variantes en ${lblPlaTitulo} • ${proveedores.length} proveedor(es)`;
+    const totalUnidadesFilt = filtrados.reduce((acc, p) => acc + Math.max(0, Number((!usaDobleInventario || origen === "almacen") ? (p.stockAlmacen || 0) : (p.stockPlanta || 0))), 0);
+    root.querySelector("#subResumenCat").textContent = !usaDobleInventario
+      ? `${filtrados.length} variantes • ${totalUnidadesFilt} und en stock • ${obtenerUbicacionesUnicas().length} ubicación(es)`
+      : (origen === "almacen"
+          ? `${filtrados.length} variantes en ${lblAlmTitulo} • ${obtenerUbicacionesUnicas().length} ubicación(es) • ${proveedores.length} proveedor(es)`
+          : `${filtrados.length} variantes en ${lblPlaTitulo} • ${proveedores.length} proveedor(es)`);
 
     if (!filtrados.length) {
-      const ubicSel = origen === "almacen" ? ubicFilterEl.value : "";
-      if (origen === "almacen" && ubicSel && ubicSel !== "__SIN_UBIC__") {
+      const ubicSel = (!usaDobleInventario || origen === "almacen") ? ubicFilterEl.value : "";
+      if ((!usaDobleInventario || origen === "almacen") && ubicSel && ubicSel !== "__SIN_UBIC__") {
         contEl.innerHTML = `<div class="ve-card text-center py-10 space-y-2.5"><div class="text-xs text-slate-600 font-bold">No hay productos en <strong>📍 ${escaparHtml(ubicSel)}</strong>.</div><button type="button" data-ubic="${encodeURIComponent(ubicSel)}" class="btn-add-ubic-grupo px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">+ Añadir productos a ${escaparHtml(ubicSel)}</button></div>`;
         return;
       }
-      contEl.innerHTML = `<div class="ve-card text-center py-10 space-y-2.5"><div class="text-xs text-slate-500 font-bold">No hay productos registrados con estos filtros.</div>${esModoCalzado ? `<div class="flex flex-wrap items-center justify-center gap-2"><button type="button" id="btnVacioNuevoProd" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">+ Registrar producto</button><button type="button" id="btnVacioSubirExcel" class="px-4 py-2 rounded-xl bg-sky-900 text-white text-xs font-extrabold cursor-pointer">↑ Subir Excel</button></div>` : ""}</div>`;
+      contEl.innerHTML = `<div class="ve-card text-center py-10 space-y-2.5"><div class="text-xs text-slate-500 font-bold">No hay productos registrados con estos filtros.</div>${(!usaDobleInventario || esModoCalzado) ? `<div class="flex flex-wrap items-center justify-center gap-2"><button type="button" id="btnVacioNuevoProd" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">+ Registrar producto</button><button type="button" id="btnVacioSubirExcel" class="px-4 py-2 rounded-xl bg-sky-900 text-white text-xs font-extrabold cursor-pointer">↑ Subir Excel</button></div>` : ""}</div>`;
       contEl.querySelector("#btnVacioNuevoProd")?.addEventListener("click", () => abrirModalProductoManual(null));
       contEl.querySelector("#btnVacioSubirExcel")?.addEventListener("click", () => btnAbrirExcel.click());
       return;
     }
 
-    const esAlmacen = origen === "almacen";
+    const esAlmacen = !usaDobleInventario || origen === "almacen";
     const grupos = new Map();
     for (const p of filtrados) {
       const clave = esAlmacen
@@ -2381,7 +2421,7 @@ export async function mount(root, state) {
     progPct.textContent = "0%";
     progTxt.textContent = `Preparando actualización de ${provNombre}...`;
 
-    const esDestinoAlmacen = destinoStockExcel === "almacen";
+    const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
     const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
 
     try {
@@ -2504,7 +2544,7 @@ export async function mount(root, state) {
 
       const reportePayload = {
         archivo: file.name, proveedor: provNombre, proveedorId: provId, fechaIso: fechaLocalHoy,
-        actualizadoTs: Date.now(), origenActualizado: destinoStockExcel, modoLista,
+        actualizadoTs: Date.now(), origenActualizado: esDestinoAlmacen ? "almacen" : "planta", modoLista,
         noIncluyeStock: Boolean(noIncluyeStock), usaColores: Boolean(usaColores),
         totalDisponiblesColor, totalOcultosColor, esCargaInicial, totalCargados: itemsExcel.length,
         crucesInteligentes, totalNuevos: nuevos.length, totalLlegaron: llegaron.length,
@@ -2523,8 +2563,8 @@ export async function mount(root, state) {
       const destinoNombre = esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo;
       const detalleNuevosTxt = nuevos.length ? resumenItemsAlerta(nuevos, 5) : "";
       alert(esCargaInicial
-        ? `¡Carga inicial de ${provNombre} en ${destinoNombre} lista!\n• ${itemsExcel.length} variantes registradas.`
-        : `¡${destinoNombre} actualizada para ${provNombre}!\n• Nuevos: ${nuevos.length}${detalleNuevosTxt}\n• Cambio de precio: ${subieronPrecio.length}\n• Disponibles de nuevo: ${llegaron.length}\n• Agotados: ${agotados.length}`);
+        ? `¡Carga inicial en ${destinoNombre} lista!\n• ${itemsExcel.length} variantes registradas.`
+        : `¡${destinoNombre} actualizado!\n• Nuevos: ${nuevos.length}${detalleNuevosTxt}\n• Cambio de precio: ${subieronPrecio.length}\n• Disponibles de nuevo: ${llegaron.length}\n• Agotados: ${agotados.length}`);
 
       state.invalidarCacheCatalogo?.();
       await cargarCatalogo(true);
@@ -2540,7 +2580,7 @@ export async function mount(root, state) {
     fileInput.value = "";
     const provNombre = (proveedorActivoSubida || inpProv.value.trim() || "GENERAL").toUpperCase();
     const provId = normalizarIdProveedor(provNombre) || "GENERAL";
-    const destinoStockExcel = esModoCalzado && origen === "almacen" ? "almacen" : "planta";
+    const destinoStockExcel = (!usaDobleInventario || (esModoCalzado && origen === "almacen")) ? "almacen" : "planta";
 
     const progWrap = root.querySelector("#progExcelWrap");
     progWrap.classList.remove("hidden");
@@ -2560,7 +2600,7 @@ export async function mount(root, state) {
       const itemsExcel = Array.from(mapaExcel.values());
       if (!itemsExcel.length) { progWrap.classList.add("hidden"); return alert("No se encontraron productos válidos en el Excel."); }
 
-      if (modoCargaExcel === "colores" && destinoStockExcel === "planta") {
+      if (usaDobleInventario && modoCargaExcel === "colores" && destinoStockExcel === "planta") {
         const mapaColores = new Map();
         for (const it of itemsExcel) {
           const grp = it.colorGrupo || "SIN_COLOR";
@@ -2573,13 +2613,13 @@ export async function mount(root, state) {
         return;
       }
 
-      const noIncluyeStock = modoCargaExcel === "sin_stock" && destinoStockExcel === "planta";
+      const noIncluyeStock = usaDobleInventario && modoCargaExcel === "sin_stock" && destinoStockExcel === "planta";
       const destinoNombre = destinoStockExcel === "almacen" ? lblAlmTitulo : lblPlaTitulo;
-      if (!confirm(`Se procesarán ${itemsExcel.length} variantes para ${provNombre} en ${destinoNombre}. ¿Continuar?`)) {
+      if (!confirm(`Se procesarán ${itemsExcel.length} variantes en ${destinoNombre}. ¿Continuar?`)) {
         progWrap.classList.add("hidden");
         return;
       }
-      await ejecutarGuardadoExcel({ file, provNombre, provId, itemsExcel, modoLista: modoCargaExcel, noIncluyeStock, usaColores: false, destinoStockExcel });
+      await ejecutarGuardadoExcel({ file, provNombre, provId, itemsExcel, modoLista: usaDobleInventario ? modoCargaExcel : "normal", noIncluyeStock, usaColores: false, destinoStockExcel });
     } catch (err) {
       progWrap.classList.add("hidden");
       alert("Error leyendo Excel: " + err.message);
@@ -2632,8 +2672,8 @@ export async function mount(root, state) {
     }
   }
 
-  tabAlm.addEventListener("click", () => { origen = "almacen"; render(); });
-  tabPla.addEventListener("click", () => { origen = "planta"; render(); });
+  tabAlm?.addEventListener("click", () => { origen = "almacen"; render(); });
+  tabPla?.addEventListener("click", () => { if (usaDobleInventario) { origen = "planta"; render(); } });
   busqEl.addEventListener("input", render);
   provFilterEl.addEventListener("change", () => {
     const pid = provFilterEl.value ? normalizarIdProveedor(provFilterEl.value) : "";
