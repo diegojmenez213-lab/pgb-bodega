@@ -203,7 +203,7 @@
     };
 
     const SWITCHES_VE = [
-      { key: "dobleInventario", code: "VE-1", label: "Doble Inventario (Almacén / Tienda + Planta / Depósito)" },
+      { key: "dobleInventario", code: "VE-1", label: "Doble Inventario (Almacén + Planta) — Apagar para Inventario Único" },
       { key: "cotizaciones72h", code: "VE-2", label: "Cotizaciones Multimoneda con Auto-Borrado a 72 Horas" },
       { key: "pedidoSugerido", code: "VE-3", label: "Asesor Económico y Pedido Sugerido" },
       { key: "analiticaBinance", code: "VE-4", label: "Analítica Financiera, Gastos y Ranking de Clientes" },
@@ -426,7 +426,7 @@
         setPlantillaVE(tipo);
         if (tipo === "calzado") {
           setNuevoRubro("Calzado, Carteras y Relojes");
-          setVeDobleInv(true);
+          setVeDobleInv(false);
           setVeModoCalzado(true);
           setVeEnviosNac(true);
           setVeCapturesPagos(true);
@@ -879,7 +879,7 @@
                         }`}
                       >
                         <div className="text-xs font-extrabold">🔧 Repuestos / General</div>
-                        <div className="text-[10px] opacity-80">Estructura estándar RTC</div>
+                        <div className="text-[10px] opacity-80">Almacén + Planta (Estándar RTC)</div>
                       </button>
                       <button
                         type="button"
@@ -889,7 +889,7 @@
                         }`}
                       >
                         <div className="text-xs font-extrabold">👟 Zapatos, Carteras y Relojes</div>
-                        <div className="text-[10px] opacity-80">Tallas + Captures + Envíos + Gastos</div>
+                        <div className="text-[10px] opacity-80">Inventario Único + Tallas + Captures</div>
                       </button>
                     </div>
                   </div>
@@ -931,7 +931,7 @@
                       <div className="space-y-2 pt-1">
                         <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                           <input type="checkbox" checked={veDobleInv} onChange={(e) => setVeDobleInv(e.target.checked)} />
-                          Activar doble inventario (Almacén / Tienda + Planta / Depósito)
+                          Activar doble inventario (Almacén + Planta) — Desmarcar para Inventario Único
                         </label>
                         <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                           <input type="checkbox" checked={veModoCalzado} onChange={(e) => setVeModoCalzado(e.target.checked)} />
