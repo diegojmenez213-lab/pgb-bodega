@@ -3,13 +3,15 @@ import {
   db,
   getTenantRefs,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   query,
   where,
   writeBatch,
   serverTimestamp,
-  obtenerFechaLocalIso
+  obtenerFechaLocalIso,
+  procesarArchivoComprobante
 } from "../core/db.js";
 
 const DIAS_90_MS = 90 * 24 * 60 * 60 * 1000;
@@ -23,6 +25,15 @@ const METODOS_PAGO = [
   "Binance USDT",
   "Punto de Venta Bs.",
   "Efectivo Bs."
+];
+
+const CATEGORIAS_GASTO = [
+  { id: "gasolina_delivery", label: "⛽ Gasolina / Delivery" },
+  { id: "publicidad", label: "📣 Publicidad / Ads" },
+  { id: "empaque", label: "📦 Bolsas / Cajas / Empaque" },
+  { id: "personal", label: "👤 Comisiones / Personal" },
+  { id: "alquiler_servicios", label: "🏪 Alquiler / Servicios" },
+  { id: "otros", label: "🔧 Otros Gastos" }
 ];
 
 function escaparHtml(str = "") {
@@ -108,6 +119,12 @@ async function commitOperacionesEnLotes(operaciones) {
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const esModoCalzado = Boolean(
+    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
+  const esCapturesActivos = Boolean(
+    state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || esModoCalzado
+  );
 
   root.innerHTML = `
     <div id="cierreCajaWrap" class="space-y-4 max-w-6xl mx-auto">
@@ -128,17 +145,34 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Formulario rápido de Salida / Gasto de Caja -->
+      <!-- Formulario rápido de Salida / Gasto de Caja por Categoría -->
       <div id="panelNuevoGasto" class="hidden ve-card border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
-        <div class="text-xs font-extrabold text-amber-950">Registrar Salida / Gasto de Caja (Delivery, vueltos, compras, vales...)</div>
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-extrabold text-amber-950">Registrar Salida / Gasto Operativo</div>
+          <button type="button" id="btnCerrarPanelGasto" class="text-xs font-bold text-amber-900 cursor-pointer">✕</button>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <select id="gastoCategoria" class="sm:col-span-3 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-900">
+            ${CATEGORIAS_GASTO.map((c) => `<option value="${c.id}">${c.label}</option>`).join("")}
+          </select>
           <select id="gastoMetodo" class="sm:col-span-3 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             ${METODOS_PAGO.map((m) => `<option value="${m}">${m}</option>`).join("")}
           </select>
           <input id="gastoMonto" type="text" inputmode="numeric" value="0.00" class="sm:col-span-2 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-extrabold text-right" />
-          <input id="gastoMotivo" type="text" placeholder="Motivo / Concepto (ej. Delivery cliente, vuelto, compra...)" class="sm:col-span-5 bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold" />
-          <button id="btnGuardarGasto" type="button" class="sm:col-span-2 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
-            Guardar Salida
+          <input id="gastoMotivo" type="text" placeholder="Concepto (ej. Gasolina delivery, publicidad...)" class="sm:col-span-4 bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold" />
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            ${esCapturesActivos ? `
+              <input id="gastoFileCap" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
+              <button type="button" id="btnAdjuntarCapGasto" class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold cursor-pointer">
+                📎 Adjuntar Capture (JPG/PNG/PDF)
+              </button>
+              <span id="lblCapGastoInfo" class="text-[11px] font-bold text-emerald-800"></span>
+            ` : ""}
+          </div>
+          <button id="btnGuardarGasto" type="button" class="px-4 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+            ✓ Guardar Salida
           </button>
         </div>
       </div>
@@ -216,7 +250,7 @@ export async function mount(root, state) {
           <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-900">Salidas / Gastos de Caja</h2>
-              <p class="text-[11px] text-slate-500">Egresos descontados del cuadre de la jornada.</p>
+              <p class="text-[11px] text-slate-500">Egresos categorizados descontados del cuadre.</p>
             </div>
             <span id="badgeGastosCaja" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">0</span>
           </summary>
@@ -237,6 +271,20 @@ export async function mount(root, state) {
         </div>
       </div>
     </div>
+
+    <!-- Modal Visor de Capture de Gasto -->
+    <div id="modalVisorCapGasto" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
+      <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div id="titVisorCapGasto" class="text-xs font-extrabold text-slate-900 truncate">Soporte de Gasto</div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a id="btnDescargarCapGasto" href="#" download="comprobante_gasto" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
+            <button type="button" id="btnCerrarVisorCapGasto" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+          </div>
+        </div>
+        <div id="bodyVisorCapGasto" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
+      </div>
+    </div>
   `;
 
   const wrapEl = root.querySelector("#cierreCajaWrap");
@@ -245,15 +293,81 @@ export async function mount(root, state) {
   let todasNotas = [];
   let todosGastos = [];
   let cierres = [];
+  let captureGastoDraft = null;
+  const cacheComprobantesGasto = new Map();
 
+  const gastoCatEl = root.querySelector("#gastoCategoria");
   const gastoMontoEl = root.querySelector("#gastoMonto");
   const gastoMotivoEl = root.querySelector("#gastoMotivo");
   const gastoMetodoEl = root.querySelector("#gastoMetodo");
   const btnGuardarGasto = root.querySelector("#btnGuardarGasto");
+  const modalVisorCap = root.querySelector("#modalVisorCapGasto");
+
+  root.querySelector("#btnCerrarVisorCapGasto").addEventListener("click", () => {
+    modalVisorCap.classList.add("hidden");
+  });
+  modalVisorCap.addEventListener("click", (e) => {
+    if (e.target === modalVisorCap) modalVisorCap.classList.add("hidden");
+  });
+
+  async function abrirVisorComprobanteGasto(compId, titulo = "Soporte de Gasto") {
+    const body = root.querySelector("#bodyVisorCapGasto");
+    const btnDesc = root.querySelector("#btnDescargarCapGasto");
+    root.querySelector("#titVisorCapGasto").textContent = titulo;
+    body.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
+    modalVisorCap.classList.remove("hidden");
+
+    try {
+      let data = cacheComprobantesGasto.get(compId);
+      if (!data) {
+        const snap = await getDoc(doc(refs.comprobantes(), compId));
+        if (!snap.exists()) {
+          body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Comprobante no encontrado.</div>`;
+          return;
+        }
+        data = snap.data();
+        cacheComprobantesGasto.set(compId, data);
+      }
+      btnDesc.href = data.dataUrl;
+      btnDesc.download = data.nombreArchivo || `${compId}.jpg`;
+      if (data.tipoArchivo === "pdf") {
+        body.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
+      } else {
+        body.innerHTML = `<img src="${data.dataUrl}" alt="Capture" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
+      }
+    } catch (err) {
+      body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">${escaparHtml(err.message)}</div>`;
+    }
+  }
 
   gastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(gastoMontoEl));
   gastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(gastoMontoEl));
   gastoMontoEl.addEventListener("input", () => formatearEntradaMoneda(gastoMontoEl));
+
+  if (esCapturesActivos) {
+    const fileInp = root.querySelector("#gastoFileCap");
+    const infoLbl = root.querySelector("#lblCapGastoInfo");
+    root.querySelector("#btnAdjuntarCapGasto")?.addEventListener("click", () => fileInp?.click());
+    fileInp?.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) {
+        captureGastoDraft = null;
+        infoLbl.textContent = "";
+        return;
+      }
+      try {
+        infoLbl.textContent = "Procesando...";
+        const res = await procesarArchivoComprobante(f);
+        captureGastoDraft = res;
+        infoLbl.textContent = `✓ ${res.nombreArchivo} (${res.kb} KB)`;
+      } catch (err) {
+        captureGastoDraft = null;
+        fileInp.value = "";
+        infoLbl.textContent = "";
+        alert(err.message);
+      }
+    });
+  }
 
   root.querySelector("#btnToggleGasto").addEventListener("click", () => {
     const panel = root.querySelector("#panelNuevoGasto");
@@ -264,10 +378,17 @@ export async function mount(root, state) {
     }
   });
 
+  root.querySelector("#btnCerrarPanelGasto").addEventListener("click", () => {
+    root.querySelector("#panelNuevoGasto").classList.add("hidden");
+  });
+
   btnGuardarGasto.addEventListener("click", async () => {
     const monto = parseFloat(gastoMontoEl.value || "0");
     const motivo = gastoMotivoEl.value.trim();
     const metodo = gastoMetodoEl.value;
+    const categoriaId = gastoCatEl.value;
+    const catObj = CATEGORIAS_GASTO.find((c) => c.id === categoriaId) || CATEGORIAS_GASTO[5];
+
     if (monto <= 0) return alert("Ingresa un monto mayor a $0.00.");
     if (!motivo) return alert("Escribe el motivo o concepto de la salida.");
 
@@ -277,28 +398,62 @@ export async function mount(root, state) {
     try {
       const now = Date.now();
       const gastoId = `GAS-${now}`;
+      const fechaIso = obtenerFechaLocalIso(now);
+      const fechaHoraTxt = formatearFechaHora(now);
+
+      let comprobanteId = "";
+      if (captureGastoDraft?.dataUrl) {
+        comprobanteId = `COMP-GAS-${now}`;
+        await setDoc(doc(refs.comprobantes(), comprobanteId), {
+          id: comprobanteId,
+          origenTipo: "gasto",
+          gastoId,
+          metodo,
+          montoUsd: Number(monto.toFixed(2)),
+          tipoArchivo: captureGastoDraft.tipo,
+          nombreArchivo: captureGastoDraft.nombreArchivo,
+          kb: captureGastoDraft.kb,
+          dataUrl: captureGastoDraft.dataUrl,
+          creadoTs: now,
+          fechaIso,
+          usuario: state.sesion?.usuario || "Administrador",
+          creadoEn: serverTimestamp()
+        });
+      }
+
       await setDoc(doc(refs.gastosCaja(), gastoId), {
         id: gastoId,
+        categoriaId: catObj.id,
+        categoriaNombre: catObj.label,
         montoUsd: Number(monto.toFixed(2)),
         metodo,
         motivo,
+        tieneCapture: Boolean(comprobanteId),
+        comprobanteId,
+        captureTipo: captureGastoDraft?.tipo || "",
         cierreId: null,
         creadoTs: now,
-        fechaIso: obtenerFechaLocalIso(now),
-        fechaHoraTxt: formatearFechaHora(now),
+        fechaIso,
+        fechaHoraTxt,
         usuario: state.sesion?.usuario || "Administrador",
         creadoEn: serverTimestamp()
       });
 
       gastoMontoEl.value = "0.00";
       gastoMotivoEl.value = "";
+      captureGastoDraft = null;
+      const fileInp = root.querySelector("#gastoFileCap");
+      const infoLbl = root.querySelector("#lblCapGastoInfo");
+      if (fileInp) fileInp.value = "";
+      if (infoLbl) infoLbl.textContent = "";
+
       root.querySelector("#panelNuevoGasto").classList.add("hidden");
       await cargarDatos(archivoCompletoCargado);
     } catch (err) {
       alert("Error al guardar la salida: " + err.message);
     } finally {
       btnGuardarGasto.disabled = false;
-      btnGuardarGasto.textContent = "Guardar Salida";
+      btnGuardarGasto.textContent = "✓ Guardar Salida";
     }
   });
 
@@ -450,17 +605,29 @@ export async function mount(root, state) {
 
     root.querySelector("#badgeGastosCaja").textContent = String(gastosRango.length);
     root.querySelector("#listaGastosCaja").innerHTML = gastosRango.length
-      ? gastosRango.map((g) => `
-        <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="min-w-0 flex-1">
-            <div class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</div>
-            <div class="text-[11px] text-slate-600 font-mono-ve">
-              ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong> • por ${escaparHtml(g.usuario || "Admin")}
+      ? gastosRango.map((g) => {
+        const catBadge = g.categoriaNombre
+          ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>`
+          : "";
+        const btnCap = g.tieneCapture && g.comprobanteId
+          ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-gasto px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Capture</button>`
+          : "";
+        return `
+          <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${catBadge}
+                <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
+                ${btnCap}
+              </div>
+              <div class="text-[11px] text-slate-600 font-mono-ve">
+                ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong> • por ${escaparHtml(g.usuario || "Admin")}
+              </div>
             </div>
+            <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
           </div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
-        </div>
-      `).join("")
+        `;
+      }).join("")
       : `<div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en este período.</div>`;
 
     root.querySelector("#listaCierres").innerHTML = cierres.length
@@ -503,6 +670,15 @@ export async function mount(root, state) {
         }).join("")
       : `<div class="text-xs text-slate-400 py-4 text-center">Sin cierres registrados aún.</div>`;
   }
+
+  root.querySelector("#listaGastosCaja").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-ver-cap-gasto");
+    if (!btn) return;
+    abrirVisorComprobanteGasto(
+      decodeURIComponent(btn.dataset.compid || ""),
+      decodeURIComponent(btn.dataset.title || "Soporte de Gasto")
+    );
+  });
 
   root.querySelector("#filtroRangoBtns").addEventListener("click", async (e) => {
     const btn = e.target.closest(".btn-rango");
