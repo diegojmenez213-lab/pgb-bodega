@@ -576,6 +576,15 @@ export async function mount(root, state) {
   const modalPreviewCap = root.querySelector("#modalPreviewCapturePos");
   const modalGastoPos = root.querySelector("#modalGastoRapidoPos");
 
+  function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaEl.value, factor = factorActual) {
+    const costo = Number(prodOItem?.costoUsd || 0);
+    const fijo = Number(prodOItem?.precioVentaFijoUsd || 0);
+    if (tarifaModo === "detal" && fijo > 0) {
+      return Number(fijo.toFixed(2));
+    }
+    return Number((costo * factor).toFixed(2));
+  }
+
   /* ===== Modal Preview Capture ===== */
   function abrirPreviewCapture(capObj, titulo = "Soporte de Pago") {
     if (!capObj?.dataUrl) return;
@@ -781,10 +790,15 @@ export async function mount(root, state) {
       sincronizarSelectTarifaConFactor(val);
     }
     if (recalcularCarrito && carrito.length) {
-      carrito = carrito.map((it) => ({
-        ...it,
-        precioUsd: Number(((it.costoUsd || 0) * factorActual).toFixed(2))
-      }));
+      carrito = carrito.map((it) => {
+        const prod = buscarProdCatalogo(it);
+        const fijo = Number(it.precioVentaFijoUsd ?? prod?.precioVentaFijoUsd ?? 0);
+        return {
+          ...it,
+          precioVentaFijoUsd: fijo,
+          precioUsd: calcularPrecioUnitarioItem({ ...it, precioVentaFijoUsd: fijo }, tarifaEl.value, factorActual)
+        };
+      });
       renderCarrito();
     }
     if (busqAbierta || busqEl.value.trim()) renderBusqueda();
@@ -1358,7 +1372,8 @@ export async function mount(root, state) {
         colorProducto: p.colorProducto || "",
         proveedor: p.proveedor || "",
         costoUsd: Number(p.costoUsd || 0),
-        precioUsd: Number(((p.costoUsd || 0) * factorActual).toFixed(2)),
+        precioVentaFijoUsd: Number(p.precioVentaFijoUsd || 0),
+        precioUsd: calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual),
         cantidad: sum,
         origen: origenInicial
       });
@@ -1449,7 +1464,7 @@ export async function mount(root, state) {
       const dispPla = Math.max(0, Number(p.stockPlanta || 0));
       const esAlmacen = dispAlm > 0;
       const esSinStock = Boolean(p.plantaSinStock);
-      const precio = Number(((p.costoUsd || 0) * factorActual).toFixed(2));
+      const precio = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual);
 
       return `
         <div class="fila-prod-pos p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 active:bg-slate-100 flex items-center justify-between gap-2 cursor-pointer select-none" data-id="${encodeURIComponent(p.id)}">
@@ -1730,7 +1745,8 @@ export async function mount(root, state) {
       const metaExtra = {
         marca: it.marca || prod?.marca || "",
         talla: it.talla || prod?.talla || "",
-        colorProducto: it.colorProducto || prod?.colorProducto || ""
+        colorProducto: it.colorProducto || prod?.colorProducto || "",
+        precioVentaFijoUsd: Number(it.precioVentaFijoUsd ?? prod?.precioVentaFijoUsd ?? 0)
       };
 
       if (it.origen === "almacen" && cantTotal > dispAlm) {
@@ -1954,7 +1970,6 @@ export async function mount(root, state) {
       const cotIdAEliminar = cotizacionOrigenId;
 
       const { nuevoNum, cambiosStock } = await runTransaction(db, async (tx) => {
-        // 1. TODAS las lecturas primero
         const empSnap = await tx.get(refs.empresaRef);
         const actual = Number(empSnap.data()?.correlativos?.notaEntregaActual || 0);
         const sigNum = actual + 1;
@@ -1985,7 +2000,6 @@ export async function mount(root, state) {
           }
         }
 
-        // 2. TODAS las escrituras después
         const pagosParaNota = [];
         let pagosConCaptureCount = 0;
 
@@ -2235,6 +2249,7 @@ export async function mount(root, state) {
         marca: it.marca || prod?.marca || "",
         talla: it.talla || prod?.talla || "",
         colorProducto: it.colorProducto || prod?.colorProducto || "",
+        precioVentaFijoUsd: Number(prod?.precioVentaFijoUsd ?? it.precioVentaFijoUsd ?? 0),
         costoUsd: costoActual,
         origen: origenActualizado
       };
