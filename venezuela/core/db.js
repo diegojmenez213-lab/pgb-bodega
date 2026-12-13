@@ -75,6 +75,90 @@ export function normalizarIdVE(raw = "") {
 }
 
 /**
+ * Comprime imágenes JPG/PNG o valida archivos PDF para guardarlos como comprobantes de pago/gasto.
+ */
+export async function procesarArchivoComprobante(file) {
+  if (!file) throw new Error("No se seleccionó ningún archivo.");
+  const nombre = String(file.name || "comprobante");
+  const esPdf = file.type === "application/pdf" || /\.pdf$/i.test(nombre);
+  const esImagen = file.type.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(nombre);
+
+  if (!esPdf && !esImagen) {
+    throw new Error("Formato no compatible. Selecciona una imagen JPG, PNG o un PDF.");
+  }
+
+  if (esPdf) {
+    if (file.size > 550 * 1024) {
+      throw new Error("El PDF supera los 550 KB. Sube un PDF más ligero o una captura en JPG/PNG.");
+    }
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("No se pudo leer el archivo PDF."));
+      reader.readAsDataURL(file);
+    });
+    if (!dataUrl || dataUrl.length > 780000) {
+      throw new Error("El PDF es demasiado pesado para guardarse. Usa una captura en JPG/PNG.");
+    }
+    return {
+      dataUrl,
+      tipo: "pdf",
+      nombreArchivo: nombre,
+      kb: Math.max(1, Math.round(file.size / 1024))
+    };
+  }
+
+  return await new Promise((resolve, reject) => {
+    const urlObj = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const comprimir = (maxSide, quality) => {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          const ratio = Math.min(1, maxSide / Math.max(w, h));
+          w = Math.max(1, Math.round(w * ratio));
+          h = Math.max(1, Math.round(h * ratio));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL("image/jpeg", quality);
+        };
+
+        let dataUrl = comprimir(1280, 0.82);
+        if (dataUrl.length > 260000) {
+          dataUrl = comprimir(1024, 0.68);
+        }
+        URL.revokeObjectURL(urlObj);
+
+        if (dataUrl.length > 450000) {
+          return reject(new Error("La imagen sigue siendo muy pesada tras comprimir."));
+        }
+
+        resolve({
+          dataUrl,
+          tipo: "imagen",
+          nombreArchivo: nombre,
+          kb: Math.max(1, Math.round((dataUrl.length * 0.75) / 1024))
+        });
+      } catch (err) {
+        URL.revokeObjectURL(urlObj);
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(urlObj);
+      reject(new Error("No se pudo procesar la imagen seleccionada."));
+    };
+    img.src = urlObj;
+  });
+}
+
+/**
  * Retorna referencias estrictamente aisladas bajo empresas/{tenantId}/...
  */
 export function getTenantRefs(tenantId) {
@@ -94,6 +178,7 @@ export function getTenantRefs(tenantId) {
     conteos: () => collection(db, "empresas", id, "conteos"),
     cierresCaja: () => collection(db, "empresas", id, "cierresCaja"),
     gastosCaja: () => collection(db, "empresas", id, "gastosCaja"),
+    comprobantes: () => collection(db, "empresas", id, "comprobantes"),
     tasasGlobales: () => doc(db, "sistema_ve", "tasas_live")
   };
 }
