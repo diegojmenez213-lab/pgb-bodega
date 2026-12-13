@@ -11,8 +11,17 @@ import {
   increment,
   normalizarIdVE,
   serverTimestamp,
-  obtenerFechaLocalIso
+  obtenerFechaLocalIso,
+  procesarArchivoComprobante
 } from "../core/db.js";
+
+function escaparHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function getTasaActiva(state) {
   const t = state.tasas || {};
@@ -93,7 +102,7 @@ function cumpleFiltroEstricto(prod, queryRaw) {
 
   const codigo = normalizarBusquedaTexto(prod.codigo || prod.id || "");
   const campoCompleto = normalizarBusquedaTexto(
-    `${prod.codigo || ""} ${prod.descripcion || ""} ${prod.marca || ""} ${prod.proveedor || ""}`
+    `${prod.codigo || ""} ${prod.descripcion || ""} ${prod.marca || ""} ${prod.talla || ""} ${prod.colorProducto || ""} ${prod.categoria || ""} ${prod.proveedor || ""}`
   );
   const tokensCampo = campoCompleto.split(/\s+/).filter(Boolean);
   const terminos = qNorm.split(/\s+/).filter(Boolean);
@@ -109,6 +118,16 @@ function cumpleFiltroEstricto(prod, queryRaw) {
   });
 }
 
+function placeholderReferenciaPorMetodo(metodo = "") {
+  const m = String(metodo || "").toLowerCase();
+  if (m.includes("usdt") || m.includes("binance")) return "Hash / ID orden";
+  if (m.includes("zelle")) return "Titular / Correo";
+  if (m.includes("móvil") || m.includes("movil")) return "Ref. Pago Móvil";
+  if (m.includes("transferencia")) return "N° Transferencia";
+  if (m.includes("punto")) return "Lote / Aprob.";
+  return "Ref. (opc.)";
+}
+
 const METODOS_PAGO = [
   "Efectivo USD",
   "Pago Móvil Bs.",
@@ -119,10 +138,40 @@ const METODOS_PAGO = [
   "Efectivo Bs."
 ];
 
+const AGENCIAS_ENVIO = [
+  "MRW",
+  "Zoom",
+  "Tealca",
+  "Domesa",
+  "Liberty Express",
+  "Otra Agencia"
+];
+
+const CATEGORIAS_GASTO = [
+  { id: "gasolina_delivery", label: "⛽ Gasolina / Delivery" },
+  { id: "publicidad", label: "📣 Publicidad / Ads" },
+  { id: "empaque", label: "📦 Bolsas / Cajas / Empaque" },
+  { id: "personal", label: "👤 Comisiones / Personal" },
+  { id: "alquiler_servicios", label: "🏪 Alquiler / Servicios" },
+  { id: "otros", label: "🔧 Otros Gastos" }
+];
+
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const fMayor = Number(state.empresa?.precios?.factorMayor) || 2.0;
   const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
+  const esModoCalzado = Boolean(
+    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
+  const esEnviosActivos = Boolean(
+    state.empresa?.enviosNacionales || state.empresa?.modulos?.enviosNacionales
+  );
+  const esCapturesActivos = Boolean(
+    state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || esModoCalzado
+  );
+
+  const lblAlm = esModoCalzado ? "Tienda" : "Almacén";
+  const lblPla = esModoCalzado ? "Depósito" : "Planta";
 
   root.innerHTML = `
     <div class="space-y-4 max-w-7xl mx-auto">
@@ -133,8 +182,15 @@ export async function mount(root, state) {
             Atajos PC: <strong class="font-mono-ve">F1</strong> Buscar • <strong class="font-mono-ve">F2</strong> Cliente • <strong class="font-mono-ve">F4</strong> Tarifa • <strong class="font-mono-ve">F8</strong> Limpiar • <strong class="font-mono-ve">F9</strong> Emitir Nota
           </p>
         </div>
-        <div class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-mono-ve">
-          Próximo Folio: #<span id="nextFolioTxt">---</span>
+        <div class="flex flex-wrap items-center gap-2">
+          ${esCapturesActivos ? `
+            <button id="btnAbrirGastoRapidoPos" type="button" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer">
+              − Registrar Gasto
+            </button>
+          ` : ""}
+          <div class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-mono-ve">
+            Próximo Folio: #<span id="nextFolioTxt">---</span>
+          </div>
         </div>
       </div>
 
@@ -225,7 +281,7 @@ export async function mount(root, state) {
 
           <div class="ve-card p-3 space-y-2">
             <div class="flex items-center gap-2">
-              <input id="posBusq" type="text" placeholder="Buscar producto disponible (Almacén o Planta) (F1)..." class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-slate-950" />
+              <input id="posBusq" type="text" placeholder="${esModoCalzado ? "Buscar modelo, código, talla, color o marca (F1)..." : `Buscar producto disponible (${lblAlm} o ${lblPla}) (F1)...`}" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-slate-950" />
               <button id="btnToggleBusqPos" type="button" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer shrink-0">
                 Disponibles
               </button>
@@ -249,7 +305,7 @@ export async function mount(root, state) {
             </div>
 
             <div id="avisoExcesoAlmacen" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-1">
-              <div class="font-extrabold">⚠️ Cantidad superior al stock de Almacén</div>
+              <div class="font-extrabold">⚠️ Cantidad superior al stock de ${lblAlm}</div>
               <div id="txtAvisoExcesoAlmacen" class="font-semibold leading-snug"></div>
             </div>
 
@@ -258,6 +314,14 @@ export async function mount(root, state) {
             </div>
 
             <div class="pt-3 border-t border-slate-200 space-y-1">
+              <div id="filaSubtotalProductos" class="hidden flex justify-between text-xs font-bold text-slate-600">
+                <span>Subtotal productos</span>
+                <span id="posSubtotalProdUsd" class="font-mono-ve">$0.00</span>
+              </div>
+              <div id="filaCargoEnvio" class="hidden flex justify-between text-xs font-bold text-sky-800">
+                <span id="lblCargoEnvio">Delivery / Envío</span>
+                <span id="posCargoEnvioUsd" class="font-mono-ve">+$0.00</span>
+              </div>
               <div class="flex justify-between text-base font-extrabold text-slate-950">
                 <span>TOTAL USD</span>
                 <span id="posTotalUsd" class="font-mono-ve">$0.00</span>
@@ -277,6 +341,65 @@ export async function mount(root, state) {
               <div class="flex justify-between text-[11px] font-bold text-slate-400">
                 <span>Ref. USDT (Binance P2P)</span>
                 <span id="posTotalUsdt" class="font-mono-ve">0.00 USDT</span>
+              </div>
+            </div>
+
+            <!-- Bloque de Delivery y Envíos Nacionales -->
+            <div id="bloqueLogisticaEnvios" class="${esEnviosActivos ? "" : "hidden "}pt-2 border-t border-slate-200 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-extrabold uppercase text-slate-500">Modalidad de Entrega</span>
+                <span id="badgeTipoEntrega" class="text-[10px] font-extrabold text-slate-600">Retiro en tienda</span>
+              </div>
+
+              <div class="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                <button type="button" data-entrega="retiro" class="btn-tipo-entrega py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
+                  🏪 Tienda
+                </button>
+                <button type="button" data-entrega="delivery" class="btn-tipo-entrega py-1.5 px-2 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">
+                  🛵 Delivery
+                </button>
+                <button type="button" data-entrega="nacional" class="btn-tipo-entrega py-1.5 px-2 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">
+                  🚚 Nacional
+                </button>
+              </div>
+
+              <div id="panelDeliveryLocal" class="hidden p-2.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <input id="delDestinatario" type="text" placeholder="Nombre quien recibe" class="bg-white border border-sky-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+                  <input id="delTelefono" type="text" placeholder="Teléfono (ej. 0414...)" class="bg-white border border-sky-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+                </div>
+                <input id="delDireccion" type="text" placeholder="Zona / Dirección exacta del delivery *" class="w-full bg-white border border-sky-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-[11px] font-extrabold text-sky-950">Costo Delivery USD (opcional):</label>
+                  <input id="delCostoUsd" type="text" inputmode="numeric" value="0.00" class="w-24 bg-white border border-sky-300 rounded-lg px-2 py-1 text-xs font-mono-ve font-extrabold text-right" />
+                </div>
+              </div>
+
+              <div id="panelEnvioNacional" class="hidden p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <select id="nacAgencia" class="bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-indigo-950">
+                    ${AGENCIAS_ENVIO.map((ag) => `<option value="${ag}">${ag}</option>`).join("")}
+                  </select>
+                  <input id="nacDestino" type="text" placeholder="Estado / Ciudad / Oficina *" class="bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  <input id="nacDestinatario" type="text" placeholder="Quien recibe *" class="bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+                  <input id="nacCedula" type="text" placeholder="Cédula / RIF" class="bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase" />
+                  <input id="nacTelefono" type="text" placeholder="Teléfono *" class="bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button type="button" id="btnFleteCod" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer">
+                    Cobro a Destino (COD)
+                  </button>
+                  <button type="button" id="btnFletePrepagado" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-indigo-300 text-indigo-950 cursor-pointer">
+                    Flete Prepagado ($)
+                  </button>
+                </div>
+                <div id="wrapFletePrepagado" class="hidden flex items-center justify-between gap-2">
+                  <label class="text-[11px] font-extrabold text-indigo-950">Monto Flete Prepagado USD:</label>
+                  <input id="nacCostoUsd" type="text" inputmode="numeric" value="0.00" class="w-24 bg-white border border-indigo-300 rounded-lg px-2 py-1 text-xs font-mono-ve font-extrabold text-right" />
+                </div>
+                <input id="nacGuia" type="text" placeholder="N° de Guía (opcional ahora, editable luego)" class="w-full bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-mono-ve font-bold uppercase" />
               </div>
             </div>
 
@@ -314,7 +437,7 @@ export async function mount(root, state) {
                 <span id="tituloPagosLbl" class="text-[11px] font-extrabold uppercase text-slate-500">Formas de Pago (máx 4)</span>
                 <button id="btnAddPago" type="button" class="text-[11px] font-extrabold text-slate-900 hover:underline cursor-pointer">+ Agregar pago</button>
               </div>
-              <div id="posPagos" class="space-y-1.5"></div>
+              <div id="posPagos" class="space-y-2"></div>
               <div id="filaRestante" class="flex justify-between text-[11px] font-bold">
                 <span id="lblRestante" class="text-slate-500">Restante por cubrir:</span>
                 <span id="posRestante" class="font-mono-ve text-rose-600">$0.00</span>
@@ -346,13 +469,71 @@ export async function mount(root, state) {
         </div>
       </div>
     </div>
+
+    <!-- Modal Vista Previa de Capture en Caja -->
+    <div id="modalPreviewCapturePos" class="hidden fixed inset-0 z-[75] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
+      <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div id="titPreviewCapturePos" class="text-xs font-extrabold text-slate-900 truncate">Soporte de Pago</div>
+          <button type="button" id="btnCerrarPreviewCapPos" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+        </div>
+        <div id="bodyPreviewCapturePos" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
+      </div>
+    </div>
+
+    <!-- Modal Registro Rápido de Gasto Operativo desde Caja -->
+    <div id="modalGastoRapidoPos" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
+      <div class="bg-white w-full max-w-md max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">Salida de Dinero</div>
+            <h3 class="text-sm font-extrabold text-slate-950">Registrar Gasto Operativo</h3>
+          </div>
+          <button type="button" id="btnCerrarGastoPos" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+        </div>
+
+        <form id="formGastoRapidoPos" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
+          <div>
+            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Categoría del Gasto</label>
+            <select id="posGastoCat" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-extrabold">
+              ${CATEGORIAS_GASTO.map((c) => `<option value="${c.id}">${c.label}</option>`).join("")}
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cuenta / Gaveta</label>
+              <select id="posGastoMetodo" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold">
+                ${METODOS_PAGO.map((m) => `<option value="${m}">${m}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Monto USD ($) *</label>
+              <input id="posGastoMonto" type="text" inputmode="numeric" value="0.00" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold text-right" />
+            </div>
+          </div>
+          <div>
+            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Concepto / Detalle *</label>
+            <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina moto delivery / Publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold" />
+          </div>
+          <div>
+            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Capture / Comprobante (JPG, PNG o PDF opcional)</label>
+            <input id="posGastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="w-full text-[11px] bg-slate-50 border border-slate-300 rounded-xl p-1.5" />
+            <div id="posGastoFileInfo" class="text-[10px] font-bold text-emerald-700 mt-1"></div>
+          </div>
+          <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <button type="button" id="btnCancelarGastoPos" class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Cancelar</button>
+            <button id="btnGuardarGastoPos" type="submit" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold cursor-pointer">✓ Guardar Gasto</button>
+          </div>
+        </form>
+      </div>
+    </div>
   `;
 
   let catalogo = [];
   let clientes = [];
   let deudasActivas = [];
   let carrito = [];
-  let pagos = [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
+  let pagos = [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "", capture: null }];
   let factorActual = fDetal;
   let ultimoFolio = Number(state.empresa?.correlativos?.notaEntregaActual || 0);
   let esCredito = false;
@@ -368,6 +549,14 @@ export async function mount(root, state) {
   let emitiendo = false;
   let ultimoClienteAplicadoId = "";
 
+  // Estado logística
+  let tipoEntrega = "retiro";
+  let modalidadPagoEnvio = "cod";
+  let costoEnvioUsd = 0;
+
+  // Estado gasto rápido
+  let captureGastoDraft = null;
+
   const docEl = root.querySelector("#posCliDoc");
   const nomEl = root.querySelector("#posCliNom");
   const sugCliEl = root.querySelector("#sugerenciasCliPos");
@@ -382,6 +571,156 @@ export async function mount(root, state) {
   const favorBox = root.querySelector("#panelSaldoFavor");
   const selMonFavor = root.querySelector("#selMonedaFavor");
   const inpLimitePos = root.querySelector("#inpLimitePos");
+  const delCostoEl = root.querySelector("#delCostoUsd");
+  const nacCostoEl = root.querySelector("#nacCostoUsd");
+  const modalPreviewCap = root.querySelector("#modalPreviewCapturePos");
+  const modalGastoPos = root.querySelector("#modalGastoRapidoPos");
+
+  /* ===== Modal Preview Capture ===== */
+  function abrirPreviewCapture(capObj, titulo = "Soporte de Pago") {
+    if (!capObj?.dataUrl) return;
+    root.querySelector("#titPreviewCapturePos").textContent = `${titulo} (${capObj.nombreArchivo || ""})`;
+    const body = root.querySelector("#bodyPreviewCapturePos");
+    if (capObj.tipo === "pdf") {
+      body.innerHTML = `<iframe src="${capObj.dataUrl}" class="w-full h-[65vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
+    } else {
+      body.innerHTML = `<img src="${capObj.dataUrl}" alt="Capture" class="max-h-[68vh] w-auto object-contain rounded-xl shadow" />`;
+    }
+    modalPreviewCap.classList.remove("hidden");
+  }
+
+  root.querySelector("#btnCerrarPreviewCapPos").addEventListener("click", () => {
+    modalPreviewCap.classList.add("hidden");
+  });
+  modalPreviewCap.addEventListener("click", (e) => {
+    if (e.target === modalPreviewCap) modalPreviewCap.classList.add("hidden");
+  });
+
+  /* ===== Modal Gasto Rápido desde Caja ===== */
+  if (esCapturesActivos) {
+    const posGastoMontoEl = root.querySelector("#posGastoMonto");
+    const posGastoFileEl = root.querySelector("#posGastoFile");
+    const posGastoFileInfoEl = root.querySelector("#posGastoFileInfo");
+
+    posGastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(posGastoMontoEl));
+    posGastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(posGastoMontoEl));
+    posGastoMontoEl.addEventListener("input", () => formatearEntradaMoneda(posGastoMontoEl));
+
+    root.querySelector("#btnAbrirGastoRapidoPos").addEventListener("click", () => {
+      captureGastoDraft = null;
+      posGastoMontoEl.value = "0.00";
+      root.querySelector("#posGastoMotivo").value = "";
+      posGastoFileEl.value = "";
+      posGastoFileInfoEl.textContent = "";
+      modalGastoPos.classList.remove("hidden");
+      setTimeout(() => {
+        posGastoMontoEl.focus();
+        fijarCursorAlFinal(posGastoMontoEl);
+      }, 40);
+    });
+
+    const cerrarModalGasto = () => {
+      captureGastoDraft = null;
+      modalGastoPos.classList.add("hidden");
+    };
+    root.querySelector("#btnCerrarGastoPos").addEventListener("click", cerrarModalGasto);
+    root.querySelector("#btnCancelarGastoPos").addEventListener("click", cerrarModalGasto);
+    modalGastoPos.addEventListener("click", (e) => {
+      if (e.target === modalGastoPos) cerrarModalGasto();
+    });
+
+    posGastoFileEl.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) {
+        captureGastoDraft = null;
+        posGastoFileInfoEl.textContent = "";
+        return;
+      }
+      try {
+        posGastoFileInfoEl.textContent = "Procesando archivo...";
+        const res = await procesarArchivoComprobante(f);
+        captureGastoDraft = res;
+        posGastoFileInfoEl.textContent = `✓ Listo: ${res.nombreArchivo} (${res.kb} KB)`;
+      } catch (err) {
+        captureGastoDraft = null;
+        posGastoFileEl.value = "";
+        posGastoFileInfoEl.textContent = "";
+        alert(err.message);
+      }
+    });
+
+    root.querySelector("#formGastoRapidoPos").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const monto = parseFloat(posGastoMontoEl.value || "0");
+      const motivo = root.querySelector("#posGastoMotivo").value.trim();
+      const metodo = root.querySelector("#posGastoMetodo").value;
+      const categoriaId = root.querySelector("#posGastoCat").value;
+      const catObj = CATEGORIAS_GASTO.find((c) => c.id === categoriaId) || CATEGORIAS_GASTO[5];
+
+      if (monto <= 0) return alert("Ingresa un monto mayor a $0.00.");
+      if (!motivo) return alert("Escribe el concepto del gasto.");
+
+      const btn = root.querySelector("#btnGuardarGastoPos");
+      btn.disabled = true;
+      btn.textContent = "Guardando...";
+
+      try {
+        const now = Date.now();
+        const gastoId = `GAS-${now}`;
+        const fechaIso = obtenerFechaLocalIso(now);
+        const fechaHoraTxt = new Intl.DateTimeFormat("es-VE", {
+          day: "2-digit", month: "2-digit", year: "numeric",
+          hour: "2-digit", minute: "2-digit", hour12: true
+        }).format(new Date(now));
+
+        let comprobanteId = "";
+        if (captureGastoDraft?.dataUrl) {
+          comprobanteId = `COMP-GAS-${now}`;
+          await setDoc(doc(refs.comprobantes(), comprobanteId), {
+            id: comprobanteId,
+            origenTipo: "gasto",
+            gastoId,
+            metodo,
+            montoUsd: Number(monto.toFixed(2)),
+            tipoArchivo: captureGastoDraft.tipo,
+            nombreArchivo: captureGastoDraft.nombreArchivo,
+            kb: captureGastoDraft.kb,
+            dataUrl: captureGastoDraft.dataUrl,
+            creadoTs: now,
+            fechaIso,
+            usuario: state.sesion?.usuario || "Administrador",
+            creadoEn: serverTimestamp()
+          });
+        }
+
+        await setDoc(doc(refs.gastosCaja(), gastoId), {
+          id: gastoId,
+          categoriaId: catObj.id,
+          categoriaNombre: catObj.label,
+          montoUsd: Number(monto.toFixed(2)),
+          metodo,
+          motivo,
+          tieneCapture: Boolean(comprobanteId),
+          comprobanteId,
+          captureTipo: captureGastoDraft?.tipo || "",
+          cierreId: null,
+          creadoTs: now,
+          fechaIso,
+          fechaHoraTxt,
+          usuario: state.sesion?.usuario || "Administrador",
+          creadoEn: serverTimestamp()
+        });
+
+        cerrarModalGasto();
+        alert(`✓ Gasto registrado (${catObj.label}: -$${monto.toFixed(2)} en ${metodo}).`);
+      } catch (err) {
+        alert("Error guardando gasto: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✓ Guardar Gasto";
+      }
+    });
+  }
 
   function buscarProdCatalogo(itemCarrito) {
     return catalogo.find(
@@ -401,18 +740,18 @@ export async function mount(root, state) {
       const dispPla = Math.max(0, Number(prod?.stockPlanta || 0));
       const esSinStock = Boolean(prod?.plantaSinStock);
       const notaPlanta = esSinStock
-        ? " (Planta: sin stock)"
-        : (dispPla > 0 ? ` (disponibles en Planta: ${dispPla})` : "");
+        ? ` (${lblPla}: sin stock)`
+        : (dispPla > 0 ? ` (disponibles en ${lblPla}: ${dispPla})` : "");
 
       if (it.origen === "almacen" && it.cantidad > dispAlm) {
         const excedente = it.cantidad - dispAlm;
         if (dispAlm > 0) {
           mensajes.push(
-            `<strong>${it.codigo}</strong>: solo hay <strong>${dispAlm} und</strong> en Almacén; se tomarán <strong>${dispAlm} und de Almacén</strong> y <strong>${excedente} und de Planta</strong>${notaPlanta}.`
+            `<strong>${escaparHtml(it.codigo)}</strong>: solo hay <strong>${dispAlm} und</strong> en ${lblAlm}; se tomarán <strong>${dispAlm} und de ${lblAlm}</strong> y <strong>${excedente} und de ${lblPla}</strong>${notaPlanta}.`
           );
         } else {
           mensajes.push(
-            `<strong>${it.codigo}</strong>: no hay stock en Almacén (0 und); las <strong>${it.cantidad} und</strong> se tomarán de <strong>Planta</strong>${notaPlanta}.`
+            `<strong>${escaparHtml(it.codigo)}</strong>: no hay stock en ${lblAlm} (0 und); las <strong>${it.cantidad} und</strong> se tomarán de <strong>${lblPla}</strong>${notaPlanta}.`
           );
         }
       }
@@ -498,8 +837,8 @@ export async function mount(root, state) {
       return `
         <button type="button" class="btn-pick-cli-pos w-full text-left px-3 py-2 text-xs hover:bg-slate-100 flex items-center justify-between gap-2 cursor-pointer" data-clid="${encodeURIComponent(c.id)}">
           <div class="min-w-0 truncate">
-            <span class="font-extrabold text-slate-900">${c.nombre || c.id}</span>
-            <span class="font-mono-ve text-[10px] text-slate-500 ml-1">${c.id}</span>
+            <span class="font-extrabold text-slate-900">${escaparHtml(c.nombre || c.id)}</span>
+            <span class="font-mono-ve text-[10px] text-slate-500 ml-1">${escaparHtml(c.id)}</span>
           </div>
           ${multGuardado > 0 ? `<span class="font-mono-ve text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">×${multGuardado}</span>` : ""}
         </button>
@@ -528,17 +867,107 @@ export async function mount(root, state) {
     root.querySelector("#nextFolioTxt").textContent = String(ultimoFolio + 1).padStart(5, "0");
   }
 
+  function subtotalProductos() {
+    return Number(carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0).toFixed(2));
+  }
+
+  function montoEnvioActual() {
+    if (!esEnviosActivos || tipoEntrega === "retiro") return 0;
+    if (tipoEntrega === "delivery") return Math.max(0, Number(costoEnvioUsd || 0));
+    if (tipoEntrega === "nacional" && modalidadPagoEnvio === "prepagado") {
+      return Math.max(0, Number(costoEnvioUsd || 0));
+    }
+    return 0;
+  }
+
   function totalVenta() {
-    return carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0);
+    return Number((subtotalProductos() + montoEnvioActual()).toFixed(2));
   }
 
   function montoDescuentoFavorActual() {
     if (saldoFavorDisponible <= 0.01 || !usarSaldoFavorEnNota) return 0;
-    return Math.min(saldoFavorDisponible, Number(totalVenta().toFixed(2)));
+    return Math.min(saldoFavorDisponible, totalVenta());
   }
 
   function montoObjetivoHoy() {
     return Math.max(0, Number((totalVenta() - montoDescuentoFavorActual()).toFixed(2)));
+  }
+
+  function actualizarLogisticaUI() {
+    if (!esEnviosActivos) return;
+    root.querySelectorAll(".btn-tipo-entrega").forEach((btn) => {
+      const act = btn.dataset.entrega === tipoEntrega;
+      btn.className = act
+        ? "btn-tipo-entrega py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
+        : "btn-tipo-entrega py-1.5 px-2 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer";
+    });
+
+    const badge = root.querySelector("#badgeTipoEntrega");
+    const panelDel = root.querySelector("#panelDeliveryLocal");
+    const panelNac = root.querySelector("#panelEnvioNacional");
+
+    panelDel.classList.toggle("hidden", tipoEntrega !== "delivery");
+    panelNac.classList.toggle("hidden", tipoEntrega !== "nacional");
+
+    if (tipoEntrega === "retiro") {
+      badge.textContent = "Retiro en tienda";
+      costoEnvioUsd = 0;
+    } else if (tipoEntrega === "delivery") {
+      badge.textContent = "Delivery local";
+      costoEnvioUsd = parseFloat(delCostoEl.value || "0") || 0;
+      const delDest = root.querySelector("#delDestinatario");
+      if (!delDest.value.trim() && nomEl.value.trim()) delDest.value = nomEl.value.trim();
+    } else {
+      badge.textContent = "Envío nacional";
+      const btnCod = root.querySelector("#btnFleteCod");
+      const btnPre = root.querySelector("#btnFletePrepagado");
+      const wrapPre = root.querySelector("#wrapFletePrepagado");
+      if (modalidadPagoEnvio === "cod") {
+        btnCod.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer";
+        btnPre.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-indigo-300 text-indigo-950 cursor-pointer";
+        wrapPre.classList.add("hidden");
+        costoEnvioUsd = 0;
+      } else {
+        btnPre.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer";
+        btnCod.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-indigo-300 text-indigo-950 cursor-pointer";
+        wrapPre.classList.remove("hidden");
+        costoEnvioUsd = parseFloat(nacCostoEl.value || "0") || 0;
+      }
+      const nacDest = root.querySelector("#nacDestinatario");
+      const nacCed = root.querySelector("#nacCedula");
+      if (!nacDest.value.trim() && nomEl.value.trim()) nacDest.value = nomEl.value.trim();
+      if (!nacCed.value.trim() && docEl.value.trim()) nacCed.value = docEl.value.trim();
+    }
+
+    renderPagos();
+  }
+
+  if (esEnviosActivos) {
+    root.querySelectorAll(".btn-tipo-entrega").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tipoEntrega = btn.dataset.entrega || "retiro";
+        actualizarLogisticaUI();
+      });
+    });
+
+    root.querySelector("#btnFleteCod").addEventListener("click", () => {
+      modalidadPagoEnvio = "cod";
+      actualizarLogisticaUI();
+    });
+
+    root.querySelector("#btnFletePrepagado").addEventListener("click", () => {
+      modalidadPagoEnvio = "prepagado";
+      actualizarLogisticaUI();
+    });
+
+    [delCostoEl, nacCostoEl].forEach((inp) => {
+      inp.addEventListener("focus", () => fijarCursorAlFinal(inp));
+      inp.addEventListener("click", () => fijarCursorAlFinal(inp));
+      inp.addEventListener("input", () => {
+        costoEnvioUsd = formatearEntradaMoneda(inp);
+        renderPagos();
+      });
+    });
   }
 
   function actualizarBotonesExcedente() {
@@ -710,10 +1139,27 @@ export async function mount(root, state) {
 
   function renderTotalesYRestante() {
     if (!root.isConnected) return;
+    const subProd = subtotalProductos();
+    const envioUsd = montoEnvioActual();
     const total = totalVenta();
     const descuento = montoDescuentoFavorActual();
     const objetivo = montoObjetivoHoy();
     const tasas = getTasaActiva(state);
+
+    const filaSubProd = root.querySelector("#filaSubtotalProductos");
+    const filaEnvio = root.querySelector("#filaCargoEnvio");
+    if (envioUsd > 0.005) {
+      filaSubProd.classList.remove("hidden");
+      filaEnvio.classList.remove("hidden");
+      root.querySelector("#posSubtotalProdUsd").textContent = `$${subProd.toFixed(2)}`;
+      root.querySelector("#lblCargoEnvio").textContent = tipoEntrega === "delivery"
+        ? "Delivery local"
+        : `Flete ${root.querySelector("#nacAgencia")?.value || "Nacional"}`;
+      root.querySelector("#posCargoEnvioUsd").textContent = `+$${envioUsd.toFixed(2)}`;
+    } else {
+      filaSubProd.classList.add("hidden");
+      filaEnvio.classList.add("hidden");
+    }
 
     root.querySelector("#posTotalUsd").textContent = `$${total.toFixed(2)}`;
     root.querySelector("#posTotalBs").textContent = tasas.bcvActiva ? `Bs. ${(total * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
@@ -843,16 +1289,50 @@ export async function mount(root, state) {
       pagos[0].montoUsd = Number(objetivo.toFixed(2));
     }
 
-    pagosEl.innerHTML = pagos.map((p, idx) => `
-      <div class="flex items-center gap-1.5" data-pidx="${idx}">
-        <select class="sel-met flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold">
-          ${METODOS_PAGO.map((m) => `<option value="${m}" ${p.metodo === m ? "selected" : ""}>${m}</option>`).join("")}
-        </select>
-        <input type="text" value="${p.referencia || ""}" placeholder="Ref." class="inp-pref w-16 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1.5 text-[11px] font-mono-ve font-bold" title="Últimos dígitos de referencia (opcional)" />
-        <input type="text" inputmode="numeric" value="${Number(p.montoUsd || 0).toFixed(2)}" class="inp-pmonto w-24 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-right" />
-        ${pagos.length > 1 ? `<button type="button" class="btn-rm-pago text-xs font-bold text-rose-600 px-1 cursor-pointer">✕</button>` : ""}
-      </div>
-    `).join("");
+    pagosEl.innerHTML = pagos.map((p, idx) => {
+      const cap = p.capture || null;
+      const phRef = placeholderReferenciaPorMetodo(p.metodo);
+      const bloqueCapture = esCapturesActivos
+        ? `
+          <div class="flex items-center justify-between gap-1.5 pt-1">
+            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="inp-file-cap hidden" />
+            ${cap
+              ? `
+                <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 truncate">
+                    ✓ ${cap.tipo === "pdf" ? "PDF" : "Capture"} (${cap.kb} KB)
+                  </span>
+                  <button type="button" class="btn-ver-cap px-2 py-0.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer">
+                    👁 Ver
+                  </button>
+                  <button type="button" class="btn-rm-cap text-[10px] font-extrabold text-rose-600 px-1 cursor-pointer">
+                    Quitar
+                  </button>
+                </div>
+              `
+              : `
+                <button type="button" class="btn-trig-cap inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-extrabold cursor-pointer">
+                  📎 Adjuntar Capture (JPG/PNG/PDF)
+                </button>
+              `}
+          </div>
+        `
+        : "";
+
+      return `
+        <div class="p-2 rounded-xl bg-slate-50/80 border border-slate-200 space-y-1" data-pidx="${idx}">
+          <div class="flex items-center gap-1.5">
+            <select class="sel-met flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold">
+              ${METODOS_PAGO.map((m) => `<option value="${m}" ${p.metodo === m ? "selected" : ""}>${m}</option>`).join("")}
+            </select>
+            <input type="text" value="${escaparHtml(p.referencia || "")}" placeholder="${phRef}" class="inp-pref w-24 bg-white border border-slate-300 rounded-lg px-1.5 py-1.5 text-[11px] font-mono-ve font-bold" />
+            <input type="text" inputmode="numeric" value="${Number(p.montoUsd || 0).toFixed(2)}" class="inp-pmonto w-24 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-right" />
+            ${pagos.length > 1 ? `<button type="button" class="btn-rm-pago text-xs font-bold text-rose-600 px-1 cursor-pointer">✕</button>` : ""}
+          </div>
+          ${bloqueCapture}
+        </div>
+      `;
+    }).join("");
 
     renderTotalesYRestante();
   }
@@ -873,6 +1353,9 @@ export async function mount(root, state) {
         prodId: p.id,
         codigo: p.codigo || p.id,
         descripcion: p.descripcion || p.codigo || p.id,
+        marca: p.marca || "",
+        talla: p.talla || "",
+        colorProducto: p.colorProducto || "",
         proveedor: p.proveedor || "",
         costoUsd: Number(p.costoUsd || 0),
         precioUsd: Number(((p.costoUsd || 0) * factorActual).toFixed(2)),
@@ -884,7 +1367,7 @@ export async function mount(root, state) {
     renderCarrito();
     busqAbierta = false;
     busqEl.value = "";
-    resEl.innerHTML = `<div class="text-xs text-emerald-700 font-bold text-center py-2">✓ Agregado (${origenInicial === "almacen" ? "Almacén" : "Planta"}). Toca "Disponibles" o escribe para sumar más.</div>`;
+    resEl.innerHTML = `<div class="text-xs text-emerald-700 font-bold text-center py-2">✓ Agregado (${origenInicial === "almacen" ? lblAlm : lblPla}). Toca "Disponibles" o escribe para sumar más.</div>`;
     root.querySelector("#posCarritoCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
@@ -903,21 +1386,25 @@ export async function mount(root, state) {
         const dispPla = Math.max(0, Number(prod?.stockPlanta || 0));
         const esSinStock = Boolean(prod?.plantaSinStock);
         const excedeAlm = it.origen === "almacen" && it.cantidad > dispAlm;
+        const tallaIt = it.talla || prod?.talla || "";
+        const colorIt = it.colorProducto || prod?.colorProducto || "";
 
         return `
           <div class="p-2.5 rounded-xl ${excedeAlm ? "bg-amber-50/70 border border-amber-300" : "bg-slate-50 border border-slate-200"} space-y-2" data-idx="${idx}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="font-mono-ve text-[11px] font-extrabold text-slate-900">${it.codigo}</span>
+                  <span class="font-mono-ve text-[11px] font-extrabold text-slate-900">${escaparHtml(it.codigo)}</span>
+                  ${tallaIt ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(tallaIt)}</span>` : ""}
+                  ${colorIt ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(colorIt)}</span>` : ""}
                   <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
                     it.origen === "almacen" ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
                   }">${it.origen === "almacen"
-                    ? `ALMACÉN (disp: ${dispAlm})`
-                    : (esSinStock ? "PLANTA (sin stock)" : `PLANTA (disp: ${dispPla})`)}</span>
+                    ? `${lblAlm.toUpperCase()} (disp: ${dispAlm})`
+                    : (esSinStock ? `${lblPla.toUpperCase()} (sin stock)` : `${lblPla.toUpperCase()} (disp: ${dispPla})`)}</span>
                 </div>
-                <div class="text-[11px] font-semibold text-slate-600 truncate">${it.descripcion}</div>
-                ${excedeAlm ? `<div class="text-[10px] font-extrabold text-amber-900 mt-0.5">Se tomarán ${dispAlm} de Almacén y ${it.cantidad - dispAlm} de Planta</div>` : ""}
+                <div class="text-[11px] font-semibold text-slate-600 truncate">${escaparHtml(it.descripcion)}</div>
+                ${excedeAlm ? `<div class="text-[10px] font-extrabold text-amber-900 mt-0.5">Se tomarán ${dispAlm} de ${lblAlm} y ${it.cantidad - dispAlm} de ${lblPla}</div>` : ""}
               </div>
               <button type="button" class="btn-rm text-xs font-bold text-rose-600 cursor-pointer px-1.5 py-0.5">✕</button>
             </div>
@@ -944,7 +1431,7 @@ export async function mount(root, state) {
     if (!root.isConnected) return;
     const q = busqEl.value.trim();
     if (!q && !busqAbierta) {
-      resEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Escribe o toca "Disponibles" para agregar repuestos con stock...</div>`;
+      resEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Escribe o toca "Disponibles" para agregar productos con stock...</div>`;
       return;
     }
 
@@ -953,7 +1440,7 @@ export async function mount(root, state) {
       .slice(0, 25);
 
     if (!disponibles.length) {
-      resEl.innerHTML = `<div class="text-xs text-slate-500 font-bold text-center py-6">No disponible / Sin stock en Almacén ni en Planta.</div>`;
+      resEl.innerHTML = `<div class="text-xs text-slate-500 font-bold text-center py-6">No disponible / Sin stock en ${lblAlm} ni en ${lblPla}.</div>`;
       return;
     }
 
@@ -968,15 +1455,18 @@ export async function mount(root, state) {
         <div class="fila-prod-pos p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 active:bg-slate-100 flex items-center justify-between gap-2 cursor-pointer select-none" data-id="${encodeURIComponent(p.id)}">
           <div class="min-w-0 flex-1 pointer-events-none">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-mono-ve text-xs font-extrabold text-slate-900">${p.codigo}</span>
+              <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo)}</span>
+              ${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
+              ${p.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
               ${esAlmacen
-                ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Almacén: ${dispAlm}</span>`
+                ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">${lblAlm}: ${dispAlm}</span>`
                 : (esSinStock
-                    ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: Sin stock</span>`
-                    : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">Planta: ${dispPla}</span>`)}
-              ${p.proveedor ? `<span class="text-[9px] font-bold text-slate-400">${p.proveedor}</span>` : ""}
+                    ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">${lblPla}: Sin stock</span>`
+                    : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">${lblPla}: ${dispPla}</span>`)}
+              ${p.marca && p.marca !== "GENÉRICO" ? `<span class="text-[9px] font-bold text-slate-500">${escaparHtml(p.marca)}</span>` : ""}
+              ${p.proveedor ? `<span class="text-[9px] font-bold text-slate-400">${escaparHtml(p.proveedor)}</span>` : ""}
             </div>
-            <div class="text-[11px] font-semibold text-slate-600 truncate mt-0.5">${p.descripcion}</div>
+            <div class="text-[11px] font-semibold text-slate-600 truncate mt-0.5">${escaparHtml(p.descripcion)}</div>
           </div>
           <button type="button" class="btn-add-pos px-3 py-1.5 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer shrink-0" data-id="${encodeURIComponent(p.id)}">
             + $${precio.toFixed(2)}
@@ -1055,11 +1545,26 @@ export async function mount(root, state) {
     if (e.target.classList.contains("inp-pmonto")) fijarCursorAlFinal(e.target);
   });
 
-  pagosEl.addEventListener("change", (e) => {
+  pagosEl.addEventListener("change", async (e) => {
     const row = e.target.closest("[data-pidx]");
     if (!row) return;
     const idx = Number(row.dataset.pidx);
-    if (e.target.classList.contains("sel-met")) pagos[idx].metodo = e.target.value;
+    if (e.target.classList.contains("sel-met")) {
+      pagos[idx].metodo = e.target.value;
+      const inpRef = row.querySelector(".inp-pref");
+      if (inpRef) inpRef.placeholder = placeholderReferenciaPorMetodo(pagos[idx].metodo);
+    } else if (e.target.classList.contains("inp-file-cap")) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const res = await procesarArchivoComprobante(file);
+        pagos[idx].capture = res;
+        renderPagos();
+      } catch (err) {
+        e.target.value = "";
+        alert(err.message);
+      }
+    }
   });
 
   pagosEl.addEventListener("input", (e) => {
@@ -1080,17 +1585,35 @@ export async function mount(root, state) {
       fijarCursorAlFinal(e.target);
       return;
     }
-    if (!e.target.closest(".btn-rm-pago")) return;
-    const idx = Number(e.target.closest("[data-pidx]").dataset.pidx);
-    pagos.splice(idx, 1);
-    renderPagos();
+    const row = e.target.closest("[data-pidx]");
+    if (!row) return;
+    const idx = Number(row.dataset.pidx);
+
+    if (e.target.closest(".btn-trig-cap")) {
+      row.querySelector(".inp-file-cap")?.click();
+      return;
+    }
+    if (e.target.closest(".btn-ver-cap")) {
+      const cap = pagos[idx]?.capture;
+      if (cap) abrirPreviewCapture(cap, `Capture Pago #${idx + 1} (${pagos[idx].metodo})`);
+      return;
+    }
+    if (e.target.closest(".btn-rm-cap")) {
+      pagos[idx].capture = null;
+      renderPagos();
+      return;
+    }
+    if (e.target.closest(".btn-rm-pago")) {
+      pagos.splice(idx, 1);
+      renderPagos();
+    }
   });
 
   root.querySelector("#btnAddPago").addEventListener("click", () => {
     if (pagos.length >= 4) return alert("Máximo 4 formas de pago por documento.");
     const cubierto = pagos.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0);
     const rest = Math.max(0, Number((montoObjetivoHoy() - cubierto).toFixed(2)));
-    pagos.push({ metodo: "Pago Móvil Bs.", montoUsd: rest, referencia: "", auto: false });
+    pagos.push({ metodo: "Pago Móvil Bs.", montoUsd: rest, referencia: "", capture: null, auto: false });
     renderPagos();
   });
 
@@ -1168,7 +1691,25 @@ export async function mount(root, state) {
     modoExcedente = "vuelto";
     cotizacionOrigenId = null;
     ultimoClienteAplicadoId = "";
-    pagos = [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
+    tipoEntrega = "retiro";
+    modalidadPagoEnvio = "cod";
+    costoEnvioUsd = 0;
+
+    if (esEnviosActivos) {
+      root.querySelector("#delDestinatario").value = "";
+      root.querySelector("#delTelefono").value = "";
+      root.querySelector("#delDireccion").value = "";
+      delCostoEl.value = "0.00";
+      root.querySelector("#nacDestino").value = "";
+      root.querySelector("#nacDestinatario").value = "";
+      root.querySelector("#nacCedula").value = "";
+      root.querySelector("#nacTelefono").value = "";
+      nacCostoEl.value = "0.00";
+      root.querySelector("#nacGuia").value = "";
+      actualizarLogisticaUI();
+    }
+
+    pagos = [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "", capture: null }];
     root.querySelector("#avisoCostoCotizacion").classList.add("hidden");
     sugCliEl.classList.add("hidden");
     actualizarEstadoCreditoUI();
@@ -1186,12 +1727,18 @@ export async function mount(root, state) {
       const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
       const cantTotal = Math.max(1, Number(it.cantidad || 1));
       const costoFresco = prod ? Number(prod.costoUsd || 0) : Number(it.costoUsd || 0);
+      const metaExtra = {
+        marca: it.marca || prod?.marca || "",
+        talla: it.talla || prod?.talla || "",
+        colorProducto: it.colorProducto || prod?.colorProducto || ""
+      };
 
       if (it.origen === "almacen" && cantTotal > dispAlm) {
         if (dispAlm > 0) {
           const cantPlanta = cantTotal - dispAlm;
           itemsFinales.push({
             ...it,
+            ...metaExtra,
             id: prod?.id || it.prodId || it.id,
             prodId: prod?.id || it.prodId || it.id,
             costoUsd: costoFresco,
@@ -1200,27 +1747,30 @@ export async function mount(root, state) {
           });
           itemsFinales.push({
             ...it,
+            ...metaExtra,
             id: prod?.id || it.prodId || it.id,
             prodId: prod?.id || it.prodId || it.id,
             costoUsd: costoFresco,
             cantidad: cantPlanta,
             origen: "planta"
           });
-          avisosDivision.push(`${it.codigo}: ${dispAlm} und de Almacén + ${cantPlanta} und de Planta`);
+          avisosDivision.push(`${it.codigo}: ${dispAlm} und de ${lblAlm} + ${cantPlanta} und de ${lblPla}`);
         } else {
           itemsFinales.push({
             ...it,
+            ...metaExtra,
             id: prod?.id || it.prodId || it.id,
             prodId: prod?.id || it.prodId || it.id,
             costoUsd: costoFresco,
             cantidad: cantTotal,
             origen: "planta"
           });
-          avisosDivision.push(`${it.codigo}: ${cantTotal} und de Planta (sin stock en Almacén)`);
+          avisosDivision.push(`${it.codigo}: ${cantTotal} und de ${lblPla} (sin stock en ${lblAlm})`);
         }
       } else {
         itemsFinales.push({
           ...it,
+          ...metaExtra,
           id: prod?.id || it.prodId || it.id,
           prodId: prod?.id || it.prodId || it.id,
           costoUsd: costoFresco,
@@ -1233,33 +1783,112 @@ export async function mount(root, state) {
     return { itemsFinales, avisosDivision };
   }
 
+  function validarYConstruirLogistica(now, nomCli, docCli) {
+    if (!esEnviosActivos || tipoEntrega === "retiro") {
+      return { ok: true, envio: null };
+    }
+
+    if (tipoEntrega === "delivery") {
+      const direccion = root.querySelector("#delDireccion").value.trim();
+      if (!direccion) {
+        return { ok: false, error: "Ingresa la zona o dirección exacta del Delivery." };
+      }
+      const destinatario = root.querySelector("#delDestinatario").value.trim() || nomCli;
+      const telefono = root.querySelector("#delTelefono").value.trim();
+      const cargo = Math.max(0, Number(costoEnvioUsd || 0));
+
+      return {
+        ok: true,
+        envio: {
+          tipo: "delivery",
+          agencia: "Delivery Local",
+          destino: direccion,
+          destinatario,
+          cedulaDestinatario: docCli !== "V-00000000" ? docCli : "",
+          telefono,
+          modalidadPagoEnvio: cargo > 0 ? "prepagado" : "incluido",
+          montoEnvioUsd: Number(cargo.toFixed(2)),
+          guia: "",
+          estadoEnvio: "por_despachar",
+          actualizadoTs: now
+        }
+      };
+    }
+
+    const agencia = root.querySelector("#nacAgencia").value || "MRW";
+    const destino = root.querySelector("#nacDestino").value.trim();
+    const destinatario = root.querySelector("#nacDestinatario").value.trim();
+    const telefono = root.querySelector("#nacTelefono").value.trim();
+    const cedulaDestinatario = root.querySelector("#nacCedula").value.trim().toUpperCase();
+    const guia = root.querySelector("#nacGuia").value.trim().toUpperCase();
+
+    if (!destino) {
+      return { ok: false, error: "Ingresa el Estado / Ciudad / Oficina destino del envío nacional." };
+    }
+    if (!destinatario || !telefono) {
+      return { ok: false, error: "Completa el nombre y teléfono de quien recibe el envío nacional." };
+    }
+
+    const cargo = modalidadPagoEnvio === "prepagado" ? Math.max(0, Number(costoEnvioUsd || 0)) : 0;
+
+    return {
+      ok: true,
+      envio: {
+        tipo: "nacional",
+        agencia,
+        destino,
+        destinatario,
+        cedulaDestinatario,
+        telefono,
+        modalidadPagoEnvio,
+        montoEnvioUsd: Number(cargo.toFixed(2)),
+        guia,
+        estadoEnvio: guia ? "enviado" : "por_despachar",
+        actualizadoTs: now
+      }
+    };
+  }
+
   async function emitirNota() {
     if (emitiendo) return;
     if (!carrito.length) return alert("Agrega al menos un producto.");
 
+    const docCli = normalizarIdVE(docEl.value) || "V-00000000";
+    const nomCli = nomEl.value.trim() || "Consumidor Final";
+    const now = Date.now();
+
+    const logisticaRes = validarYConstruirLogistica(now, nomCli, docCli);
+    if (!logisticaRes.ok) {
+      return alert(logisticaRes.error);
+    }
+
     const { itemsFinales, avisosDivision } = construirItemsClasificados();
     if (avisosDivision.length) {
       const ok = confirm(
-        `Aviso de clasificación Almacén / Planta:\n\n• ${avisosDivision.join("\n• ")}\n\n¿Confirmar la nota con esta clasificación?`
+        `Aviso de clasificación ${lblAlm} / ${lblPla}:\n\n• ${avisosDivision.join("\n• ")}\n\n¿Confirmar la nota con esta clasificación?`
       );
       if (!ok) return;
     }
 
-    const totalUsd = Number(
+    const subtotalProductosUsd = Number(
       itemsFinales.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0).toFixed(2)
     );
+    const cargoEnvioUsd = Number(logisticaRes.envio?.montoEnvioUsd || 0);
+    const totalUsd = Number((subtotalProductosUsd + cargoEnvioUsd).toFixed(2));
+
     const usadoFavor = Math.min(saldoFavorDisponible, totalUsd);
     const objetivoHoy = Math.max(0, Number((totalUsd - (usarSaldoFavorEnNota ? usadoFavor : 0)).toFixed(2)));
     const descuentoAplicado = usarSaldoFavorEnNota ? usadoFavor : 0;
     const tasas = getTasaActiva(state);
 
     let pagosValidos = pagos
-      .filter((p) => Number(p.montoUsd) > 0)
+      .filter((p) => Number(p.montoUsd) > 0 || Boolean(p.capture))
       .map((p) => ({
         metodo: p.metodo,
-        montoUsd: Number(Number(p.montoUsd).toFixed(2)),
-        montoBs: tasas.bcvActiva ? Number((Number(p.montoUsd) * tasas.bcvActiva).toFixed(2)) : 0,
-        referencia: String(p.referencia || "").trim()
+        montoUsd: Number(Number(p.montoUsd || 0).toFixed(2)),
+        montoBs: tasas.bcvActiva ? Number((Number(p.montoUsd || 0) * tasas.bcvActiva).toFixed(2)) : 0,
+        referencia: String(p.referencia || "").trim(),
+        _captureDraft: p.capture || null
       }));
 
     const totalEntregadoHoy = Number(pagosValidos.reduce((acc, p) => acc + p.montoUsd, 0).toFixed(2));
@@ -1268,9 +1897,6 @@ export async function mount(root, state) {
 
     const vueltoEntregadoUsd = excedente > 0.01 && modoExcedente === "vuelto" ? excedente : 0;
     const sobrepagoGenerado = excedente > 0.01 && modoExcedente === "favor" ? excedente : 0;
-
-    const docCli = normalizarIdVE(docEl.value) || "V-00000000";
-    const nomCli = nomEl.value.trim() || "Consumidor Final";
 
     if (!esCredito && restanteHoy > 0.01) {
       return alert(`Faltan $${restanteHoy.toFixed(2)} por cubrir en Formas de Pago. Completa el pago o cambia la condición a Crédito.`);
@@ -1315,7 +1941,7 @@ export async function mount(root, state) {
       const costoTotalUsd = Number(
         itemsFinales.reduce((acc, it) => acc + it.cantidad * (it.costoUsd || 0), 0).toFixed(2)
       );
-      const utilidadUsd = Number((totalUsd - costoTotalUsd).toFixed(2));
+      const utilidadUsd = Number((subtotalProductosUsd - costoTotalUsd).toFixed(2));
       const saldoPendienteUsd = esCredito ? restanteHoy : 0;
 
       const monedas = ["USD", "BS"];
@@ -1323,7 +1949,6 @@ export async function mount(root, state) {
         monedas.push("USDT");
       }
 
-      const now = Date.now();
       const fechaHoyLocal = obtenerFechaLocalIso(now);
       const jornadaId = state.empresa?.jornadaActivaId || fechaHoyLocal;
       const cotIdAEliminar = cotizacionOrigenId;
@@ -1361,7 +1986,47 @@ export async function mount(root, state) {
         }
 
         // 2. TODAS las escrituras después
-        tx.set(doc(refs.notasEntrega(), sigFolio), {
+        const pagosParaNota = [];
+        let pagosConCaptureCount = 0;
+
+        pagosValidos.forEach((p, idx) => {
+          const { _captureDraft, ...limpioPago } = p;
+          if (_captureDraft?.dataUrl) {
+            const compId = `COMP-${sigFolio}-P${idx + 1}-${now}`;
+            pagosConCaptureCount++;
+            limpioPago.tieneCapture = true;
+            limpioPago.comprobanteId = compId;
+            limpioPago.captureTipo = _captureDraft.tipo;
+            limpioPago.captureNombre = _captureDraft.nombreArchivo;
+
+            tx.set(doc(refs.comprobantes(), compId), {
+              id: compId,
+              origenTipo: "nota_entrega",
+              notaId: sigFolio,
+              folio: sigFolio,
+              pagoIndex: idx,
+              metodo: limpioPago.metodo,
+              montoUsd: limpioPago.montoUsd,
+              referencia: limpioPago.referencia || "",
+              tipoArchivo: _captureDraft.tipo,
+              nombreArchivo: _captureDraft.nombreArchivo,
+              kb: _captureDraft.kb,
+              dataUrl: _captureDraft.dataUrl,
+              clienteNombre: nomCli,
+              clienteDoc: docCli,
+              creadoTs: now,
+              fechaIso: fechaHoyLocal,
+              usuario: state.sesion.usuario || "Administrador",
+              creadoEn: serverTimestamp()
+            });
+          } else {
+            limpioPago.tieneCapture = false;
+            limpioPago.comprobanteId = "";
+          }
+          pagosParaNota.push(limpioPago);
+        });
+
+        const notaDoc = {
           folio: sigFolio,
           numero: sigNum,
           fechaIso: fechaHoyLocal,
@@ -1371,7 +2036,9 @@ export async function mount(root, state) {
           creadoTs: now,
           cliente: { documento: docCli, nombre: nomCli },
           items: itemsFinales,
-          pagos: pagosValidos,
+          pagos: pagosParaNota,
+          tieneCapturePago: pagosConCaptureCount > 0,
+          pagosConCaptureCount,
           vueltoEntregadoUsd,
           saldoFavorAplicadoUsd: descuentoAplicado,
           saldoFavorDejadoAparte: !usarSaldoFavorEnNota && saldoFavorDisponible > 0.01,
@@ -1380,6 +2047,8 @@ export async function mount(root, state) {
           diasCredito: esCredito ? diasCredito : 0,
           venceTs: esCredito ? now + diasCredito * 86400000 : now,
           saldoPendienteUsd,
+          subtotalProductosUsd,
+          montoEnvioUsd: cargoEnvioUsd,
           totalUsd,
           costoTotalUsd,
           utilidadUsd,
@@ -1388,8 +2057,13 @@ export async function mount(root, state) {
           monedas,
           usuario: state.sesion.usuario || "Administrador",
           creadoEn: serverTimestamp()
-        });
+        };
 
+        if (logisticaRes.envio) {
+          notaDoc.envio = logisticaRes.envio;
+        }
+
+        tx.set(doc(refs.notasEntrega(), sigFolio), notaDoc);
         tx.set(refs.empresaRef, { correlativos: { notaEntregaActual: sigNum } }, { merge: true });
 
         if (docCli !== "V-00000000") {
@@ -1420,7 +2094,6 @@ export async function mount(root, state) {
             stockActualizado.push({ id: pid, stockAlmacen: nuevoAlm });
           }
           if (delta.planta > 0) {
-            // Planta no descuenta existencias; solo registra unidades vendidas
             updateProd.pedidosPlantaCount = increment(delta.planta);
           }
           tx.set(doc(refs.catalogo(), pid), updateProd, { merge: true });
@@ -1523,7 +2196,7 @@ export async function mount(root, state) {
   clientes = snapCli.docs.map((d) => ({ id: d.id, ...d.data() }));
   deudasActivas = snapDeudas.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-  resEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Escribe o toca "Disponibles" para agregar repuestos con stock...</div>`;
+  resEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Escribe o toca "Disponibles" para agregar productos con stock...</div>`;
 
   if (state.cotizacionPendiente) {
     const cot = state.cotizacionPendiente;
@@ -1550,7 +2223,7 @@ export async function mount(root, state) {
       const costoActual = prod ? Number(prod.costoUsd || 0) : costoPrevio;
       if (prod && costoPrevio > 0 && costoActual > costoPrevio + 0.009) {
         alertasCosto.push(
-          `<strong>${it.codigo || prod.codigo}</strong>: costo $${costoPrevio.toFixed(2)} → $${costoActual.toFixed(2)} (precio cotizado: $${Number(it.precioUsd || 0).toFixed(2)})`
+          `<strong>${escaparHtml(it.codigo || prod.codigo)}</strong>: costo $${costoPrevio.toFixed(2)} → $${costoActual.toFixed(2)} (precio cotizado: $${Number(it.precioUsd || 0).toFixed(2)})`
         );
       }
       const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
@@ -1559,6 +2232,9 @@ export async function mount(root, state) {
         ...it,
         id: prod?.id || it.prodId || it.id,
         prodId: prod?.id || it.prodId || it.id,
+        marca: it.marca || prod?.marca || "",
+        talla: it.talla || prod?.talla || "",
+        colorProducto: it.colorProducto || prod?.colorProducto || "",
         costoUsd: costoActual,
         origen: origenActualizado
       };
