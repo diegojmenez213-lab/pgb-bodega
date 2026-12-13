@@ -845,6 +845,7 @@ export async function mount(root, state) {
         });
       });
 
+      state.invalidarCacheCatalogo?.();
       cerrarEdicionNota();
       await cargarDatos();
       if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") {
@@ -1409,6 +1410,7 @@ export async function mount(root, state) {
           });
         });
 
+        state.invalidarCacheCatalogo?.();
         if (notaEnEdicion?.id === nota.id) cerrarEdicionNota();
         await cargarDatos();
         if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") {
