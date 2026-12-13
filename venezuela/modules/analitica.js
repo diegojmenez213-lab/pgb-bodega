@@ -119,6 +119,12 @@ async function cargarChartJS() {
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const esModoCalzado = Boolean(
+    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
+  const lblAlm = esModoCalzado ? "Tienda" : "Almacén";
+  const lblAlmLargo = esModoCalzado ? "Tienda / Vitrina" : "Almacén Físico";
+  const lblPla = esModoCalzado ? "Depósito" : "Planta";
 
   root.innerHTML = `
     <div id="analiticaGerencialWrap" class="space-y-4 max-w-6xl mx-auto">
@@ -126,7 +132,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Comparativa de ventas, inversión (costo) y ganancia entre Almacén, Planta y Proveedores.
+            Comparativa de ventas, inversión (costo), gastos operativos y ganancia neta real.
           </p>
         </div>
         <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -172,20 +178,34 @@ export async function mount(root, state) {
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión / Costo</div>
           <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">$0.00</div>
-          <div class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
+          <div id="kpiGastosSubKpi" class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
         </div>
 
-        <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta</div>
+        <div id="cardGananciaNeta" class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
+          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta Real</div>
           <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0.00</div>
-          <div class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Utilidad real del rango</div>
+          <div id="kpiGananciaDetalle" class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Utilidad real del rango</div>
         </div>
 
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Promedio</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Neto Real</div>
           <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0.0%</div>
           <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: $0.00</div>
         </div>
+      </div>
+
+      <!-- Desglose de Gastos Operativos del Período (Gasolina, Publicidad, Empaque, etc.) -->
+      <div id="panelGastosOperativosAnalitica" class="hidden ve-card p-4 border-amber-200 bg-amber-50/35 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-950">
+              Gastos Operativos Descontados en el Período
+            </h2>
+            <p id="subBalanceDeliveryGasolina" class="text-[11px] font-semibold text-slate-600 mt-0.5"></p>
+          </div>
+          <div class="font-mono-ve text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-$0.00</div>
+        </div>
+        <div id="gridCategoriasGastosAnalitica" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
       </div>
 
       <!-- Constructor de Gráfica Comparativa -->
@@ -196,7 +216,7 @@ export async function mount(root, state) {
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">1. ¿Qué quieres comparar?</div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5" id="grupoModoComp">
               <button type="button" data-comp="origen" class="btn-comp py-2 px-3 rounded-xl border-2 text-xs font-extrabold cursor-pointer transition bg-slate-950 text-white border-slate-950">
-                🏭 Almacén vs. Planta
+                🏭 ${lblAlm} vs. ${lblPla}
               </button>
               <button type="button" data-comp="proveedores" class="btn-comp py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500">
                 🤝 Comparar Proveedores
@@ -207,7 +227,7 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <!-- Sub-filtros dinámicos (botones de proveedores / filtro de origen) -->
+          <!-- Sub-filtros dinámicos -->
           <div id="panelSubFiltrosComp" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div id="tituloSubFiltro" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500"></div>
             <div id="chipsSubFiltro" class="flex flex-wrap gap-1.5"></div>
@@ -249,7 +269,7 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Ranking de Productos Más Vendidos de la selección actual -->
+      <!-- Ranking de Productos Más Vendidos -->
       <div class="ve-card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -257,7 +277,7 @@ export async function mount(root, state) {
               Top Productos Más Vendidos (Según filtro activo)
             </h2>
             <p id="subTopProductos" class="text-[11px] text-slate-500">
-              Desglose por unidades, inversión (costo), venta y origen Almacén / Planta.
+              Desglose por unidades, inversión (costo), venta y origen ${lblAlm} / ${lblPla}.
             </p>
           </div>
           <span id="badgeTopProductos" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 text-[11px] font-extrabold">0</span>
@@ -306,22 +326,22 @@ export async function mount(root, state) {
   const wrapEl = root.querySelector("#analiticaGerencialWrap");
   let chartInstance = null;
   let todasNotas = [];
+  let todosGastos = [];
   let mapaProvPorProdId = new Map();
   let listaProveedoresDisponibles = [];
   let archivoCompletoCargado = false;
 
   // Estado de controles
-  let presetActivo = "mes"; // "semana" | "mes" | "3meses" | "todo" | "custom"
+  let presetActivo = "mes";
   let fechaDesdeIso = "";
   let fechaHastaIso = "";
-  let modoComparacion = "origen"; // "origen" | "proveedores" | "evolucion"
-  let metricaActiva = "ventas"; // "ventas" | "inversion" | "ganancia" | "unidades"
-  let tipoChart = "line"; // "line" | "bar"
+  let modoComparacion = "origen";
+  let metricaActiva = "ventas";
+  let tipoChart = "line";
 
-  // Sub-filtros de comparación
-  let provFiltroEnOrigen = ""; // "" = Todos los proveedores | "GLOBAL DIESEL" | etc.
-  let proveedoresSeleccionados = new Set(); // vacío = Todos
-  let origenFiltroEnProv = "todos"; // "todos" | "almacen" | "planta"
+  let provFiltroEnOrigen = "";
+  let proveedoresSeleccionados = new Set();
+  let origenFiltroEnProv = "todos";
 
   const inpDesde = root.querySelector("#inpFechaDesde");
   const inpHasta = root.querySelector("#inpFechaHasta");
@@ -375,6 +395,16 @@ export async function mount(root, state) {
     });
   }
 
+  function filtrarGastosEnRango() {
+    const { desdeTs, hastaTs } = obtenerRangoActualTs();
+    return todosGastos.filter((g) => {
+      const ts = Number(g.creadoTs || 0);
+      if (desdeTs && ts < desdeTs) return false;
+      if (hastaTs && ts > hastaTs) return false;
+      return true;
+    });
+  }
+
   function extraerLineasVendidas(notasRango) {
     const lineas = [];
     for (const n of notasRango) {
@@ -395,6 +425,8 @@ export async function mount(root, state) {
           fechaIso,
           codigo: String(it.codigo || it.id || "---").trim().toUpperCase(),
           descripcion: String(it.descripcion || it.codigo || "Producto").trim(),
+          talla: String(it.talla || "").trim(),
+          colorProducto: String(it.colorProducto || "").trim(),
           proveedor,
           origen,
           cantidad: cant,
@@ -449,7 +481,7 @@ export async function mount(root, state) {
 
     if (modoComparacion === "origen") {
       panel.classList.remove("hidden");
-      titulo.textContent = "Filtrar Almacén vs. Planta por Proveedor (opcional):";
+      titulo.textContent = `Filtrar ${lblAlm} vs. ${lblPla} por Proveedor (opcional):`;
       const clsBtn = (act) =>
         act
           ? "px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
@@ -487,15 +519,14 @@ export async function mount(root, state) {
         <div class="w-full flex flex-wrap gap-1.5">${chipsProvs}</div>
         <div class="w-full flex items-center gap-1.5 pt-1.5 border-t border-slate-200/80">
           <span class="text-[10px] font-extrabold text-slate-500">Origen:</span>
-          <button type="button" data-ori-prov="todos" class="${clsOri(origenFiltroEnProv === "todos")}">Almacén + Planta</button>
-          <button type="button" data-ori-prov="almacen" class="${clsOri(origenFiltroEnProv === "almacen")}">Solo Almacén</button>
-          <button type="button" data-ori-prov="planta" class="${clsOri(origenFiltroEnProv === "planta")}">Solo Planta</button>
+          <button type="button" data-ori-prov="todos" class="${clsOri(origenFiltroEnProv === "todos")}">${lblAlm} + ${lblPla}</button>
+          <button type="button" data-ori-prov="almacen" class="${clsOri(origenFiltroEnProv === "almacen")}">Solo ${lblAlm}</button>
+          <button type="button" data-ori-prov="planta" class="${clsOri(origenFiltroEnProv === "planta")}">Solo ${lblPla}</button>
         </div>
       `;
       return;
     }
 
-    // Evolución del negocio
     panel.classList.remove("hidden");
     titulo.textContent = "Filtrar evolución por origen:";
     const clsOri = (act) =>
@@ -505,16 +536,20 @@ export async function mount(root, state) {
 
     chips.innerHTML = `
       <button type="button" data-ori-prov="todos" class="${clsOri(origenFiltroEnProv === "todos")}">Todo el Negocio</button>
-      <button type="button" data-ori-prov="almacen" class="${clsOri(origenFiltroEnProv === "almacen")}">Solo Almacén Físico</button>
-      <button type="button" data-ori-prov="planta" class="${clsOri(origenFiltroEnProv === "planta")}">Solo Planta</button>
+      <button type="button" data-ori-prov="almacen" class="${clsOri(origenFiltroEnProv === "almacen")}">Solo ${lblAlmLargo}</button>
+      <button type="button" data-ori-prov="planta" class="${clsOri(origenFiltroEnProv === "planta")}">Solo ${lblPla}</button>
     `;
   }
 
-  function calcularGranularidad(lineas) {
+  function calcularGranularidad(lineas, gastosRango = []) {
     const { desdeTs, hastaTs } = obtenerRangoActualTs();
     let minTs = desdeTs;
-    if (!minTs && lineas.length) {
-      minTs = Math.min(...lineas.map((l) => l.ts || Date.now()));
+    const todosTs = [
+      ...lineas.map((l) => l.ts || 0),
+      ...gastosRango.map((g) => Number(g.creadoTs || 0))
+    ].filter((t) => t > 0);
+    if (!minTs && todosTs.length) {
+      minTs = Math.min(...todosTs);
     }
     const dias = minTs ? diasEntre(minTs, hastaTs || Date.now()) : 30;
     if (dias <= 45) return "dia";
@@ -529,14 +564,18 @@ export async function mount(root, state) {
     root.querySelector("#badgeRangoActivo").textContent = `Período: ${rangoInfo.etiqueta}`;
 
     const notasRango = filtrarNotasEnRango();
+    const gastosRango = filtrarGastosEnRango();
     const lineasTodas = extraerLineasVendidas(notasRango);
 
     // KPIs globales del rango seleccionado
     const totalVendido = notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
+    const totalEnviosCobrados = notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0);
     const totalInversion = notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0);
-    const totalGanancia = notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
+    const utilidadBruta = notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
+    const totalGastosOperativos = gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
+    const gananciaNetaReal = Number((utilidadBruta - totalGastosOperativos).toFixed(2));
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
-    const margenPct = totalVendido > 0 ? (totalGanancia / totalVendido) * 100 : 0;
+    const margenNetoPct = totalVendido > 0 ? (gananciaNetaReal / totalVendido) * 100 : 0;
 
     let carteraActivaUsd = 0;
     for (const n of todasNotas) {
@@ -548,9 +587,70 @@ export async function mount(root, state) {
     root.querySelector("#kpiVendidoUsd").textContent = `$${totalVendido.toFixed(2)}`;
     root.querySelector("#kpiNotasCount").textContent = `${notasRango.length} nota(s) • ${totalUnidades} und`;
     root.querySelector("#kpiInversionUsd").textContent = `$${totalInversion.toFixed(2)}`;
-    root.querySelector("#kpiGananciaUsd").textContent = `$${totalGanancia.toFixed(2)}`;
-    root.querySelector("#kpiMargenPct").textContent = `${margenPct.toFixed(1)}%`;
+    root.querySelector("#kpiGastosSubKpi").textContent = totalGastosOperativos > 0.005
+      ? `Gastos operativos: -$${totalGastosOperativos.toFixed(2)}`
+      : "Costo mercancía vendida";
+
+    const cardGanancia = root.querySelector("#cardGananciaNeta");
+    const kpiGananciaEl = root.querySelector("#kpiGananciaUsd");
+    kpiGananciaEl.textContent = `${gananciaNetaReal < 0 ? "-" : ""}$${Math.abs(gananciaNetaReal).toFixed(2)}`;
+    if (gananciaNetaReal >= 0) {
+      cardGanancia.className = "ve-card p-3.5 border-emerald-200 bg-emerald-50/40";
+      kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-emerald-700 mt-1";
+    } else {
+      cardGanancia.className = "ve-card p-3.5 border-rose-200 bg-rose-50/40";
+      kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
+    }
+    root.querySelector("#kpiGananciaDetalle").textContent = totalGastosOperativos > 0.005
+      ? `Bruta $${utilidadBruta.toFixed(2)} − Gastos $${totalGastosOperativos.toFixed(2)}`
+      : "Utilidad real del rango";
+
+    root.querySelector("#kpiMargenPct").textContent = `${margenNetoPct.toFixed(1)}%`;
     root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: $${carteraActivaUsd.toFixed(2)}`;
+
+    // Panel de Desglose de Gastos Operativos del Período
+    const panelGastosOp = root.querySelector("#panelGastosOperativosAnalitica");
+    if (gastosRango.length > 0) {
+      panelGastosOp.classList.remove("hidden");
+      root.querySelector("#totalGastosAnaliticaBadge").textContent = `-$${totalGastosOperativos.toFixed(2)}`;
+
+      const porCategoria = new Map();
+      let gastoGasolinaDelivery = 0;
+
+      for (const g of gastosRango) {
+        const catId = g.categoriaId || "otros";
+        const catLabel = g.categoriaNombre || "🔧 Otros Gastos";
+        const monto = Number(g.montoUsd || 0);
+        if (catId === "gasolina_delivery") gastoGasolinaDelivery += monto;
+        const rec = porCategoria.get(catLabel) || { label: catLabel, total: 0, count: 0 };
+        rec.total = Number((rec.total + monto).toFixed(2));
+        rec.count += 1;
+        porCategoria.set(catLabel, rec);
+      }
+
+      const subBalanceEl = root.querySelector("#subBalanceDeliveryGasolina");
+      if (totalEnviosCobrados > 0.005 || gastoGasolinaDelivery > 0.005) {
+        subBalanceEl.innerHTML = `Delivery cobrado a clientes: <strong>$${totalEnviosCobrados.toFixed(2)}</strong> vs. Gastado en Gasolina/Delivery: <strong>$${gastoGasolinaDelivery.toFixed(2)}</strong>`;
+      } else {
+        subBalanceEl.textContent = `${gastosRango.length} salida(s) registrada(s) en ${rangoInfo.etiqueta}`;
+      }
+
+      const catsOrdenadas = Array.from(porCategoria.values()).sort((a, b) => b.total - a.total);
+      root.querySelector("#gridCategoriasGastosAnalitica").innerHTML = catsOrdenadas.map((c) => {
+        const pct = totalGastosOperativos > 0 ? Math.round((c.total / totalGastosOperativos) * 100) : 0;
+        return `
+          <div class="p-2.5 rounded-xl bg-white border border-amber-200 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0">
+              <div class="font-extrabold text-slate-900 truncate">${escaparHtml(c.label)}</div>
+              <div class="text-[10px] font-bold text-slate-500">${c.count} mov. • ${pct}% del gasto</div>
+            </div>
+            <div class="font-mono-ve text-xs font-extrabold text-rose-700 shrink-0">-$${c.total.toFixed(2)}</div>
+          </div>
+        `;
+      }).join("");
+    } else {
+      panelGastosOp.classList.add("hidden");
+    }
 
     // Filtrar líneas según el comparador activo
     let lineasFiltradas = lineasTodas;
@@ -566,24 +666,29 @@ export async function mount(root, state) {
       lineasFiltradas = lineasTodas.filter((l) => l.origen === origenFiltroEnProv);
     }
 
-    // Construir datasets y lectura inteligente
     const insightEl = root.querySelector("#insightComparativa");
     const msgVacioEl = root.querySelector("#msgSinDatosChart");
     let labelsChart = [];
     let datasetsChart = [];
+    const hayDatosParaChart = lineasFiltradas.length > 0 || (modoComparacion === "evolucion" && gastosRango.length > 0);
 
-    if (!lineasFiltradas.length) {
+    if (!hayDatosParaChart) {
       msgVacioEl.classList.remove("hidden");
       insightEl.textContent = "No hay movimientos en este período con el filtro seleccionado.";
     } else {
       msgVacioEl.classList.add("hidden");
-      const granularidad = calcularGranularidad(lineasFiltradas);
+      const granularidad = calcularGranularidad(lineasFiltradas, modoComparacion === "evolucion" ? gastosRango : []);
 
-      // Recolectar buckets ordenados cronológicamente
       const bucketsMap = new Map();
       for (const l of lineasFiltradas) {
         const b = obtenerClaveBucket(l.ts, l.fechaIso, granularidad);
         if (!bucketsMap.has(b.key)) bucketsMap.set(b.key, b.label);
+      }
+      if (modoComparacion === "evolucion") {
+        for (const g of gastosRango) {
+          const b = obtenerClaveBucket(Number(g.creadoTs || 0), g.fechaIso, granularidad);
+          if (!bucketsMap.has(b.key)) bucketsMap.set(b.key, b.label);
+        }
       }
       const bucketKeys = Array.from(bucketsMap.keys()).sort();
       const bucketLabels = bucketKeys.map((k) => bucketsMap.get(k));
@@ -612,11 +717,11 @@ export async function mount(root, state) {
         const tagProv = provFiltroEnOrigen ? ` de <strong>${escaparHtml(provFiltroEnOrigen)}</strong>` : "";
 
         insightEl.innerHTML = totPla >= totAlm
-          ? `En este período${tagProv}, <strong>Planta (${pctPla}%)</strong> superó a <strong>Almacén (${pctAlm}%)</strong>: <strong>${formatearValorMetrica(totPla)}</strong> frente a <strong>${formatearValorMetrica(totAlm)}</strong>.`
-          : `En este período${tagProv}, <strong>Almacén Físico (${pctAlm}%)</strong> superó a <strong>Planta (${pctPla}%)</strong>: <strong>${formatearValorMetrica(totAlm)}</strong> frente a <strong>${formatearValorMetrica(totPla)}</strong>.`;
+          ? `En este período${tagProv}, <strong>${lblPla} (${pctPla}%)</strong> superó a <strong>${lblAlm} (${pctAlm}%)</strong>: <strong>${formatearValorMetrica(totPla)}</strong> frente a <strong>${formatearValorMetrica(totAlm)}</strong>.`
+          : `En este período${tagProv}, <strong>${lblAlmLargo} (${pctAlm}%)</strong> superó a <strong>${lblPla} (${pctPla}%)</strong>: <strong>${formatearValorMetrica(totAlm)}</strong> frente a <strong>${formatearValorMetrica(totPla)}</strong>.`;
 
         if (tipoChart === "bar") {
-          labelsChart = ["Almacén Físico", "Planta"];
+          labelsChart = [lblAlmLargo, lblPla];
           datasetsChart = [{
             label: metricaActiva.toUpperCase(),
             data: [Number(totAlm.toFixed(2)), Number(totPla.toFixed(2))],
@@ -627,7 +732,7 @@ export async function mount(root, state) {
           labelsChart = bucketLabels;
           datasetsChart = [
             {
-              label: "Almacén Físico",
+              label: lblAlmLargo,
               data: bucketKeys.map((k) => Number((serieAlm.get(k) || 0).toFixed(2))),
               borderColor: "#059669",
               backgroundColor: "rgba(5, 150, 105, 0.14)",
@@ -635,7 +740,7 @@ export async function mount(root, state) {
               fill: true
             },
             {
-              label: "Planta",
+              label: lblPla,
               data: bucketKeys.map((k) => Number((seriePla.get(k) || 0).toFixed(2))),
               borderColor: "#0284c7",
               backgroundColor: "rgba(2, 132, 199, 0.14)",
@@ -695,35 +800,60 @@ export async function mount(root, state) {
           });
         }
       } else {
-        // Evolución del negocio: Ventas vs Inversión vs Ganancia
+        // Evolución del negocio: Ventas vs Inversión vs Gastos Operativos vs Ganancia Neta Real
         const sVentas = new Map();
         const sCosto = new Map();
-        const sGanancia = new Map();
+        const sGastos = new Map();
+        const sGananciaNeta = new Map();
         let sumV = 0;
         let sumC = 0;
-        let sumG = 0;
+        let sumGBruta = 0;
+        let sumGasOp = 0;
 
         for (const l of lineasFiltradas) {
           const b = obtenerClaveBucket(l.ts, l.fechaIso, granularidad);
           sVentas.set(b.key, (sVentas.get(b.key) || 0) + l.ventaUsd);
           sCosto.set(b.key, (sCosto.get(b.key) || 0) + l.costoUsd);
-          sGanancia.set(b.key, (sGanancia.get(b.key) || 0) + l.gananciaUsd);
+          sGananciaNeta.set(b.key, (sGananciaNeta.get(b.key) || 0) + l.gananciaUsd);
           sumV += l.ventaUsd;
           sumC += l.costoUsd;
-          sumG += l.gananciaUsd;
+          sumGBruta += l.gananciaUsd;
         }
 
-        const retornoPct = sumC > 0 ? ((sumG / sumC) * 100).toFixed(1) : "0.0";
-        insightEl.innerHTML = `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${(100 + Number(retornoPct)).toFixed(1)}</strong> en ventas (retorno sobre costo: <strong>+${retornoPct}%</strong>).`;
+        if (origenFiltroEnProv === "todos") {
+          for (const g of gastosRango) {
+            const b = obtenerClaveBucket(Number(g.creadoTs || 0), g.fechaIso, granularidad);
+            const m = Number(g.montoUsd || 0);
+            sGastos.set(b.key, (sGastos.get(b.key) || 0) + m);
+            sGananciaNeta.set(b.key, (sGananciaNeta.get(b.key) || 0) - m);
+            sumGasOp += m;
+          }
+        }
+
+        const sumGReal = Number((sumGBruta - sumGasOp).toFixed(2));
+        const retornoPct = sumC > 0 ? ((sumGBruta / sumC) * 100).toFixed(1) : "0.0";
+        insightEl.innerHTML = sumGasOp > 0.005
+          ? `Utilidad bruta de mercancía: <strong>$${sumGBruta.toFixed(2)}</strong> (+${retornoPct}% sobre costo). Descontando <strong>$${sumGasOp.toFixed(2)}</strong> de gastos operativos, la <strong>ganancia neta real es $${sumGReal.toFixed(2)}</strong>.`
+          : `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${(100 + Number(retornoPct)).toFixed(1)}</strong> en ventas (retorno sobre costo: <strong>+${retornoPct}%</strong>).`;
 
         if (tipoChart === "bar") {
-          labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Ganancia Neta ($)"];
-          datasetsChart = [{
-            label: "Totales USD",
-            data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumG.toFixed(2))],
-            backgroundColor: ["#0f172a", "#0284c7", "#059669"],
-            borderRadius: 10
-          }];
+          if (sumGasOp > 0.005) {
+            labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Gastos Operativos ($)", "Ganancia Neta ($)"];
+            datasetsChart = [{
+              label: "Totales USD",
+              data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGasOp.toFixed(2)), sumGReal],
+              backgroundColor: ["#0f172a", "#0284c7", "#d97706", "#059669"],
+              borderRadius: 10
+            }];
+          } else {
+            labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Ganancia Neta ($)"];
+            datasetsChart = [{
+              label: "Totales USD",
+              data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGBruta.toFixed(2))],
+              backgroundColor: ["#0f172a", "#0284c7", "#059669"],
+              borderRadius: 10
+            }];
+          }
         } else {
           labelsChart = bucketLabels;
           datasetsChart = [
@@ -742,16 +872,26 @@ export async function mount(root, state) {
               backgroundColor: "rgba(2, 132, 199, 0.08)",
               tension: 0.3,
               fill: false
-            },
-            {
-              label: "Ganancia ($)",
-              data: bucketKeys.map((k) => Number((sGanancia.get(k) || 0).toFixed(2))),
-              borderColor: "#059669",
-              backgroundColor: "rgba(5, 150, 105, 0.12)",
-              tension: 0.3,
-              fill: true
             }
           ];
+          if (sumGasOp > 0.005) {
+            datasetsChart.push({
+              label: "Gastos Operativos ($)",
+              data: bucketKeys.map((k) => Number((sGastos.get(k) || 0).toFixed(2))),
+              borderColor: "#d97706",
+              backgroundColor: "rgba(217, 119, 6, 0.10)",
+              tension: 0.3,
+              fill: false
+            });
+          }
+          datasetsChart.push({
+            label: "Ganancia Neta ($)",
+            data: bucketKeys.map((k) => Number((sGananciaNeta.get(k) || 0).toFixed(2))),
+            borderColor: "#059669",
+            backgroundColor: "rgba(5, 150, 105, 0.12)",
+            tension: 0.3,
+            fill: true
+          });
         }
       }
     }
@@ -766,7 +906,7 @@ export async function mount(root, state) {
         chartInstance = null;
       }
 
-      if (lineasFiltradas.length) {
+      if (hayDatosParaChart) {
         const esUnidades = modoComparacion !== "evolucion" && metricaActiva === "unidades";
         chartInstance = new ChartLib(canvas, {
           type: tipoChart,
@@ -822,6 +962,8 @@ export async function mount(root, state) {
         mapaProds.set(key, {
           codigo: l.codigo,
           descripcion: l.descripcion,
+          talla: l.talla,
+          colorProducto: l.colorProducto,
           proveedor: l.proveedor,
           undAlm: 0,
           undPla: 0,
@@ -857,9 +999,11 @@ export async function mount(root, state) {
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="w-5 h-5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold inline-flex items-center justify-center shrink-0">${idx + 1}</span>
               <span class="font-mono-ve font-extrabold text-slate-950">${escaparHtml(p.codigo)}</span>
+              ${p.talla ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-violet-100 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
+              ${p.colorProducto ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-pink-100 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
               <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>
-              ${p.undAlm > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">Alm: ${p.undAlm}</span>` : ""}
-              ${p.undPla > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">Planta: ${p.undPla}</span>` : ""}
+              ${p.undAlm > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">${lblAlm}: ${p.undAlm}</span>` : ""}
+              ${p.undPla > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">${lblPla}: ${p.undPla}</span>` : ""}
             </div>
             <div class="text-[11px] font-semibold text-slate-700 truncate mt-1">${escaparHtml(p.descripcion)}</div>
           </div>
@@ -1130,19 +1274,25 @@ export async function mount(root, state) {
     listaProveedoresDisponibles = listaProv;
 
     if (cargarTodo) {
-      const snapNotas = await getDocs(refs.notasEntrega());
+      const [snapNotas, snapGastos] = await Promise.all([
+        getDocs(refs.notasEntrega()),
+        getDocs(refs.gastosCaja())
+      ]);
       todasNotas = snapNotas.docs.map((d) => ({ id: d.id, ...d.data() }));
+      todosGastos = snapGastos.docs.map((d) => ({ id: d.id, ...d.data() }));
       archivoCompletoCargado = true;
     } else {
-      const [snapRecientes, snapDeudas] = await Promise.all([
+      const [snapRecientes, snapDeudas, snapGastosRec] = await Promise.all([
         getDocs(query(refs.notasEntrega(), where("creadoTs", ">=", hace90Dias))),
-        getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0)))
+        getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))),
+        getDocs(query(refs.gastosCaja(), where("creadoTs", ">=", hace90Dias)))
       ]);
       const mapaNotas = new Map();
       for (const s of [snapRecientes, snapDeudas]) {
         s.forEach((d) => mapaNotas.set(d.id, { id: d.id, ...d.data() }));
       }
       todasNotas = Array.from(mapaNotas.values());
+      todosGastos = snapGastosRec.docs.map((d) => ({ id: d.id, ...d.data() }));
     }
 
     renderSubFiltros();
