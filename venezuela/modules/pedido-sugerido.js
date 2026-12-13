@@ -50,13 +50,19 @@ function obtenerTsNota(n) {
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
+  const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
+
+  const tituloSub = usaDobleInventario
+    ? "Calcula reposición según ventas reales de los últimos 30 días (sin anuladas) y sincroniza Planta real con Caja."
+    : "Optimiza tu capital: te dice exactamente en qué modelos y tallas conviene invertir y dónde tienes dinero estancado (últimos 30 días).";
 
   root.innerHTML = `
     <div class="space-y-4 max-w-6xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Pedido Sugerido Inteligente</h1>
-          <p class="text-xs text-slate-500">Calcula reposición según ventas reales de los últimos 30 días (sin anuladas) y sincroniza Planta real con Caja.</p>
+          <p class="text-xs text-slate-500">${tituloSub}</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button id="btnExportarPedidoExcel" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
@@ -71,57 +77,93 @@ export async function mount(root, state) {
       <div class="ve-card p-3.5 space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Proveedor</label>
+            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">${usaDobleInventario ? "Proveedor" : "Categoría"}</label>
             <select id="sugFiltroProv" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
-              <option value="">Todos los Proveedores</option>
+              <option value="">${usaDobleInventario ? "Todos los Proveedores" : "Todas las Categorías"}</option>
             </select>
           </div>
           <div>
             <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cobertura deseada</label>
             <select id="sugDiasCob" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
               <option value="7">7 días</option>
-              <option value="15" selected>15 días</option>
-              <option value="30">30 días</option>
+              <option value="15" ${usaDobleInventario ? "selected" : ""}>15 días</option>
+              <option value="30" ${!usaDobleInventario ? "selected" : ""}>30 días</option>
               <option value="45">45 días</option>
               <option value="60">60 días</option>
             </select>
           </div>
           <div>
             <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Buscar producto</label>
-            <input id="sugBusq" type="text" placeholder="Código o descripción..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+            <input id="sugBusq" type="text" placeholder="${usaDobleInventario ? "Código o descripción..." : "Modelo, talla, color, marca..."}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
           </div>
-          <div class="flex items-end pb-1.5">
-            <label class="flex items-center gap-2 text-xs font-extrabold text-slate-700 cursor-pointer">
-              <input id="sugSoloPlanta" type="checkbox" checked />
-              Solo disponibles en Planta
-            </label>
-          </div>
+          ${usaDobleInventario ? `
+            <div class="flex items-end pb-1.5">
+              <label class="flex items-center gap-2 text-xs font-extrabold text-slate-700 cursor-pointer">
+                <input id="sugSoloPlanta" type="checkbox" checked />
+                Solo disponibles en Planta
+              </label>
+            </div>
+          ` : `
+            <div>
+              <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">Presupuesto de Compra ($)</label>
+              <div class="flex gap-1.5">
+                <input id="sugPresupuestoUsd" type="number" min="0" step="10" placeholder="Ej: 1500" class="w-full bg-emerald-50/50 border border-emerald-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-extrabold text-slate-900 outline-none focus:border-emerald-700" />
+                <button id="btnAplicarPresupuesto" type="button" class="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer shrink-0">
+                  Ajustar
+                </button>
+              </div>
+            </div>
+          `}
         </div>
+
+        ${!usaDobleInventario ? `
+          <div id="bannerPresupuestoActivo" class="hidden p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span id="txtPresupuestoActivo" class="font-bold text-emerald-950"></span>
+            <button id="btnResetPresupuesto" type="button" class="text-[11px] font-extrabold text-rose-700 hover:underline cursor-pointer">
+              Restaurar cantidades sugeridas
+            </button>
+          </div>
+        ` : ""}
       </div>
 
       <div id="resumenExplicacionSug" class="ve-card border-sky-200 bg-sky-50/40 p-3.5 space-y-2 text-xs text-slate-800">
-        <div class="font-extrabold text-sky-950">Análisis del Inventario (Últimos 30 días)</div>
+        <div class="font-extrabold text-sky-950">${usaDobleInventario ? "Análisis del Inventario (Últimos 30 días)" : "Asesor de Inversión y Rotación (Últimos 30 días)"}</div>
         <div id="txtExplicacionSug" class="leading-relaxed text-slate-700">Calculando rotación...</div>
         <div id="kpiGridSug" class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1"></div>
       </div>
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button type="button" data-tab="pedir" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-slate-950 text-white border-slate-950">
-          <div class="text-[10px] font-extrabold uppercase opacity-80">Pedir Hoy</div>
+          <div class="text-[10px] font-extrabold uppercase opacity-80">${usaDobleInventario ? "Pedir Hoy" : "🔥 Reponer / Invertir"}</div>
           <div id="cntTabPedir" class="font-mono-ve text-base font-extrabold">0</div>
         </button>
-        <button type="button" data-tab="agotados_planta" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
-          <div class="text-[10px] font-extrabold uppercase text-rose-700">Agotados en Planta</div>
-          <div id="cntTabAgotados" class="font-mono-ve text-base font-extrabold text-rose-700">0</div>
-        </button>
-        <button type="button" data-tab="mantener" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-700">Stock Saludable</div>
-          <div id="cntTabMantener" class="font-mono-ve text-base font-extrabold text-emerald-700">0</div>
-        </button>
-        <button type="button" data-tab="sin_movimiento" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
-          <div class="text-[10px] font-extrabold uppercase text-slate-500">Sin Movimiento (30d)</div>
-          <div id="cntTabSinMov" class="font-mono-ve text-base font-extrabold text-slate-600">0</div>
-        </button>
+        ${usaDobleInventario ? `
+          <button type="button" data-tab="agotados_planta" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
+            <div class="text-[10px] font-extrabold uppercase text-rose-700">Agotados en Planta</div>
+            <div id="cntTabAgotados" class="font-mono-ve text-base font-extrabold text-rose-700">0</div>
+          </button>
+          <button type="button" data-tab="mantener" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
+            <div class="text-[10px] font-extrabold uppercase text-emerald-700">Stock Saludable</div>
+            <div id="cntTabMantener" class="font-mono-ve text-base font-extrabold text-emerald-700">0</div>
+          </button>
+          <button type="button" data-tab="sin_movimiento" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
+            <div class="text-[10px] font-extrabold uppercase text-slate-500">Sin Movimiento (30d)</div>
+            <div id="cntTabSinMov" class="font-mono-ve text-base font-extrabold text-slate-600">0</div>
+          </button>
+        ` : `
+          <button type="button" data-tab="estancado" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
+            <div class="text-[10px] font-extrabold uppercase text-rose-700">🧊 Capital Estancado</div>
+            <div id="cntTabEstancado" class="font-mono-ve text-base font-extrabold text-rose-700">0</div>
+          </button>
+          <button type="button" data-tab="mantener" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
+            <div class="text-[10px] font-extrabold uppercase text-emerald-700">✓ Stock Saludable</div>
+            <div id="cntTabMantener" class="font-mono-ve text-base font-extrabold text-emerald-700">0</div>
+          </button>
+          <button type="button" data-tab="sin_movimiento" class="btn-tab-sug p-2.5 rounded-xl border-2 text-left cursor-pointer bg-white text-slate-800 border-slate-200">
+            <div class="text-[10px] font-extrabold uppercase text-slate-500">Agotados Sin Venta</div>
+            <div id="cntTabSinMov" class="font-mono-ve text-base font-extrabold text-slate-600">0</div>
+          </button>
+        `}
       </div>
 
       <div id="listaSugerido" class="space-y-2">
@@ -135,9 +177,11 @@ export async function mount(root, state) {
   let tabActiva = "pedir";
   let cargando = false;
   let cantPedirManual = new Map();
+  let presupuestoAplicadoInfo = "";
   let analisisActual = {
     pedir: [],
     agotados_planta: [],
+    estancado: [],
     mantener: [],
     sin_movimiento: []
   };
@@ -146,31 +190,35 @@ export async function mount(root, state) {
   const cobEl = root.querySelector("#sugDiasCob");
   const busqEl = root.querySelector("#sugBusq");
   const soloPlantaEl = root.querySelector("#sugSoloPlanta");
+  const presupuestoEl = root.querySelector("#sugPresupuestoUsd");
   const listaEl = root.querySelector("#listaSugerido");
   const btnRecargarEl = root.querySelector("#btnRecargarSug");
 
-  function poblarProveedores() {
+  function poblarSelectorFiltro() {
     if (!root.isConnected) return;
-    const provs = Array.from(
-      new Set(catalogo.map((p) => String(p.proveedor || "").trim()).filter(Boolean))
+    const campo = usaDobleInventario ? "proveedor" : "categoria";
+    const valores = Array.from(
+      new Set(catalogo.map((p) => String(p[campo] || "").trim().toUpperCase()).filter((x) => x && x !== "SIN CATEGORÍA"))
     ).sort((a, b) => a.localeCompare(b, "es"));
 
     const prevVal = provEl.value;
+    const lblTodos = usaDobleInventario
+      ? `Todos los Proveedores (${valores.length})`
+      : `Todas las Categorías (${valores.length})`;
     provEl.innerHTML =
-      `<option value="">Todos los Proveedores (${provs.length})</option>` +
-      provs.map((pr) => `<option value="${escaparHtml(pr)}">${escaparHtml(pr)}</option>`).join("");
-    if (prevVal && provs.includes(prevVal)) provEl.value = prevVal;
+      `<option value="">${lblTodos}</option>` +
+      valores.map((v) => `<option value="${escaparHtml(v)}">${escaparHtml(v)}</option>`).join("");
+    if (prevVal && valores.includes(prevVal)) provEl.value = prevVal;
   }
 
   function calcularAnalisis() {
     if (!root.isConnected) return;
-    const diasCob = Math.max(1, parseInt(cobEl.value, 10) || 15);
-    const provSel = provEl.value;
+    const diasCob = Math.max(1, parseInt(cobEl.value, 10) || (usaDobleInventario ? 15 : 30));
+    const filtroSel = provEl.value;
     const q = normalizarTexto(busqEl.value);
-    const soloDispPlanta = soloPlantaEl.checked;
+    const soloDispPlanta = usaDobleInventario ? Boolean(soloPlantaEl?.checked) : false;
     const limite30d = Date.now() - 30 * 86400000;
 
-    // Índice rápido de catálogo por id y por código
     const prodPorId = new Map();
     const prodPorCodigo = new Map();
     for (const p of catalogo) {
@@ -179,7 +227,6 @@ export async function mount(root, state) {
       if (cod && !prodPorCodigo.has(cod)) prodPorCodigo.set(cod, p);
     }
 
-    // Acumular ventas válidas de los últimos 30 días (ignorando anuladas)
     const ventasPorProd = new Map();
     let notasValidas30d = 0;
 
@@ -201,17 +248,21 @@ export async function mount(root, state) {
         }
         if (!pid) continue;
 
+        const ventaLinea = cant * Number(it.precioUsd || 0);
+        const costoLinea = cant * Number(it.costoUsd || 0);
+        const utilLinea = ventaLinea - costoLinea;
+
         const rec = ventasPorProd.get(pid) || {
           vendidos30d: 0,
-          vendidosAlmacen30d: 0,
-          vendidosPlanta30d: 0,
+          ventasUsd30d: 0,
+          utilidadUsd30d: 0,
           frecuenciaNotas: 0,
           ultimaVentaValidaTs: 0
         };
 
         rec.vendidos30d += cant;
-        if (it.origen === "planta") rec.vendidosPlanta30d += cant;
-        else rec.vendidosAlmacen30d += cant;
+        rec.ventasUsd30d = Number((rec.ventasUsd30d + ventaLinea).toFixed(2));
+        rec.utilidadUsd30d = Number((rec.utilidadUsd30d + utilLinea).toFixed(2));
         if (!vistosEnEstaNota.has(pid)) {
           rec.frecuenciaNotas += 1;
           vistosEnEstaNota.add(pid);
@@ -224,20 +275,28 @@ export async function mount(root, state) {
 
     const pedir = [];
     const agotados_planta = [];
+    const estancado = [];
     const mantener = [];
     const sin_movimiento = [];
 
     for (const p of catalogo) {
-      if (provSel && String(p.proveedor || "").trim() !== provSel) continue;
+      if (filtroSel) {
+        const valCampo = usaDobleInventario
+          ? String(p.proveedor || "").trim().toUpperCase()
+          : String(p.categoria || "").trim().toUpperCase();
+        if (valCampo !== filtroSel) continue;
+      }
       if (q) {
-        const txt = normalizarTexto(`${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.proveedor || ""}`);
+        const txt = normalizarTexto(
+          `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.categoria || ""} ${p.proveedor || ""}`
+        );
         if (!txt.includes(q)) continue;
       }
 
       const v = ventasPorProd.get(p.id) || {
         vendidos30d: 0,
-        vendidosAlmacen30d: 0,
-        vendidosPlanta30d: 0,
+        ventasUsd30d: 0,
+        utilidadUsd30d: 0,
         frecuenciaNotas: 0,
         ultimaVentaValidaTs: 0
       };
@@ -246,38 +305,60 @@ export async function mount(root, state) {
       const stockPlanta = Math.max(0, Number(p.stockPlanta || 0));
       const plantaSinStock = Boolean(p.plantaSinStock);
       const costoUsd = Math.max(0, Number(p.costoUsd || 0));
+      const precioFijo = Number(p.precioVentaFijoUsd || 0);
+      const precioVentaRef = precioFijo > 0 ? precioFijo : Number((costoUsd * fDetal).toFixed(2));
+      const gananciaUnitRef = Math.max(0, Number((precioVentaRef - costoUsd).toFixed(2)));
+      const capitalCongeladoUsd = Number((stockAlmacen * costoUsd).toFixed(2));
 
       const ritmoDiario = v.vendidos30d / 30;
       const objetivoUnidades = v.vendidos30d > 0 ? Math.ceil(ritmoDiario * diasCob) : 0;
       const pedirNecesario = Math.max(0, objetivoUnidades - stockAlmacen);
       const diasStockActual = ritmoDiario > 0 ? Number((stockAlmacen / ritmoDiario).toFixed(1)) : null;
 
-      let sugeridoBase = 0;
-      let motivo = "";
-
       if (v.vendidos30d <= 0) {
-        motivo = stockAlmacen > 0
-          ? `Sin ventas en los últimos 30 días (${stockAlmacen} und en Almacén). No requiere reposición.`
-          : `Sin ventas registradas en los últimos 30 días.`;
-        sin_movimiento.push({
-          ...p,
-          ...v,
-          stockAlmacen,
-          stockPlanta,
-          plantaSinStock,
-          costoUsd,
-          ritmoDiario,
-          objetivoUnidades,
-          pedirNecesario: 0,
-          pedirFinal: 0,
-          diasStockActual,
-          motivo
-        });
+        if (!usaDobleInventario && stockAlmacen > 0) {
+          estancado.push({
+            ...p,
+            ...v,
+            stockAlmacen,
+            stockPlanta,
+            plantaSinStock,
+            costoUsd,
+            precioVentaRef,
+            gananciaUnitRef,
+            capitalCongeladoUsd,
+            ritmoDiario: 0,
+            objetivoUnidades: 0,
+            pedirNecesario: 0,
+            pedirFinal: 0,
+            diasStockActual: null,
+            motivo: `Tienes ${stockAlmacen} und sin vender en 30 días ($${capitalCongeladoUsd.toFixed(2)} de capital congelado). No volver a pedir; conviene liquidar o promocionar.`
+          });
+        } else {
+          sin_movimiento.push({
+            ...p,
+            ...v,
+            stockAlmacen,
+            stockPlanta,
+            plantaSinStock,
+            costoUsd,
+            precioVentaRef,
+            gananciaUnitRef,
+            capitalCongeladoUsd,
+            ritmoDiario: 0,
+            objetivoUnidades: 0,
+            pedirNecesario: 0,
+            pedirFinal: 0,
+            diasStockActual: null,
+            motivo: stockAlmacen > 0
+              ? `Sin ventas en los últimos 30 días (${stockAlmacen} und en Almacén). No requiere reposición.`
+              : `Agotado (0 stock) y sin ventas registradas en los últimos 30 días.`
+          });
+        }
         continue;
       }
 
       if (pedirNecesario <= 0) {
-        motivo = `Stock saludable: vendiste ${v.vendidos30d} und en 30 días y tus ${stockAlmacen} und en Almacén cubren ${diasStockActual} días (meta: ${diasCob}d).`;
         mantener.push({
           ...p,
           ...v,
@@ -285,19 +366,20 @@ export async function mount(root, state) {
           stockPlanta,
           plantaSinStock,
           costoUsd,
+          precioVentaRef,
+          gananciaUnitRef,
+          capitalCongeladoUsd,
           ritmoDiario,
           objetivoUnidades,
           pedirNecesario: 0,
           pedirFinal: 0,
           diasStockActual,
-          motivo
+          motivo: `Stock saludable: vendiste ${v.vendidos30d} und en 30 días y tus ${stockAlmacen} und actuales cubren ~${diasStockActual} días (meta: ${diasCob}d).`
         });
         continue;
       }
 
-      // Tiene demanda real (vendidos30d > 0) y falta stock en Almacén (pedirNecesario > 0)
-      if (soloDispPlanta && !plantaSinStock && stockPlanta <= 0) {
-        motivo = `Necesitas ${pedirNecesario} und para cubrir ${diasCob} días (vendiste ${v.vendidos30d} und en 30d y tienes ${stockAlmacen} en Almacén), pero Planta reporta 0 disponibles.`;
+      if (usaDobleInventario && soloDispPlanta && !plantaSinStock && stockPlanta <= 0) {
         agotados_planta.push({
           ...p,
           ...v,
@@ -305,17 +387,20 @@ export async function mount(root, state) {
           stockPlanta,
           plantaSinStock,
           costoUsd,
+          precioVentaRef,
+          gananciaUnitRef,
+          capitalCongeladoUsd,
           ritmoDiario,
           objetivoUnidades,
           pedirNecesario,
           pedirFinal: 0,
           diasStockActual,
-          motivo
+          motivo: `Necesitas ${pedirNecesario} und para cubrir ${diasCob} días (vendiste ${v.vendidos30d} und en 30d y tienes ${stockAlmacen} en Almacén), pero Planta reporta 0 disponibles.`
         });
         continue;
       }
 
-      sugeridoBase = soloDispPlanta && !plantaSinStock
+      const sugeridoBase = usaDobleInventario && soloDispPlanta && !plantaSinStock
         ? Math.min(pedirNecesario, stockPlanta)
         : pedirNecesario;
 
@@ -323,15 +408,28 @@ export async function mount(root, state) {
         ? Math.max(0, Number(cantPedirManual.get(p.id)))
         : sugeridoBase;
 
-      const limitadoPorPlanta = !plantaSinStock && stockPlanta > 0 && stockPlanta < pedirNecesario;
-      motivo = `Vendiste ${v.vendidos30d} und en 30 días (${v.frecuenciaNotas} nota${v.frecuenciaNotas === 1 ? "" : "s"}). Almacén actual: ${stockAlmacen} und (~${diasStockActual}d). Necesitas ${pedirNecesario} und para ${diasCob}d` +
-        (plantaSinStock
-          ? ` (lista sin stock: confirmar disponibilidad con el proveedor).`
-          : limitadoPorPlanta
-            ? ` (topado a ${stockPlanta} und disponibles en Planta).`
-            : stockPlanta <= 0
-              ? ` (Planta en 0: consultar proveedor).`
-              : `.`);
+      const subtotalUsd = Number((cantEditada * costoUsd).toFixed(2));
+      const gananciaProyectadaUsd = Number((cantEditada * gananciaUnitRef).toFixed(2));
+      const esQuiebreUrgente = stockAlmacen <= 0;
+      const scorePrioridad = (v.utilidadUsd30d > 0 ? v.utilidadUsd30d : v.vendidos30d * Math.max(1, gananciaUnitRef)) * (esQuiebreUrgente ? 1.5 : 1);
+
+      let motivo = "";
+      if (usaDobleInventario) {
+        const limitadoPorPlanta = !plantaSinStock && stockPlanta > 0 && stockPlanta < pedirNecesario;
+        motivo = `Vendiste ${v.vendidos30d} und en 30 días (${v.frecuenciaNotas} nota${v.frecuenciaNotas === 1 ? "" : "s"}). Almacén actual: ${stockAlmacen} und (~${diasStockActual}d). Necesitas ${pedirNecesario} und para ${diasCob}d` +
+          (plantaSinStock
+            ? ` (lista sin stock: confirmar disponibilidad con el proveedor).`
+            : limitadoPorPlanta
+              ? ` (topado a ${stockPlanta} und disponibles en Planta).`
+              : stockPlanta <= 0
+                ? ` (Planta en 0: consultar proveedor).`
+                : `.`);
+      } else {
+        const tagUrgencia = esQuiebreUrgente
+          ? "🚨 Agotado hoy con demanda activa."
+          : `Quedan ${stockAlmacen} und (~${diasStockActual} días de cobertura).`;
+        motivo = `${tagUrgencia} Vendiste ${v.vendidos30d} und en 30d (utilidad real: $${v.utilidadUsd30d.toFixed(2)}). Reponer ${pedirNecesario} und cubre ${diasCob}d y proyecta +$${Number((pedirNecesario * gananciaUnitRef).toFixed(2)).toFixed(2)} de ganancia.`;
+      }
 
       pedir.push({
         ...p,
@@ -340,30 +438,44 @@ export async function mount(root, state) {
         stockPlanta,
         plantaSinStock,
         costoUsd,
+        precioVentaRef,
+        gananciaUnitRef,
+        capitalCongeladoUsd,
         ritmoDiario,
         objetivoUnidades,
         pedirNecesario,
         sugeridoBase,
         pedirFinal: cantEditada,
-        subtotalUsd: Number((cantEditada * costoUsd).toFixed(2)),
+        subtotalUsd,
+        gananciaProyectadaUsd,
+        esQuiebreUrgente,
+        scorePrioridad,
         diasStockActual,
-        limitadoPorPlanta,
         motivo
       });
     }
 
-    // Ordenar listas por relevancia
-    pedir.sort((a, b) => b.vendidos30d - a.vendidos30d || b.pedirNecesario - a.pedirNecesario);
+    if (usaDobleInventario) {
+      pedir.sort((a, b) => b.vendidos30d - a.vendidos30d || b.pedirNecesario - a.pedirNecesario);
+    } else {
+      pedir.sort((a, b) => b.scorePrioridad - a.scorePrioridad || b.vendidos30d - a.vendidos30d);
+    }
     agotados_planta.sort((a, b) => b.vendidos30d - a.vendidos30d || b.pedirNecesario - a.pedirNecesario);
+    estancado.sort((a, b) => b.capitalCongeladoUsd - a.capitalCongeladoUsd || b.stockAlmacen - a.stockAlmacen);
     mantener.sort((a, b) => b.vendidos30d - a.vendidos30d);
     sin_movimiento.sort((a, b) => b.stockAlmacen - a.stockAlmacen || (a.descripcion || "").localeCompare(b.descripcion || "", "es"));
 
-    analisisActual = { pedir, agotados_planta, mantener, sin_movimiento };
+    analisisActual = { pedir, agotados_planta, estancado, mantener, sin_movimiento };
 
-    // KPIs y explicación general
     const totalUndPedir = pedir.reduce((acc, x) => acc + Number(x.pedirFinal || 0), 0);
     const inversionEstimadaUsd = Number(
       pedir.reduce((acc, x) => acc + Number(x.pedirFinal || 0) * Number(x.costoUsd || 0), 0).toFixed(2)
+    );
+    const gananciaProyPedidoUsd = Number(
+      pedir.reduce((acc, x) => acc + Number(x.pedirFinal || 0) * Number(x.gananciaUnitRef || 0), 0).toFixed(2)
+    );
+    const totalCapitalEstancadoUsd = Number(
+      estancado.reduce((acc, x) => acc + Number(x.capitalCongeladoUsd || 0), 0).toFixed(2)
     );
     const totalVendidosGrupo = [...pedir, ...agotados_planta, ...mantener].reduce(
       (acc, x) => acc + Number(x.vendidos30d || 0),
@@ -372,39 +484,80 @@ export async function mount(root, state) {
     const top1 = [...pedir, ...agotados_planta, ...mantener].sort((a, b) => b.vendidos30d - a.vendidos30d)[0];
 
     root.querySelector("#cntTabPedir").textContent = String(pedir.length);
-    root.querySelector("#cntTabAgotados").textContent = String(agotados_planta.length);
+    if (usaDobleInventario) {
+      root.querySelector("#cntTabAgotados").textContent = String(agotados_planta.length);
+    } else {
+      root.querySelector("#cntTabEstancado").textContent = String(estancado.length);
+    }
     root.querySelector("#cntTabMantener").textContent = String(mantener.length);
     root.querySelector("#cntTabSinMov").textContent = String(sin_movimiento.length);
 
-    const ambitoTxt = provSel ? `del proveedor <strong>${escaparHtml(provSel)}</strong>` : "de todos los proveedores";
-    root.querySelector("#txtExplicacionSug").innerHTML =
-      notasValidas30d === 0
-        ? `Aún no hay ventas válidas registradas en los últimos 30 días. Cuando factures notas en Caja, aquí verás automáticamente qué reponer y cuánto invertir.`
-        : `Se analizaron <strong>${notasValidas30d} nota(s) válida(s)</strong> de los últimos 30 días (${totalVendidosGrupo} und vendidas ${ambitoTxt}) para proyectar <strong>${diasCob} días</strong> de inventario. ` +
-          `Se sugiere pedir <strong>${pedir.length} producto(s)</strong> (${totalUndPedir} und por <strong>$${inversionEstimadaUsd.toFixed(2)}</strong> costo)` +
-          (agotados_planta.length
-            ? `, hay <strong>${agotados_planta.length} producto(s) con demanda pero agotados en Planta</strong>`
-            : "") +
-          (top1 ? ` y tu producto de mayor rotación es <strong>${escaparHtml(top1.codigo)}</strong> (${top1.vendidos30d} und vendidas).` : ".");
+    if (usaDobleInventario) {
+      const ambitoTxt = filtroSel ? `del proveedor <strong>${escaparHtml(filtroSel)}</strong>` : "de todos los proveedores";
+      root.querySelector("#txtExplicacionSug").innerHTML =
+        notasValidas30d === 0
+          ? `Aún no hay ventas válidas registradas en los últimos 30 días. Cuando factures notas en Caja, aquí verás automáticamente qué reponer y cuánto invertir.`
+          : `Se analizaron <strong>${notasValidas30d} nota(s) válida(s)</strong> de los últimos 30 días (${totalVendidosGrupo} und vendidas ${ambitoTxt}) para proyectar <strong>${diasCob} días</strong> de inventario. ` +
+            `Se sugiere pedir <strong>${pedir.length} producto(s)</strong> (${totalUndPedir} und por <strong>$${inversionEstimadaUsd.toFixed(2)}</strong> costo)` +
+            (agotados_planta.length ? `, hay <strong>${agotados_planta.length} producto(s) agotados en Planta</strong>` : "") +
+            (top1 ? ` y tu mayor rotación es <strong>${escaparHtml(top1.codigo)}</strong> (${top1.vendidos30d} und).` : ".");
 
-    root.querySelector("#kpiGridSug").innerHTML = `
-      <div class="bg-white rounded-xl border border-slate-200 p-2.5">
-        <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión Est. Pedido</div>
-        <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${inversionEstimadaUsd.toFixed(2)}</div>
-      </div>
-      <div class="bg-white rounded-xl border border-slate-200 p-2.5">
-        <div class="text-[10px] font-extrabold uppercase text-slate-400">Unidades a Pedir</div>
-        <div class="font-mono-ve text-sm font-extrabold text-emerald-700">${totalUndPedir} und</div>
-      </div>
-      <div class="bg-white rounded-xl border border-slate-200 p-2.5">
-        <div class="text-[10px] font-extrabold uppercase text-slate-400">Agotados en Planta</div>
-        <div class="font-mono-ve text-sm font-extrabold text-rose-700">${agotados_planta.length} ítems</div>
-      </div>
-      <div class="bg-white rounded-xl border border-slate-200 p-2.5">
-        <div class="text-[10px] font-extrabold uppercase text-slate-400">Stock Saludable</div>
-        <div class="font-mono-ve text-sm font-extrabold text-sky-900">${mantener.length} ítems</div>
-      </div>
-    `;
+      root.querySelector("#kpiGridSug").innerHTML = `
+        <div class="bg-white rounded-xl border border-slate-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión Est. Pedido</div>
+          <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${inversionEstimadaUsd.toFixed(2)}</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Unidades a Pedir</div>
+          <div class="font-mono-ve text-sm font-extrabold text-emerald-700">${totalUndPedir} und</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Agotados en Planta</div>
+          <div class="font-mono-ve text-sm font-extrabold text-rose-700">${agotados_planta.length} ítems</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Stock Saludable</div>
+          <div class="font-mono-ve text-sm font-extrabold text-sky-900">${mantener.length} ítems</div>
+        </div>
+      `;
+    } else {
+      const bannerPres = root.querySelector("#bannerPresupuestoActivo");
+      if (presupuestoAplicadoInfo) {
+        root.querySelector("#txtPresupuestoActivo").textContent = presupuestoAplicadoInfo;
+        bannerPres?.classList.remove("hidden");
+      } else {
+        bannerPres?.classList.add("hidden");
+      }
+
+      const topLabel = top1 ? `${top1.descripcion}${top1.talla ? ` T${top1.talla}` : ""}` : "";
+      root.querySelector("#txtExplicacionSug").innerHTML =
+        notasValidas30d === 0
+          ? `Aún no hay ventas válidas registradas en los últimos 30 días. En cuanto factures en Caja, el sistema te dirá exactamente en qué modelos y tallas conviene reinvertir tu capital.`
+          : `Con base en <strong>${notasValidas30d} venta(s)</strong> (${totalVendidosGrupo} und) de los últimos 30 días para cubrir <strong>${diasCob} días</strong>: conviene invertir <strong>$${inversionEstimadaUsd.toFixed(2)}</strong> en <strong>${totalUndPedir} und</strong> (ganancia proyectada: <strong class="text-emerald-700">+$${gananciaProyPedidoUsd.toFixed(2)}</strong>). ` +
+            (totalCapitalEstancadoUsd > 0
+              ? `Tienes <strong class="text-rose-700">$${totalCapitalEstancadoUsd.toFixed(2)} congelados</strong> en ${estancado.length} variante(s) sin movimiento — evita recomprar esos modelos hasta rotarlos.`
+              : "") +
+            (top1 ? ` Mayor rotación: <strong>${escaparHtml(topLabel)}</strong> (${top1.vendidos30d} und).` : "");
+
+      root.querySelector("#kpiGridSug").innerHTML = `
+        <div class="bg-white rounded-xl border border-slate-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión del Pedido</div>
+          <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${inversionEstimadaUsd.toFixed(2)}</div>
+        </div>
+        <div class="bg-white rounded-xl border border-emerald-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-emerald-700">Ganancia Proyectada</div>
+          <div class="font-mono-ve text-sm font-extrabold text-emerald-700">+$${gananciaProyPedidoUsd.toFixed(2)}</div>
+        </div>
+        <div class="bg-white rounded-xl border border-rose-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-rose-700">Capital Estancado (30d)</div>
+          <div class="font-mono-ve text-sm font-extrabold text-rose-700">$${totalCapitalEstancadoUsd.toFixed(2)}</div>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-2.5">
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Unidades a Pedir</div>
+          <div class="font-mono-ve text-sm font-extrabold text-sky-900">${totalUndPedir} und</div>
+        </div>
+      `;
+    }
   }
 
   function actualizarTabsUI() {
@@ -425,53 +578,70 @@ export async function mount(root, state) {
       const vacios = {
         pedir: "No hay productos sugeridos para pedir con los filtros actuales.",
         agotados_planta: "No hay productos con demanda agotados en Planta.",
+        estancado: "¡Excelente! No tienes capital estancado sin ventas en los últimos 30 días.",
         mantener: "No hay productos en estado de stock saludable en este filtro.",
-        sin_movimiento: "No hay productos sin movimiento en este filtro."
+        sin_movimiento: "No hay productos agotados sin movimiento en este filtro."
       };
-      listaEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">${vacios[tabActiva]}</div>`;
+      listaEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">${vacios[tabActiva] || "Sin registros."}</div>`;
       return;
     }
 
     const mostrarInputPedir = tabActiva === "pedir";
-    const mostrarInputPlanta = tabActiva === "pedir" || tabActiva === "agotados_planta";
+    const mostrarInputPlanta = usaDobleInventario && (tabActiva === "pedir" || tabActiva === "agotados_planta");
 
     listaEl.innerHTML = items.slice(0, 150).map((it) => {
-      const bloquePlanta = it.plantaSinStock
+      let bloquePlanta = "";
+      if (usaDobleInventario) {
+        bloquePlanta = it.plantaSinStock
+          ? `
+            <div class="text-center px-2.5 py-1 rounded-lg bg-sky-50/70 border border-sky-200">
+              <div class="text-[9px] font-extrabold uppercase text-sky-800">Planta</div>
+              <div class="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">Sin stock</div>
+            </div>
+          `
+          : (mostrarInputPlanta
+              ? `
+                <div class="text-center px-2 py-1 rounded-lg bg-sky-50/70 border border-sky-200">
+                  <label class="text-[9px] font-extrabold uppercase text-sky-900 block">Planta Real</label>
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    value="${it.stockPlanta}"
+                    title="Al cambiar este número se guarda en tu catálogo para Caja y Cotizaciones"
+                    class="inp-planta-real w-14 bg-white border border-sky-300 rounded-md px-1 py-0.5 text-xs font-mono-ve font-extrabold text-center text-sky-950"
+                  />
+                </div>
+              `
+              : `
+                <div class="text-center px-2 py-1 rounded-lg bg-sky-50/50 border border-sky-200">
+                  <div class="text-[9px] font-extrabold uppercase text-sky-800">Planta</div>
+                  <div class="font-mono-ve text-xs font-extrabold text-sky-900">${it.stockPlanta}</div>
+                </div>
+              `);
+      }
+
+      const bloqueEstancado = !usaDobleInventario && tabActiva === "estancado"
         ? `
-          <div class="text-center px-2.5 py-1 rounded-lg bg-sky-50/70 border border-sky-200">
-            <div class="text-[9px] font-extrabold uppercase text-sky-800">Planta</div>
-            <div class="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">Sin stock</div>
+          <div class="text-right px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200">
+            <div class="text-[9px] font-extrabold uppercase text-rose-700">Congelado</div>
+            <div class="font-mono-ve text-xs font-extrabold text-rose-800">$${Number(it.capitalCongeladoUsd || 0).toFixed(2)}</div>
           </div>
         `
-        : (mostrarInputPlanta
-            ? `
-              <div class="text-center px-2 py-1 rounded-lg bg-sky-50/70 border border-sky-200">
-                <label class="text-[9px] font-extrabold uppercase text-sky-900 block">Planta Real</label>
-                <input
-                  type="number"
-                  inputmode="numeric"
-                  min="0"
-                  value="${it.stockPlanta}"
-                  title="Al cambiar este número se guarda en tu catálogo para Caja y Cotizaciones"
-                  class="inp-planta-real w-14 bg-white border border-sky-300 rounded-md px-1 py-0.5 text-xs font-mono-ve font-extrabold text-center text-sky-950"
-                />
-              </div>
-            `
-            : `
-              <div class="text-center px-2 py-1 rounded-lg bg-sky-50/50 border border-sky-200">
-                <div class="text-[9px] font-extrabold uppercase text-sky-800">Planta</div>
-                <div class="font-mono-ve text-xs font-extrabold text-sky-900">${it.stockPlanta}</div>
-              </div>
-            `);
+        : "";
 
       return `
-        <div class="ve-card p-3.5 space-y-2" data-pid="${encodeURIComponent(it.id)}">
+        <div class="ve-card p-3.5 space-y-2 ${!usaDobleInventario && it.esQuiebreUrgente && tabActiva === "pedir" ? "border-rose-300 bg-rose-50/20" : ""}" data-pid="${encodeURIComponent(it.id)}">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="font-mono-ve text-xs font-extrabold text-slate-950">${escaparHtml(it.codigo || it.id)}</span>
-                ${it.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(it.proveedor)}</span>` : ""}
+                ${it.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(it.talla)}</span>` : ""}
+                ${it.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(it.colorProducto)}</span>` : ""}
+                ${usaDobleInventario && it.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(it.proveedor)}</span>` : ""}
+                ${!usaDobleInventario && it.categoria && it.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(it.categoria)}</span>` : ""}
                 <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${it.costoUsd.toFixed(2)}</span>
+                ${!usaDobleInventario ? `<span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">Venta: $${it.precioVentaRef.toFixed(2)}</span>` : ""}
                 ${it.vendidos30d > 0 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">Vendidos 30d: ${it.vendidos30d}</span>` : ""}
               </div>
               <div class="text-xs font-bold text-slate-800 mt-0.5">${escaparHtml(it.descripcion || "")}</div>
@@ -480,11 +650,12 @@ export async function mount(root, state) {
 
             <div class="flex flex-wrap items-center gap-2 shrink-0">
               <div class="text-center px-2 py-1 rounded-lg bg-slate-50 border border-slate-200">
-                <div class="text-[9px] font-extrabold uppercase text-slate-400">Almacén</div>
+                <div class="text-[9px] font-extrabold uppercase text-slate-400">${usaDobleInventario ? "Almacén" : "Stock"}</div>
                 <div class="font-mono-ve text-xs font-extrabold ${it.stockAlmacen > 0 ? "text-emerald-700" : "text-rose-600"}">${it.stockAlmacen}</div>
               </div>
 
               ${bloquePlanta}
+              ${bloqueEstancado}
 
               ${mostrarInputPedir ? `
                 <div class="text-center px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-300">
@@ -497,9 +668,10 @@ export async function mount(root, state) {
                     class="inp-cant-pedir w-14 bg-white border border-emerald-400 rounded-md px-1 py-0.5 text-xs font-mono-ve font-extrabold text-center text-emerald-950"
                   />
                 </div>
-                <div class="text-right min-w-[68px]">
-                  <div class="text-[9px] font-extrabold uppercase text-slate-400">Subtotal</div>
+                <div class="text-right min-w-[74px]">
+                  <div class="text-[9px] font-extrabold uppercase text-slate-400">Inversión</div>
                   <div class="txt-sub-pedir font-mono-ve text-xs font-extrabold text-slate-950">$${Number(it.subtotalUsd || 0).toFixed(2)}</div>
+                  ${!usaDobleInventario ? `<div class="txt-gan-pedir font-mono-ve text-[10px] font-bold text-emerald-700">+$${Number(it.gananciaProyectadaUsd || 0).toFixed(2)}</div>` : ""}
                 </div>
               ` : ""}
             </div>
@@ -508,13 +680,62 @@ export async function mount(root, state) {
         </div>
       `;
     }).join("") +
-    (items.length > 150 ? `<div class="text-[11px] text-center text-slate-400 font-bold py-2">Mostrando 150 de ${items.length}. Usa el filtro por proveedor o el buscador.</div>` : "");
+    (items.length > 150 ? `<div class="text-[11px] text-center text-slate-400 font-bold py-2">Mostrando 150 de ${items.length}. Usa el filtro o el buscador.</div>` : "");
   }
 
   function recalcularYRenderizar() {
     if (!root.isConnected) return;
     calcularAnalisis();
     renderLista();
+  }
+
+  if (!usaDobleInventario) {
+    root.querySelector("#btnAplicarPresupuesto")?.addEventListener("click", () => {
+      const maxPresupuesto = Number(parseFloat(presupuestoEl?.value || "0") || 0);
+      if (maxPresupuesto <= 0) {
+        return alert("Ingresa un presupuesto en USD mayor a 0 (ej. 1500).");
+      }
+
+      cantPedirManual.clear();
+      calcularAnalisis();
+      const candidatos = analisisActual.pedir || [];
+      if (!candidatos.length) {
+        return alert("No hay productos sugeridos en 'Reponer / Invertir' para distribuir el presupuesto.");
+      }
+
+      let restante = maxPresupuesto;
+      let totalUndsAsig = 0;
+      let totalProdsAsig = 0;
+
+      for (const it of candidatos) {
+        const costo = Number(it.costoUsd || 0);
+        const deseado = Math.max(0, Number(it.pedirNecesario || 0));
+        if (costo <= 0 || deseado <= 0) {
+          cantPedirManual.set(it.id, 0);
+          continue;
+        }
+        const maxPuede = Math.floor(restante / costo);
+        const asignar = Math.min(deseado, maxPuede);
+        cantPedirManual.set(it.id, asignar);
+        if (asignar > 0) {
+          restante = Number((restante - asignar * costo).toFixed(2));
+          totalUndsAsig += asignar;
+          totalProdsAsig++;
+        }
+      }
+
+      const invertido = Number((maxPresupuesto - restante).toFixed(2));
+      presupuestoAplicadoInfo = `💰 Presupuesto de $${maxPresupuesto.toFixed(2)} distribuido: $${invertido.toFixed(2)} en ${totalProdsAsig} variante(s) (${totalUndsAsig} und) priorizando mayor ganancia y urgencia.`;
+      tabActiva = "pedir";
+      recalcularYRenderizar();
+    });
+
+    root.querySelector("#btnResetPresupuesto")?.addEventListener("click", () => {
+      cantPedirManual.clear();
+      presupuestoAplicadoInfo = "";
+      if (presupuestoEl) presupuestoEl.value = "";
+      recalcularYRenderizar();
+    });
   }
 
   listaEl.addEventListener("input", (e) => {
@@ -529,16 +750,18 @@ export async function mount(root, state) {
       if (item) {
         item.pedirFinal = val;
         item.subtotalUsd = Number((val * item.costoUsd).toFixed(2));
+        item.gananciaProyectadaUsd = Number((val * item.gananciaUnitRef).toFixed(2));
         const subEl = card.querySelector(".txt-sub-pedir");
         if (subEl) subEl.textContent = `$${item.subtotalUsd.toFixed(2)}`;
+        const ganEl = card.querySelector(".txt-gan-pedir");
+        if (ganEl) ganEl.textContent = `+$${item.gananciaProyectadaUsd.toFixed(2)}`;
       }
       calcularAnalisis();
     }
   });
 
-  // Guardar Planta Real directamente en Firestore para sincronizar con Caja y Cotizaciones
   listaEl.addEventListener("change", async (e) => {
-    if (!e.target.classList.contains("inp-planta-real")) return;
+    if (!usaDobleInventario || !e.target.classList.contains("inp-planta-real")) return;
     const card = e.target.closest("[data-pid]");
     if (!card) return;
     const pid = decodeURIComponent(card.dataset.pid || "");
@@ -562,11 +785,10 @@ export async function mount(root, state) {
       if (prod) prod.stockPlanta = nuevoStockPlanta;
       state.parchearStockCatalogo?.([{ id: pid, stockPlanta: nuevoStockPlanta }]);
 
-      // Recalcula sin pisar una cantidad manual salvo si superaba la nueva Planta real
       if (
         !prod?.plantaSinStock &&
         cantPedirManual.has(pid) &&
-        soloPlantaEl.checked &&
+        soloPlantaEl?.checked &&
         cantPedirManual.get(pid) > nuevoStockPlanta
       ) {
         cantPedirManual.set(pid, nuevoStockPlanta);
@@ -588,47 +810,82 @@ export async function mount(root, state) {
   root.querySelector("#btnExportarPedidoExcel").addEventListener("click", async () => {
     const listaExport = (analisisActual.pedir || []).filter((x) => Number(x.pedirFinal || 0) > 0);
     if (!listaExport.length) {
-      return alert("No hay productos con cantidad mayor a 0 en 'Pedir Hoy' para exportar.");
+      return alert("No hay productos con cantidad mayor a 0 para exportar.");
     }
 
     try {
       const XLSX = await cargarSheetJS();
-      const filas = listaExport.map((it) => ({
-        Proveedor: it.proveedor || "GENERAL",
-        Codigo: it.codigo || it.id,
-        Descripcion: it.descripcion || "",
-        "Costo USD": Number(it.costoUsd.toFixed(2)),
-        "Vendidos 30d": it.vendidos30d,
-        "Stock Almacen": it.stockAlmacen,
-        "Planta Real": it.plantaSinStock ? "Sin stock" : it.stockPlanta,
-        "Cantidad a Pedir": it.pedirFinal,
-        "Subtotal Costo USD": Number((it.pedirFinal * it.costoUsd).toFixed(2))
-      }));
-
       const totalUnd = listaExport.reduce((acc, x) => acc + Number(x.pedirFinal || 0), 0);
       const totalCosto = Number(
         listaExport.reduce((acc, x) => acc + Number(x.pedirFinal || 0) * Number(x.costoUsd || 0), 0).toFixed(2)
       );
+      const totalGanProy = Number(
+        listaExport.reduce((acc, x) => acc + Number(x.pedirFinal || 0) * Number(x.gananciaUnitRef || 0), 0).toFixed(2)
+      );
 
-      filas.push({
-        Proveedor: "TOTAL",
-        Codigo: "",
-        Descripcion: `${listaExport.length} producto(s)`,
-        "Costo USD": "",
-        "Vendidos 30d": "",
-        "Stock Almacen": "",
-        "Planta Real": "",
-        "Cantidad a Pedir": totalUnd,
-        "Subtotal Costo USD": totalCosto
-      });
+      let filas = [];
+      if (usaDobleInventario) {
+        filas = listaExport.map((it) => ({
+          Proveedor: it.proveedor || "GENERAL",
+          Codigo: it.codigo || it.id,
+          Descripcion: it.descripcion || "",
+          "Costo USD": Number(it.costoUsd.toFixed(2)),
+          "Vendidos 30d": it.vendidos30d,
+          "Stock Almacen": it.stockAlmacen,
+          "Planta Real": it.plantaSinStock ? "Sin stock" : it.stockPlanta,
+          "Cantidad a Pedir": it.pedirFinal,
+          "Subtotal Costo USD": Number((it.pedirFinal * it.costoUsd).toFixed(2))
+        }));
+        filas.push({
+          Proveedor: "TOTAL",
+          Codigo: "",
+          Descripcion: `${listaExport.length} producto(s)`,
+          "Costo USD": "",
+          "Vendidos 30d": "",
+          "Stock Almacen": "",
+          "Planta Real": "",
+          "Cantidad a Pedir": totalUnd,
+          "Subtotal Costo USD": totalCosto
+        });
+      } else {
+        filas = listaExport.map((it) => ({
+          Categoria: it.categoria || "",
+          Marca: it.marca || "",
+          Modelo: it.descripcion || "",
+          Talla: it.talla || "",
+          Color: it.colorProducto || "",
+          Codigo: it.codigo || it.id,
+          "Costo USD": Number(it.costoUsd.toFixed(2)),
+          "Venta USD": Number(it.precioVentaRef.toFixed(2)),
+          "Vendidos 30d": it.vendidos30d,
+          "Stock Actual": it.stockAlmacen,
+          "Cantidad a Pedir": it.pedirFinal,
+          "Inversion Costo USD": Number((it.pedirFinal * it.costoUsd).toFixed(2)),
+          "Ganancia Proyectada USD": Number((it.pedirFinal * it.gananciaUnitRef).toFixed(2))
+        }));
+        filas.push({
+          Categoria: "TOTAL",
+          Marca: "",
+          Modelo: `${listaExport.length} variante(s)`,
+          Talla: "",
+          Color: "",
+          Codigo: "",
+          "Costo USD": "",
+          "Venta USD": "",
+          "Vendidos 30d": "",
+          "Stock Actual": "",
+          "Cantidad a Pedir": totalUnd,
+          "Inversion Costo USD": totalCosto,
+          "Ganancia Proyectada USD": totalGanProy
+        });
+      }
 
       const ws = XLSX.utils.json_to_sheet(filas);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Pedido Sugerido");
 
-      const provTag = (provEl.value || "TODOS").replace(/[^A-Z0-9]+/gi, "_");
-      const fechaHoy = obtenerFechaLocalIso();
-      XLSX.writeFile(wb, `Pedido_Sugerido_${provTag}_${fechaHoy}.xlsx`);
+      const tag = (provEl.value || "TODOS").replace(/[^A-Z0-9]+/gi, "_");
+      XLSX.writeFile(wb, `Pedido_Sugerido_${tag}_${obtenerFechaLocalIso()}.xlsx`);
     } catch (err) {
       alert("Error generando el Excel: " + err.message);
     }
@@ -636,14 +893,16 @@ export async function mount(root, state) {
 
   provEl.addEventListener("change", () => {
     cantPedirManual.clear();
+    presupuestoAplicadoInfo = "";
     recalcularYRenderizar();
   });
   cobEl.addEventListener("change", () => {
     cantPedirManual.clear();
+    presupuestoAplicadoInfo = "";
     recalcularYRenderizar();
   });
   busqEl.addEventListener("input", recalcularYRenderizar);
-  soloPlantaEl.addEventListener("change", recalcularYRenderizar);
+  soloPlantaEl?.addEventListener("change", recalcularYRenderizar);
   btnRecargarEl.addEventListener("click", () => cargarDatos(true));
 
   async function cargarDatos(forzar = false) {
@@ -666,7 +925,8 @@ export async function mount(root, state) {
       catalogo = listaCat;
       notas = snapNotas.docs.map((d) => ({ id: d.id, ...d.data() }));
       cantPedirManual.clear();
-      poblarProveedores();
+      presupuestoAplicadoInfo = "";
+      poblarSelectorFiltro();
       recalcularYRenderizar();
     } catch (err) {
       if (!root.isConnected) return;
