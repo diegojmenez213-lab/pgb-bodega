@@ -72,6 +72,7 @@ function tieneAbonosRegistrados(n) {
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
   const esModoCalzado = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
   );
@@ -82,7 +83,7 @@ export async function mount(root, state) {
     state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || esModoCalzado
   );
 
-  const lblAlm = esModoCalzado ? "Tienda" : "Almacén";
+  const lblAlm = usaDobleInventario ? (esModoCalzado ? "Tienda" : "Almacén") : "Inventario";
   const lblPla = esModoCalzado ? "Depósito" : "Planta";
 
   root.innerHTML = `
@@ -475,9 +476,11 @@ export async function mount(root, state) {
             <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(it.codigo || it.id)}</span>
             ${it.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(it.talla)}</span>` : ""}
             ${it.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(it.colorProducto)}</span>` : ""}
-            <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
-              it.origen === "planta" ? "bg-sky-100 text-sky-900" : "bg-emerald-100 text-emerald-800"
-            }">${(it.origen === "planta" ? lblPla : lblAlm).toUpperCase()}</span>
+            ${usaDobleInventario ? `
+              <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
+                it.origen === "planta" ? "bg-sky-100 text-sky-900" : "bg-emerald-100 text-emerald-800"
+              }">${(it.origen === "planta" ? lblPla : lblAlm).toUpperCase()}</span>
+            ` : ""}
           </div>
           <div class="text-[11px] font-semibold text-slate-600 truncate">${escaparHtml(it.descripcion || "")}</div>
         </div>
@@ -613,7 +616,8 @@ export async function mount(root, state) {
     const oldAlmPorProd = new Map();
     for (const oldIt of notaEnEdicion?.items || []) {
       const pid = oldIt.prodId || oldIt.id;
-      if (!pid || oldIt.origen !== "almacen") continue;
+      if (!pid) continue;
+      if (usaDobleInventario && oldIt.origen !== "almacen") continue;
       oldAlmPorProd.set(pid, (oldAlmPorProd.get(pid) || 0) + Number(oldIt.cantidad || 0));
     }
 
@@ -628,6 +632,17 @@ export async function mount(root, state) {
     for (const it of itemsEdicion) {
       const pid = it.prodId || it.id;
       const cant = Math.max(1, Number(it.cantidad || 1));
+
+      if (!usaDobleInventario) {
+        const disp = pid && dispAlmRestantePorProd.has(pid) ? dispAlmRestantePorProd.get(pid) : null;
+        if (disp !== null && cant > disp) {
+          avisosDivision.push(`${it.codigo || pid}: editando a ${cant} und (máximo disponible: ${disp} und)`);
+        }
+        if (disp !== null) dispAlmRestantePorProd.set(pid, Math.max(0, disp - cant));
+        itemsFinales.push({ ...it, cantidad: cant, origen: "almacen" });
+        continue;
+      }
+
       if (it.origen === "almacen" && pid && dispAlmRestantePorProd.has(pid)) {
         const disp = dispAlmRestantePorProd.get(pid);
         if (cant > disp) {
@@ -662,10 +677,10 @@ export async function mount(root, state) {
 
     const { itemsFinales, avisosDivision } = construirItemsEdicionClasificados();
     if (avisosDivision.length) {
-      const ok = confirm(
-        `Al aumentar cantidades se supera el stock físico de ${lblAlm}:\n\n• ${avisosDivision.join("\n• ")}\n\n¿Guardar dividiendo el excedente hacia ${lblPla}?`
-      );
-      if (!ok) return;
+      const msgDiv = usaDobleInventario
+        ? `Al aumentar cantidades se supera el stock físico de ${lblAlm}:\n\n• ${avisosDivision.join("\n• ")}\n\n¿Guardar dividiendo el excedente hacia ${lblPla}?`
+        : `⚠️ Stock registrado insuficiente:\n\n• ${avisosDivision.join("\n• ")}\n\nEl stock quedará en 0. ¿Guardar cambios de todas formas?`;
+      if (!confirm(msgDiv)) return;
     }
 
     const res = calcularResumenEdicion();
@@ -741,7 +756,7 @@ export async function mount(root, state) {
             const cant = Number(it.cantidad || 0);
             if (!pid || cant <= 0) continue;
             const rec = resumenProd.get(pid) || { oldAlm: 0, newAlm: 0, oldPla: 0, newPla: 0 };
-            if (it.origen === "almacen") rec[`${campo}Alm`] += cant;
+            if (!usaDobleInventario || it.origen === "almacen") rec[`${campo}Alm`] += cant;
             else rec[`${campo}Pla`] += cant;
             resumenProd.set(pid, rec);
           }
@@ -769,22 +784,20 @@ export async function mount(root, state) {
           const curPla = Number(pData.stockPlanta || 0);
           const curPed = Number(pData.pedidosPlantaCount || 0);
 
-          const nuevoAlm = curAlm + r.oldAlm - r.newAlm;
-          if (nuevoAlm < 0) {
+          const calcAlm = curAlm + r.oldAlm - r.newAlm;
+          if (usaDobleInventario && calcAlm < 0) {
             throw new Error(
               `Stock insuficiente en ${lblAlm} para ${pData.codigo || pid} (disponible para esta nota: ${curAlm + r.oldAlm} und).`
             );
           }
-
-          const deltaPla = r.oldPla - r.newPla;
-          const nuevoPla = Math.max(0, curPla + deltaPla);
-          const nuevoPed = Math.max(0, curPed - deltaPla);
+          const nuevoAlm = Math.max(0, calcAlm);
 
           const payloadProd = {};
           if (r.oldAlm !== r.newAlm) payloadProd.stockAlmacen = nuevoAlm;
-          if (r.oldPla !== r.newPla) {
-            payloadProd.stockPlanta = nuevoPla;
-            payloadProd.pedidosPlantaCount = nuevoPed;
+          if (usaDobleInventario && r.oldPla !== r.newPla) {
+            const deltaPla = r.oldPla - r.newPla;
+            payloadProd.stockPlanta = Math.max(0, curPla + deltaPla);
+            payloadProd.pedidosPlantaCount = Math.max(0, curPed - deltaPla);
           }
           if (Object.keys(payloadProd).length) {
             updatesProd.push({ pid, payloadProd });
@@ -1341,7 +1354,11 @@ export async function mount(root, state) {
     } else if (e.target.closest(".btn-pdf-nota")) {
       abrirDocumentoPDF("nota", nota, state);
     } else if (e.target.closest(".btn-anular-nota")) {
-      if (!confirm(`¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock de ${lblAlm}/${lblPla} y los saldos a favor aplicados.`)) return;
+      const msgAnular = usaDobleInventario
+        ? `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock de ${lblAlm}/${lblPla} y los saldos a favor aplicados.`
+        : `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock al inventario y los saldos a favor aplicados.`;
+      if (!confirm(msgAnular)) return;
+
       try {
         await runTransaction(db, async (tx) => {
           const nRef = doc(refs.notasEntrega(), nota.id);
@@ -1356,7 +1373,7 @@ export async function mount(root, state) {
             const cant = Number(it.cantidad || 0);
             if (!pid || cant <= 0) continue;
             const rec = revertPorProd.get(pid) || { alm: 0, pla: 0 };
-            if (it.origen === "almacen") rec.alm += cant;
+            if (!usaDobleInventario || it.origen === "almacen") rec.alm += cant;
             else rec.pla += cant;
             revertPorProd.set(pid, rec);
           }
@@ -1385,7 +1402,7 @@ export async function mount(root, state) {
             if (rec.alm > 0) {
               upd.stockAlmacen = Number(pData.stockAlmacen || 0) + rec.alm;
             }
-            if (rec.pla > 0) {
+            if (usaDobleInventario && rec.pla > 0) {
               upd.stockPlanta = Number(pData.stockPlanta || 0) + rec.pla;
               upd.pedidosPlantaCount = Math.max(0, Number(pData.pedidosPlantaCount || 0) - rec.pla);
             }
