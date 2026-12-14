@@ -682,7 +682,7 @@ export async function mount(root, state) {
             <button id="btnCerrarPanelExcel" type="button" class="text-xs font-bold text-slate-500 cursor-pointer">✕</button>
           </div>
           <div class="flex flex-col sm:flex-row gap-2">
-            <div class="relative flex-1">
+            <div class="relative flex-1 min-w-0">
               <input id="inpProveedorExcel" type="text" autocomplete="off" placeholder="Escribe el nombre del proveedor o catálogo..." class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none focus:border-slate-950" />
               <div id="sugerenciasProv" class="hidden mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-40 overflow-y-auto divide-y divide-slate-100"></div>
             </div>
@@ -773,18 +773,18 @@ export async function mount(root, state) {
     </div>
 
     <!-- Modal 1: Crear ubicación -->
-    <div id="modalCrearUbic" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
-      <div class="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div>
+    <div id="modalCrearUbic" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-3 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-3 overflow-hidden" style="max-height:calc(100dvh - 24px);">
+        <div class="flex items-center justify-between gap-2 shrink-0">
+          <div class="min-w-0">
             <h3 class="text-sm font-extrabold text-slate-950">Crear Nueva Ubicación</h3>
             <p class="text-[11px] text-slate-500">Clasifica por estante, fila, pasillo o anaquel.</p>
           </div>
-          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
         <div>
           <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Nombre de la ubicación</label>
-          <input id="inpNombreNuevaUbic" type="text" maxlength="60" placeholder="Ej: Estante 1 - Fila 3" class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 text-xs font-extrabold uppercase outline-none" />
+          <input id="inpNombreNuevaUbic" type="text" maxlength="60" placeholder="Ej: Estante 1 - Fila 3" class="w-full min-w-0 bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 text-xs font-extrabold uppercase outline-none" />
         </div>
         <div class="flex flex-col sm:flex-row gap-2 pt-1">
           <button id="btnGuardarUbicYAnadir" type="button" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">Crear y añadir productos →</button>
@@ -794,20 +794,20 @@ export async function mount(root, state) {
     </div>
 
     <!-- Modal 2: Mover ubicación -->
-    <div id="modalMoverUbic" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
-      <div class="bg-white w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2">
+    <div id="modalMoverUbic" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-3 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full max-w-md flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
+        <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
           <div class="min-w-0">
             <h3 class="text-sm font-extrabold text-slate-950">Mover a ubicación</h3>
             <p id="subModalMover" class="text-[11px] font-semibold text-slate-600 truncate mt-0.5"></p>
           </div>
           <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
-        <div class="p-4 space-y-3 overflow-y-auto flex-1">
+        <div class="p-4 space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-h-0">
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">+ Nueva ubicación (crear y mover)</div>
             <div class="flex gap-1.5">
-              <input id="inpNuevaUbicMover" type="text" maxlength="60" placeholder="Ej: Estante 1 - Fila 2" class="flex-1 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none" />
+              <input id="inpNuevaUbicMover" type="text" maxlength="60" placeholder="Ej: Estante 1 - Fila 2" class="flex-1 min-w-0 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none" />
               <button id="btnCrearYMoverModal" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shrink-0">Crear y mover</button>
             </div>
           </div>
@@ -820,27 +820,27 @@ export async function mount(root, state) {
     </div>
 
     <!-- Modal 3: Añadir productos a ubicación -->
-    <div id="modalAnadirProds" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
-      <div class="bg-white w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+    <div id="modalAnadirProds" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full max-w-2xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
+        <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div class="min-w-0">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Añadir productos a ubicación</div>
             <h3 id="titModalAnadirUbic" class="text-sm font-extrabold text-slate-950 truncate">📍 ---</h3>
           </div>
           <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
-        <div class="p-3 border-b border-slate-200 bg-slate-50 space-y-2">
+        <div class="p-3 border-b border-slate-200 bg-slate-50 space-y-2 shrink-0">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="busqModalAnadir" type="text" placeholder="Buscar código o descripción..." class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
-            <select id="provModalAnadir" class="bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
+            <input id="busqModalAnadir" type="text" placeholder="Buscar código o descripción..." class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+            <select id="provModalAnadir" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
           </div>
           <div class="flex flex-wrap items-center gap-4 text-[11px] font-bold text-slate-700">
             <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkModalSoloStock" type="checkbox" /> Solo con stock</label>
             <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkModalSoloSinUbic" type="checkbox" /> Solo sin ubicación</label>
           </div>
         </div>
-        <div id="listaModalAnadir" class="p-3 space-y-1.5 overflow-y-auto flex-1"></div>
-        <div class="p-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+        <div id="listaModalAnadir" class="p-3 space-y-1.5 overflow-y-auto overflow-x-hidden flex-1 min-h-0"></div>
+        <div class="p-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div class="text-xs font-extrabold text-slate-700"><span id="cntModalAnadirSel">0</span> seleccionado(s)</div>
           <div class="flex items-center gap-2">
             <button type="button" class="btn-cerrar-modal px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">Cancelar</button>
@@ -851,9 +851,9 @@ export async function mount(root, state) {
     </div>
 
     <!-- Modal 4: Leyenda colores Excel -->
-    <div id="modalColoresExcel" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
-      <div class="bg-white w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2">
+    <div id="modalColoresExcel" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full max-w-lg flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
+        <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
           <div class="min-w-0">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-800">Confirmar leyenda de colores</div>
             <h3 id="titModalColores" class="text-sm font-extrabold text-slate-950 truncate">Proveedor</h3>
@@ -861,8 +861,8 @@ export async function mount(root, state) {
           </div>
           <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
-        <div id="listaColoresExcel" class="p-4 space-y-2.5 overflow-y-auto flex-1"></div>
-        <div class="p-3.5 border-t border-slate-200 bg-slate-50 space-y-2.5">
+        <div id="listaColoresExcel" class="p-3.5 sm:p-4 space-y-2.5 overflow-y-auto overflow-x-hidden flex-1 min-h-0"></div>
+        <div class="p-3.5 border-t border-slate-200 bg-slate-50 space-y-2.5 shrink-0">
           <div id="resumenModalColores" class="flex items-center justify-between text-xs font-extrabold"></div>
           <div class="flex items-center justify-end gap-2">
             <button type="button" class="btn-cerrar-modal px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">Cancelar</button>
@@ -873,56 +873,56 @@ export async function mount(root, state) {
     </div>
 
     <!-- Modal 5: Producto Manual -->
-    <div id="modalProductoManual" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
-      <div class="bg-white w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div>
+    <div id="modalProductoManual" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full max-w-xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
+        <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div class="min-w-0">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Registro Directo de Mercancía</div>
-            <h3 id="titModalProdManual" class="text-sm font-extrabold text-slate-950">Nuevo Producto</h3>
+            <h3 id="titModalProdManual" class="text-sm font-extrabold text-slate-950 truncate">Nuevo Producto</h3>
           </div>
-          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
-        <form id="formProdManual" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
+        <form id="formProdManual" class="p-3.5 sm:p-4 space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-h-0 text-xs">
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Código / SKU</label>
-              <input id="pmCodigo" type="text" placeholder="Ej: DIOR-B22-T40" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
+              <input id="pmCodigo" type="text" placeholder="Ej: DIOR-B22-T40" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
             </div>
             <div class="sm:col-span-2">
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modelo / Descripción *</label>
-              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Dior B22 / Jordan Retro 1 / Cartera MK" : "Ej: Nombre o modelo del producto"}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
+              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Dior B22 / Jordan Retro 1 / Cartera MK" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Categoría</label>
-              <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="${esModoCalzado ? "CASUAL / DEPORTIVO / CARTERAS / RELOJES" : "CATEGORÍA"}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="${esModoCalzado ? "CASUAL / DEPORTIVO / CARTERAS / RELOJES" : "CATEGORÍA"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaCategoriasSug"></datalist>
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Marca</label>
-              <input id="pmMarca" type="text" placeholder="${esModoCalzado ? "Ej: Dior, Nike, Jordan, Casio..." : "Ej: GENÉRICO"}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmMarca" type="text" placeholder="${esModoCalzado ? "Ej: Dior, Nike, Jordan, Casio..." : "Ej: GENÉRICO"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Talla / Medida</label>
-              <input id="pmTalla" type="text" placeholder="${esModoCalzado ? "Ej: 38, 41, Única, 42mm" : "Opcional"}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmTalla" type="text" placeholder="${esModoCalzado ? "Ej: 38, 41, Única, 42mm" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Color</label>
-              <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Negro, Blanco, Rojo" : "Opcional"}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Negro, Blanco, Rojo" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="${usaDobleInventario ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5" : "hidden"}">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Proveedor / Suplidor</label>
-              <input id="pmProveedor" list="listaProvsManual" type="text" placeholder="Ej: GENERAL" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-extrabold uppercase outline-none focus:border-slate-950" />
+              <input id="pmProveedor" list="listaProvsManual" type="text" placeholder="Ej: GENERAL" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-extrabold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaProvsManual"></datalist>
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Ubicación física (opcional)</label>
-              <input id="pmUbicacion" list="listaUbicsManual" type="text" placeholder="Ej: Estante 1 - Fila 2" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmUbicacion" list="listaUbicsManual" type="text" placeholder="Ej: Estante 1 - Fila 2" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaUbicsManual"></datalist>
             </div>
           </div>
@@ -930,19 +930,19 @@ export async function mount(root, state) {
             <div class="grid grid-cols-2 ${usaDobleInventario ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-2.5">
               <div>
                 <label class="text-[10px] font-extrabold uppercase text-slate-600 block mb-1">Costo USD ($) *</label>
-                <input id="pmCostoUsd" type="number" step="0.01" min="0" value="0.00" required class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
+                <input id="pmCostoUsd" type="number" step="0.01" min="0" value="0.00" required class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
               </div>
               <div>
                 <label class="text-[10px] font-extrabold uppercase text-indigo-800 block mb-1">Venta Fijo ($) opc.</label>
-                <input id="pmPrecioVentaFijo" type="number" step="0.01" min="0" placeholder="Auto" class="w-full bg-white border border-indigo-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-indigo-700" />
+                <input id="pmPrecioVentaFijo" type="number" step="0.01" min="0" placeholder="Auto" class="w-full min-w-0 bg-white border border-indigo-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-indigo-700" />
               </div>
               <div>
                 <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">${usaDobleInventario ? `Stock ${lblAlmTitulo}` : "Stock Disponible"}</label>
-                <input id="pmStockAlm" type="number" min="0" step="1" value="0" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
+                <input id="pmStockAlm" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
               </div>
               <div class="${usaDobleInventario ? "" : "hidden"}">
                 <label class="text-[10px] font-extrabold uppercase text-sky-800 block mb-1">Stock ${lblPlaTitulo}</label>
-                <input id="pmStockPla" type="number" min="0" step="1" value="0" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
+                <input id="pmStockPla" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
               </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600 pt-1 border-t border-slate-200">
@@ -958,39 +958,39 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 6: Editor de Categorías, Subfiltros y Rangos -->
-    <div id="modalEditorFiltros" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
-      <div class="bg-white w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div>
+    <!-- Modal 6: Editor de Categorías, Subfiltros y Rangos (Optimizado para Móvil) -->
+    <div id="modalEditorFiltros" class="hidden fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full max-w-2xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px); max-width:100%;">
+        <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-white">
+          <div class="min-w-0 flex-1">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-violet-700">Personalización de Catálogo</div>
-            <h3 class="text-sm font-extrabold text-slate-950">⚙ Editar Categorías, Subfiltros y Rangos</h3>
+            <h3 class="text-sm font-extrabold text-slate-950 leading-tight truncate">⚙ Editar Categorías y Filtros</h3>
           </div>
-          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+          <button type="button" class="btn-cerrar-modal w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-600 flex items-center justify-center cursor-pointer shrink-0">✕</button>
         </div>
-        <div class="p-4 space-y-4 overflow-y-auto flex-1 text-xs">
+        <div class="p-3.5 sm:p-4 space-y-4 overflow-y-auto overflow-x-hidden flex-1 min-h-0 text-xs">
           <div class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">1. Categorías y Subfiltros Desplegables</span>
-              <button id="btnAddCategoriaEditor" type="button" class="px-3 py-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-extrabold cursor-pointer">+ Añadir Categoría</button>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">1. Categorías y Subfiltros</span>
+              <button id="btnAddCategoriaEditor" type="button" class="px-3 py-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-extrabold cursor-pointer shrink-0">+ Añadir Categoría</button>
             </div>
-            <p class="text-[11px] text-slate-500">Define qué subfiltros despliega cada categoría y en qué orden (puedes moverlos con ▲ / ▼ o renombrar cada categoría).</p>
+            <p class="text-[11px] text-slate-500 leading-snug">Define qué subfiltros despliega cada categoría y en qué orden (usa ▲ / ▼ para reordenar).</p>
             <div id="listaEditorCategorias" class="space-y-2.5"></div>
           </div>
           <div class="space-y-2.5 pt-3 border-t border-slate-200">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">2. Atajos Rápidos de Rangos de Talla</span>
-              <button id="btnAddRangoEditor" type="button" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">+ Añadir Rango</button>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">2. Rangos Rápidos de Talla</span>
+              <button id="btnAddRangoEditor" type="button" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer shrink-0">+ Añadir Rango</button>
             </div>
-            <p class="text-[11px] text-slate-500">Ejemplo: <strong>35 – 40</strong> o <strong>40 – 45</strong> para seleccionar varias tallas con un solo toque.</p>
+            <p class="text-[11px] text-slate-500 leading-snug">Ejemplo: <strong>35 – 40</strong> o <strong>40 – 45</strong> para marcar varias tallas en un toque.</p>
             <div id="listaEditorRangos" class="space-y-2"></div>
           </div>
         </div>
-        <div class="p-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
-          <button id="btnRestaurarFiltrosDef" type="button" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-600 text-xs font-bold cursor-pointer">Restaurar predeterminados</button>
+        <div class="p-3 sm:p-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <button id="btnRestaurarFiltrosDef" type="button" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-600 text-[11px] font-bold cursor-pointer">Restaurar</button>
           <div class="flex items-center gap-2">
-            <button type="button" class="btn-cerrar-modal px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer">Cancelar</button>
-            <button id="btnGuardarConfigFiltros" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">✓ Guardar Configuración</button>
+            <button type="button" class="btn-cerrar-modal px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer">Cancelar</button>
+            <button id="btnGuardarConfigFiltros" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">✓ Guardar</button>
           </div>
         </div>
       </div>
@@ -1350,20 +1350,20 @@ export async function mount(root, state) {
       const activos = cat.niveles || [];
       const ordenCompleto = [...activos, ...todosNiveles.filter((n) => !activos.includes(n))];
       return `
-        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5" data-ecat-idx="${cIdx}">
-          <div class="flex items-center gap-2">
-            <input type="text" value="${escaparHtml(cat.nombre)}" placeholder="Nombre de categoría" class="inp-ecat-nombre flex-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-slate-900" />
-            <label class="flex items-center gap-1 text-[10px] font-bold text-slate-600 shrink-0 cursor-pointer"><input type="checkbox" class="chk-ecat-zapatos" ${cat.incluyeSubcategoriasZapato ? "checked" : ""} /> Calzado</label>
-            ${draftConfigFiltros.categorias.length > 1 ? `<button type="button" class="btn-rm-ecat px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer">✕</button>` : ""}
+        <div class="p-2.5 sm:p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 overflow-hidden" data-ecat-idx="${cIdx}">
+          <div class="flex items-center gap-2 min-w-0">
+            <input type="text" value="${escaparHtml(cat.nombre)}" placeholder="Nombre de categoría" class="inp-ecat-nombre flex-1 min-w-0 w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-slate-900" />
+            <label class="flex items-center gap-1 text-[10px] font-bold text-slate-600 shrink-0 cursor-pointer whitespace-nowrap"><input type="checkbox" class="chk-ecat-zapatos" ${cat.incluyeSubcategoriasZapato ? "checked" : ""} /> Calzado</label>
+            ${draftConfigFiltros.categorias.length > 1 ? `<button type="button" class="btn-rm-ecat px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer shrink-0">✕</button>` : ""}
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             ${ordenCompleto.map((niv) => {
               const isOn = activos.includes(niv);
               const posAct = activos.indexOf(niv);
               return `
-                <div class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border ${isOn ? "bg-white border-violet-300" : "bg-slate-100/70 border-slate-200 opacity-65"}">
-                  <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-800 cursor-pointer flex-1 min-w-0 truncate">
-                    <input type="checkbox" data-niv="${niv}" class="chk-ecat-niv" ${isOn ? "checked" : ""} />
+                <div class="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border min-w-0 ${isOn ? "bg-white border-violet-300" : "bg-slate-100/70 border-slate-200 opacity-65"}">
+                  <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-800 cursor-pointer flex-1 min-w-0">
+                    <input type="checkbox" data-niv="${niv}" class="chk-ecat-niv shrink-0" ${isOn ? "checked" : ""} />
                     <span class="truncate">${NOMBRES_SUB[niv]}</span>
                   </label>
                   ${isOn ? `
@@ -1382,13 +1382,18 @@ export async function mount(root, state) {
 
     contRangos.innerHTML = draftConfigFiltros.rangosTalla.length
       ? draftConfigFiltros.rangosTalla.map((r, rIdx) => `
-          <div class="flex items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200" data-erango-idx="${rIdx}">
-            <input type="text" value="${escaparHtml(r.nombre)}" placeholder="Etiqueta (ej. 35 – 40)" class="inp-erango-nom flex-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
-            <span class="text-[10px] font-bold text-slate-500">De</span>
-            <input type="number" step="0.5" value="${r.min}" class="inp-erango-min w-16 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-center" />
-            <span class="text-[10px] font-bold text-slate-500">a</span>
-            <input type="number" step="0.5" value="${r.max}" class="inp-erango-max w-16 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-center" />
-            <button type="button" class="btn-rm-erango px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer">✕</button>
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:gap-2" data-erango-idx="${rIdx}">
+            <div class="flex items-center gap-2 flex-1 min-w-0">
+              <input type="text" value="${escaparHtml(r.nombre)}" placeholder="Etiqueta (ej. 35 – 40)" class="inp-erango-nom flex-1 min-w-0 w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+              <button type="button" class="btn-rm-erango sm:hidden px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer shrink-0">✕</button>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-bold text-slate-500">De</span>
+              <input type="number" step="0.5" value="${r.min}" class="inp-erango-min w-16 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-center" />
+              <span class="text-[10px] font-bold text-slate-500">a</span>
+              <input type="number" step="0.5" value="${r.max}" class="inp-erango-max w-16 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-center" />
+              <button type="button" class="btn-rm-erango hidden sm:inline-flex px-2 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-extrabold cursor-pointer shrink-0">✕</button>
+            </div>
           </div>
         `).join("")
       : `<div class="text-[11px] text-slate-400 font-bold text-center py-2">Sin rangos configurados.</div>`;
@@ -1502,7 +1507,7 @@ export async function mount(root, state) {
       alert("Error guardando configuración de filtros: " + err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "✓ Guardar Configuración";
+      btn.textContent = "✓ Guardar";
     }
   });
 
@@ -1839,7 +1844,7 @@ export async function mount(root, state) {
           </div>
           <div class="flex items-center gap-2">
             <span class="text-[10px] font-extrabold uppercase text-slate-500 shrink-0">Significa:</span>
-            <input type="text" maxlength="36" value="${escaparHtml(etiquetaVal)}" class="inp-etiqueta-color flex-1 bg-white border border-slate-300 focus:border-slate-950 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-slate-900 outline-none" />
+            <input type="text" maxlength="36" value="${escaparHtml(etiquetaVal)}" class="inp-etiqueta-color flex-1 min-w-0 bg-white border border-slate-300 focus:border-slate-950 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-slate-900 outline-none" />
           </div>
           <div class="flex items-center justify-between gap-2 text-[10px]">
             <span class="font-bold ${checked ? "text-emerald-800" : "text-slate-500"}">${checked ? "✓ Disponible en Caja y Cotizaciones" : "✕ Quedará en 0 (oculto en Caja)"}</span>
