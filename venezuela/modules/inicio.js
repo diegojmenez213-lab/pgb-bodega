@@ -1,0 +1,484 @@
+// venezuela/modules/inicio.js
+import {
+  getTenantRefs,
+  getDocs,
+  query,
+  where,
+  obtenerFechaLocalIso
+} from "../core/db.js";
+
+function escaparHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fmtUsd(n) {
+  return `$${Number(n || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+function obtenerDatosSemanaCaracas() {
+  const hoyIso = obtenerFechaLocalIso();
+  const baseDate = new Date(`${hoyIso}T12:00:00Z`);
+  const diaSem = baseDate.getUTCDay(); // 0 = Dom, 1 = Lun ... 6 = Sab
+  const diffALunes = diaSem === 0 ? -6 : 1 - diaSem;
+
+  const lunesDate = new Date(baseDate.getTime() + diffALunes * 86400000);
+  const NOMBRES_CORTOS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+  const dias = [];
+
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(lunesDate.getTime() + i * 86400000);
+    const iso = d.toISOString().slice(0, 10);
+    const [y, m, day] = iso.split("-");
+    dias.push({
+      iso,
+      etiqueta: NOMBRES_CORTOS[i],
+      fechaCorta: `${day}/${m}`,
+      esHoy: iso === hoyIso,
+      esFuturo: iso > hoyIso,
+      totalUsd: 0,
+      cantidadVentas: 0
+    });
+  }
+
+  return {
+    hoyIso,
+    lunesIso: dias[0].iso,
+    domingoIso: dias[6].iso,
+    rangoTexto: `${dias[0].fechaCorta} al ${dias[6].fechaCorta}`,
+    dias
+  };
+}
+
+export async function mount(root, state) {
+  const refs = getTenantRefs(state.sesion.tenantId);
+  const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
+  const esModoCalzado = Boolean(
+    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
+  const nombreEmpresa = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Central";
+  const semana = obtenerDatosSemanaCaracas();
+
+  root.innerHTML = `
+    <div class="space-y-5 max-w-7xl mx-auto pb-4">
+      <!-- Cabecera Ejecutiva estilo Central -->
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Panel Ejecutivo</div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950">${escaparHtml(nombreEmpresa)}</h1>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnRefrescarInicio" type="button" class="ve-pill-action px-3.5 py-2 rounded-full bg-white border border-slate-200/90 text-xs font-bold text-slate-700 hover:border-slate-400 cursor-pointer flex items-center gap-1.5 shadow-2xs">
+            <span>↻</span> Actualizar datos
+          </button>
+          <button type="button" data-go="caja-pos" class="px-4 py-2 rounded-full bg-slate-950 text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 shadow-sm">
+            <span>+</span> Nueva Venta
+          </button>
+        </div>
+      </div>
+
+      <!-- Tarjetas de Acceso Rápido (Estilo tarjetas modernas de escritorio) -->
+      <div>
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2.5">Accesos Directos</div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <button type="button" data-go="caja-pos" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+            <div class="flex items-center justify-between">
+              <span class="w-9 h-9 rounded-xl bg-slate-950 text-white flex items-center justify-center text-sm font-bold shadow-xs">🧾</span>
+              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+            </div>
+            <div class="pt-4">
+              <div class="text-sm font-extrabold text-slate-900">Punto de Venta</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Emitir nota de entrega</div>
+            </div>
+          </button>
+
+          <button type="button" data-go="inventario-planta" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+            <div class="flex items-center justify-between">
+              <span class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold shadow-xs">📋</span>
+              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+            </div>
+            <div class="pt-4">
+              <div class="text-sm font-extrabold text-slate-900">Ventas del Día</div>
+              <div id="subCardVentasHoy" class="text-[11px] text-slate-500 mt-0.5">Calculando jornada...</div>
+            </div>
+          </button>
+
+          <button type="button" data-go="catalogo" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+            <div class="flex items-center justify-between">
+              <span class="w-9 h-9 rounded-xl bg-slate-800 text-white flex items-center justify-center text-sm font-bold shadow-xs">📦</span>
+              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+            </div>
+            <div class="pt-4">
+              <div class="text-sm font-extrabold text-slate-900">${usaDobleInventario ? "Inventario y Bodega" : "Inventario"}</div>
+              <div id="subCardInventario" class="text-[11px] text-slate-500 mt-0.5">Existencias y costos</div>
+            </div>
+          </button>
+
+          <button type="button" data-go="deudores" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+            <div class="flex items-center justify-between">
+              <span class="w-9 h-9 rounded-xl bg-slate-700 text-white flex items-center justify-center text-sm font-bold shadow-xs">💳</span>
+              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+            </div>
+            <div class="pt-4">
+              <div class="text-sm font-extrabold text-slate-900">Cuentas por Cobrar</div>
+              <div id="subCardDeudores" class="text-[11px] text-slate-500 mt-0.5">Saldos pendientes</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- KPIs de la Jornada Actual -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="ve-card p-4">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Facturado Hoy</div>
+          <div id="kpiHoyTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1">$0.00</div>
+          <div id="kpiHoyNotas" class="text-[11px] font-semibold text-slate-500 mt-0.5">0 operaciones</div>
+        </div>
+        <div class="ve-card p-4">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Cobrado Hoy</div>
+          <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">$0.00</div>
+          <div class="text-[11px] font-semibold text-slate-500 mt-0.5">Ingreso efectivo del día</div>
+        </div>
+        <div class="ve-card p-4">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Ventas Semana</div>
+          <div id="kpiSemanaTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1">$0.00</div>
+          <div class="text-[11px] font-semibold text-slate-500 mt-0.5">Lun ${semana.rangoTexto}</div>
+        </div>
+        <div class="ve-card p-4">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Alertas Activas</div>
+          <div id="kpiAlertasCount" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-amber-600 mt-1">0</div>
+          <div id="kpiAlertasSub" class="text-[11px] font-semibold text-slate-500 mt-0.5">Stock bajo (&lt;20%) y avisos</div>
+        </div>
+      </div>
+
+      <!-- Bloque Central: Gráfica Semanal (Lun-Dom) + Centro de Notificaciones (<20% Stock) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Gráfica Semanal -->
+        <div class="lg:col-span-7 ve-card p-4 sm:p-5 flex flex-col justify-between space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Rendimiento Semanal (Reinicio cada Lunes)</div>
+              <h2 class="text-base font-extrabold text-slate-950">Ventas de Lunes a Domingo</h2>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-mono-ve text-[11px] font-bold">
+              ${semana.rangoTexto}
+            </span>
+          </div>
+
+          <div id="graficaSemanalWrap" class="pt-2">
+            <div class="h-48 flex items-center justify-center text-xs text-slate-400 font-bold">
+              Cargando gráfica de la semana...
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 font-semibold">
+            <span>Ciclo activo: Lunes a Domingo (Hora Caracas)</span>
+            <button type="button" data-go="analitica" class="font-extrabold text-slate-900 hover:underline cursor-pointer">
+              Ver analítica completa →
+            </button>
+          </div>
+        </div>
+
+        <!-- Centro de Notificaciones Importantes (< 20% Stock + Comprobantes + Cartera) -->
+        <div class="lg:col-span-5 ve-card p-4 sm:p-5 flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Monitoreo Inteligente</div>
+              <h2 class="text-base font-extrabold text-slate-950">Notificaciones Importantes</h2>
+            </div>
+            <span id="badgeNotifTotal" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-mono-ve text-[11px] font-extrabold">
+              0
+            </span>
+          </div>
+
+          <div id="listaNotificacionesInicio" class="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+            <div class="text-xs text-slate-400 text-center py-8 font-bold">Analizando inventario y operaciones...</div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+            <span class="text-slate-400 font-semibold">Umbral crítico: &lt; 20% del lote</span>
+            <button type="button" data-go="pedido-sugerido" class="font-extrabold text-slate-900 hover:underline cursor-pointer">
+              Ir a Pedido Sugerido →
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Barra Dock Oscura Inferior (Estilo referencia ST Autos) -->
+      <div class="ve-dock-bar rounded-2xl bg-slate-950 text-white p-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 shadow-md">
+        <button type="button" data-go="cotizaciones" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+          <span>📄</span> <span>Cotizaciones</span>
+        </button>
+        <button type="button" data-go="clientes" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+          <span>👥</span> <span>Clientes</span>
+        </button>
+        <button type="button" data-go="cierre-caja" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+          <span>🔒</span> <span>Arqueo y Cierre</span>
+        </button>
+        <button type="button" data-go="configuracion-logos" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+          <span>⚙️</span> <span>Configuración</span>
+        </button>
+      </div>
+    </div>
+  `;
+
+  root.querySelectorAll("[data-go]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const destino = btn.dataset.go;
+      if (destino && typeof window.NEXUS_VE_NAV === "function") {
+        window.NEXUS_VE_NAV(destino);
+      }
+    });
+  });
+
+  function renderGraficaSemanal(diasSemana) {
+    const wrap = root.querySelector("#graficaSemanalWrap");
+    if (!wrap) return;
+    const maxVal = Math.max(10, ...diasSemana.map((d) => d.totalUsd));
+
+    wrap.innerHTML = `
+      <div class="grid grid-cols-7 gap-2 sm:gap-3 items-end h-48 pt-6 px-1">
+        ${diasSemana.map((d) => {
+          const pct = d.totalUsd > 0 ? Math.max(10, Math.round((d.totalUsd / maxVal) * 100)) : 4;
+          const barCls = d.esHoy
+            ? "bg-slate-950 shadow-sm"
+            : d.totalUsd > 0
+              ? "bg-slate-400/80 hover:bg-slate-700"
+              : "bg-slate-200/70";
+          return `
+            <div class="flex flex-col items-center justify-end h-full gap-1.5 min-w-0">
+              <div class="font-mono-ve text-[10px] font-extrabold ${d.esHoy ? "text-slate-950" : "text-slate-500"} truncate max-w-full">
+                ${d.totalUsd > 0 ? `$${Math.round(d.totalUsd)}` : "—"}
+              </div>
+              <div class="w-full max-w-[38px] flex-1 flex items-end justify-center bg-slate-100/80 rounded-xl p-1">
+                <div class="w-full rounded-lg transition-all duration-300 ${barCls}" style="height:${pct}%"></div>
+              </div>
+              <div class="text-center leading-tight">
+                <div class="text-[11px] font-extrabold ${d.esHoy ? "text-slate-950" : "text-slate-600"}">${d.etiqueta}</div>
+                <div class="text-[9px] font-mono-ve text-slate-400">${d.fechaCorta}</div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function calcularAlertasStockBajo(catalogo = []) {
+    const alertas = [];
+    for (const p of catalogo) {
+      const stockActual = Math.max(0, Number(p.stockAlmacen || 0));
+      // Toma la base del lote cargado o el pico máximo registrado en este producto
+      const baseRef = Math.max(
+        Number(p.stockInicialCiclo || 0),
+        Number(p.stockReferencia20 || 0),
+        Number(p.stockMaximoHistorico || 0)
+      );
+
+      // Si nunca se ha registrado una base pero tiene stock bajo (>0 y <=2 en calzado/relojes o <=3 en repuestos), también alerta
+      const umbralInferido = baseRef > 0 ? baseRef * 0.2 : (esModoCalzado ? 2 : 3);
+      const pctRestante = baseRef > 0 ? Math.round((stockActual / baseRef) * 100) : null;
+
+      if (baseRef >= 2 && stockActual < umbralInferido) {
+        alertas.push({
+          id: p.id,
+          codigo: p.codigo || p.id,
+          descripcion: p.descripcion || p.codigo || p.id,
+          talla: p.talla || "",
+          color: p.colorProducto || "",
+          stockActual,
+          baseRef,
+          pctRestante: pctRestante ?? 0,
+          agotado: stockActual === 0
+        });
+      } else if (baseRef === 0 && stockActual > 0 && stockActual <= (esModoCalzado ? 1 : 2)) {
+        alertas.push({
+          id: p.id,
+          codigo: p.codigo || p.id,
+          descripcion: p.descripcion || p.codigo || p.id,
+          talla: p.talla || "",
+          color: p.colorProducto || "",
+          stockActual,
+          baseRef: 0,
+          pctRestante: 15,
+          agotado: false
+        });
+      }
+    }
+
+    return alertas.sort((a, b) => a.stockActual - b.stockActual || a.pctRestante - b.pctRestante);
+  }
+
+  function renderNotificaciones({ alertasStock = [], sinComprobante = 0, vencidas30 = 0 }) {
+    const cont = root.querySelector("#listaNotificacionesInicio");
+    const badge = root.querySelector("#badgeNotifTotal");
+    const kpiCount = root.querySelector("#kpiAlertasCount");
+    const kpiSub = root.querySelector("#kpiAlertasSub");
+    if (!cont) return;
+
+    const totalAvisos = alertasStock.length + (sinComprobante > 0 ? 1 : 0) + (vencidas30 > 0 ? 1 : 0);
+    badge.textContent = String(totalAvisos);
+    kpiCount.textContent = String(totalAvisos);
+    kpiSub.textContent = alertasStock.length
+      ? `${alertasStock.length} producto(s) bajo 20%`
+      : "Sin quiebres críticos de stock";
+
+    const itemsHtml = [];
+
+    if (vencidas30 > 0) {
+      itemsHtml.push(`
+        <div data-go-notif="deudores" class="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-start justify-between gap-2 cursor-pointer hover:bg-rose-100/70 transition">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-rose-900">Cuentas vencidas (+30 días)</div>
+            <div class="text-[11px] text-rose-700 mt-0.5">Tienes <strong>${vencidas30}</strong> nota(s) con saldo vencido por gestionar.</div>
+          </div>
+          <span class="text-xs font-extrabold text-rose-800 shrink-0">Revisar →</span>
+        </div>
+      `);
+    }
+
+    if (sinComprobante > 0) {
+      itemsHtml.push(`
+        <div data-go-notif="inventario-planta" class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-2 cursor-pointer hover:bg-amber-100/70 transition">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-amber-950">Pagos sin comprobante adjunto</div>
+            <div class="text-[11px] text-amber-800 mt-0.5"><strong>${sinComprobante}</strong> transferencia(s) o pago móvil sin soporte cargado.</div>
+          </div>
+          <span class="text-xs font-extrabold text-amber-900 shrink-0">Adjuntar →</span>
+        </div>
+      `);
+    }
+
+    for (const al of alertasStock.slice(0, 12)) {
+      const detalleVar = [al.talla ? `Talla ${al.talla}` : "", al.color].filter(Boolean).join(" • ");
+      const etiquetaStock = al.agotado
+        ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold">0 und (Agotado)</span>`
+        : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold">Quedan ${al.stockActual}${al.baseRef > 0 ? ` de ${al.baseRef} (${al.pctRestante}%)` : " und"}</span>`;
+
+      itemsHtml.push(`
+        <div data-go-notif="catalogo" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/90 flex items-center justify-between gap-2 cursor-pointer hover:border-slate-400 transition">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono-ve text-[11px] font-extrabold text-slate-900">${escaparHtml(al.codigo)}</span>
+              ${etiquetaStock}
+            </div>
+            <div class="text-xs font-semibold text-slate-700 truncate mt-0.5">${escaparHtml(al.descripcion)}${detalleVar ? ` (${escaparHtml(detalleVar)})` : ""}</div>
+          </div>
+          <span class="text-xs font-bold text-slate-400 shrink-0">↗</span>
+        </div>
+      `);
+    }
+
+    if (!itemsHtml.length) {
+      cont.innerHTML = `
+        <div class="p-6 rounded-2xl bg-slate-50 border border-slate-200/70 text-center space-y-1">
+          <div class="text-sm font-extrabold text-slate-800">Todo en orden</div>
+          <div class="text-xs text-slate-500">Todos tus productos superan el 20% de disponibilidad y no hay comprobantes pendientes.</div>
+        </div>
+      `;
+      return;
+    }
+
+    cont.innerHTML = itemsHtml.join("");
+    cont.querySelectorAll("[data-go-notif]").forEach((el) => {
+      el.addEventListener("click", () => {
+        if (typeof window.NEXUS_VE_NAV === "function") {
+          window.NEXUS_VE_NAV(el.dataset.goNotif);
+        }
+      });
+    });
+  }
+
+  async function cargarDashboard() {
+    const btnRef = root.querySelector("#btnRefrescarInicio");
+    if (btnRef) btnRef.disabled = true;
+
+    try {
+      const [catalogo, snapNotasSemana] = await Promise.all([
+        typeof state.obtenerCatalogo === "function"
+          ? state.obtenerCatalogo()
+          : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        getDocs(query(refs.notasEntrega(), where("fechaIso", ">=", semana.lunesIso)))
+      ]);
+
+      if (!root.isConnected) return;
+
+      const mapaDias = new Map(semana.dias.map((d) => [d.iso, { ...d, totalUsd: 0, cantidadVentas: 0 }]));
+      let hoyTotal = 0;
+      let hoyCobrado = 0;
+      let hoyNotas = 0;
+      let semanaTotal = 0;
+      let sinComprobante = 0;
+
+      snapNotasSemana.forEach((docSnap) => {
+        const n = docSnap.data();
+        if (n.anulada) return;
+        const fIso = String(n.fechaIso || "").trim();
+        const total = Number(n.totalUsd || 0);
+        const pagado = Number(n.pagadoUsd ?? (n.esCredito ? 0 : total));
+
+        if (mapaDias.has(fIso)) {
+          const itemDia = mapaDias.get(fIso);
+          itemDia.totalUsd += total;
+          itemDia.cantidadVentas += 1;
+          semanaTotal += total;
+        }
+
+        if (fIso === semana.hoyIso) {
+          hoyTotal += total;
+          hoyCobrado += Math.min(total, pagado);
+          hoyNotas += 1;
+        }
+
+        if (Array.isArray(n.pagos)) {
+          const requiereSoporte = n.pagos.some((p) => {
+            const m = String(p.metodo || "").toLowerCase();
+            const esDigital = m.includes("pago") || m.includes("transf") || m.includes("zelle") || m.includes("binance");
+            return esDigital && !p.comprobanteUrl && !p.captureUrl && !p.comprobanteBase64;
+          });
+          if (requiereSoporte) sinComprobante += 1;
+        }
+      });
+
+      const diasActualizados = Array.from(mapaDias.values());
+      const unidadesTotales = catalogo.reduce((acc, p) => acc + Math.max(0, Number(p.stockAlmacen || 0)), 0);
+
+      root.querySelector("#kpiHoyTotal").textContent = fmtUsd(hoyTotal);
+      root.querySelector("#kpiHoyNotas").textContent = `${hoyNotas} operación(es) hoy`;
+      root.querySelector("#kpiHoyCobrado").textContent = fmtUsd(hoyCobrado);
+      root.querySelector("#kpiSemanaTotal").textContent = fmtUsd(semanaTotal);
+
+      root.querySelector("#subCardVentasHoy").textContent = `${hoyNotas} venta(s) • ${fmtUsd(hoyTotal)}`;
+      root.querySelector("#subCardInventario").textContent = `${catalogo.length} ítems • ${unidadesTotales} und`;
+      root.querySelector("#subCardDeudores").textContent = state.vencidos30Count > 0
+        ? `${state.vencidos30Count} vencida(s) +30d`
+        : "Cartera al día";
+
+      renderGraficaSemanal(diasActualizados);
+
+      const alertasStock = calcularAlertasStockBajo(catalogo);
+      renderNotificaciones({
+        alertasStock,
+        sinComprobante,
+        vencidas30: Number(state.vencidos30Count || 0)
+      });
+    } catch (err) {
+      console.warn("Error cargando Inicio:", err);
+    } finally {
+      if (btnRef && root.isConnected) btnRef.disabled = false;
+    }
+  }
+
+  root.querySelector("#btnRefrescarInicio")?.addEventListener("click", async () => {
+    state.invalidarCacheCatalogo?.();
+    await cargarDashboard();
+  });
+
+  await cargarDashboard();
+}
