@@ -133,7 +133,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cotizaciones</h1>
-          <p class="text-xs text-slate-500">Genera presupuestos en PDF y conviértelos en Nota de Entrega con un clic.</p>
+          <p class="text-xs text-slate-500">Genera presupuestos en PDF en vivo y conviértelos en Nota de Entrega con un clic.</p>
         </div>
         <div class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-mono-ve">
           Próxima Cotización: #<span id="nextCotFolioTxt">---</span>
@@ -784,21 +784,6 @@ export async function mount(root, state) {
         return { cotGuardada: payload, nuevoNum: sigNum };
       });
 
-      if (docCli !== "V-00000000") {
-        const cliEx = clientes.find((c) => c.id === docCli);
-        if (cliEx) {
-          cliEx.nombre = nomCli;
-          cliEx.ultimoMultiplicador = factorActual;
-        } else {
-          clientes.push({
-            id: docCli,
-            documento: docCli,
-            nombre: nomCli,
-            ultimoMultiplicador: factorActual
-          });
-        }
-      }
-
       ultimoFolioCot = nuevoNum;
       if (state.empresa?.correlativos) state.empresa.correlativos.cotizacionActual = nuevoNum;
       actualizarFolioUI();
@@ -806,7 +791,6 @@ export async function mount(root, state) {
       carrito = [];
       ultimoClienteAplicadoId = "";
       renderCarrito();
-      await cargarCotizaciones();
       abrirDocumentoPDF("cotizacion", cotGuardada, state);
     } catch (err) {
       alert("Error guardando cotización: " + err.message);
@@ -883,49 +867,72 @@ export async function mount(root, state) {
     } else if (e.target.closest(".btn-del-cot")) {
       if (!confirm(`¿Eliminar la cotización #${cot.folio || cot.id}?`)) return;
       await deleteDoc(doc(refs.cotizaciones(), cot.id));
-      await cargarCotizaciones();
     }
   });
 
   root.querySelector("#busqCotGuardadas").addEventListener("input", renderListaCotizaciones);
 
-  if (window.__veCotTasaHandler) {
-    window.removeEventListener("ve-tasa-changed", window.__veCotTasaHandler);
-  }
-  window.__veCotTasaHandler = () => {
-    if (state.rutaActual !== "cotizaciones" || !root.isConnected) return;
+  const onTasaChanged = () => {
+    if (!root.isConnected) return;
     renderTotales();
   };
-  window.addEventListener("ve-tasa-changed", window.__veCotTasaHandler);
+  window.addEventListener("ve-tasa-changed", onTasaChanged);
 
-  async function cargarCotizaciones() {
-    const snap = await getDocs(refs.cotizaciones());
+  function aplicarEstadoLive(clave) {
     if (!root.isConnected) return;
-    cotizaciones = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-    renderListaCotizaciones();
+    if (clave === "empresa") {
+      ultimoFolioCot = Number(state.empresa?.correlativos?.cotizacionActual || ultimoFolioCot);
+      actualizarFolioUI();
+    }
+    if (clave === "catalogo") {
+      catalogo = state.live?.catalogo || catalogo;
+      if (busqAbierta || busqEl.value.trim()) renderBusqueda();
+    }
+    if (clave === "clientes") {
+      clientes = state.live?.clientes || clientes;
+    }
+    if (clave === "cotizaciones") {
+      cotizaciones = [...(state.live?.cotizaciones || [])].sort(
+        (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0)
+      );
+      renderListaCotizaciones();
+    }
   }
+
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["catalogo", "clientes", "cotizaciones", "empresa"], aplicarEstadoLive)
+    : null;
 
   actualizarFolioUI();
   renderSelectorMonedas();
-  const [listaCat, snapCli, snapCot] = await Promise.all([
+  const [listaCat, listaCli, listaCot] = await Promise.all([
     typeof state.obtenerCatalogo === "function"
       ? state.obtenerCatalogo()
       : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    getDocs(refs.clientes()),
-    getDocs(refs.cotizaciones())
+    typeof state.obtenerClientes === "function"
+      ? state.obtenerClientes()
+      : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    typeof state.obtenerCotizaciones === "function"
+      ? state.obtenerCotizaciones()
+      : getDocs(refs.cotizaciones()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
   ]);
 
-  if (!root.isConnected) return;
+  if (!root.isConnected) {
+    if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
+    return;
+  }
 
   catalogo = listaCat;
-  clientes = snapCli.docs.map((d) => ({ id: d.id, ...d.data() }));
-  cotizaciones = snapCot.docs
-    .map((d) => ({ id: d.id, ...d.data() }))
-    .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+  clientes = listaCli;
+  cotizaciones = [...listaCot].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
 
   resEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Escribe o toca "Disponibles" para agregar productos con stock...</div>`;
   renderListaCotizaciones();
   renderCarrito();
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
+  };
 }
