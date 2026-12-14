@@ -45,6 +45,21 @@ function ordenarNatural(a, b) {
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
+  const esModoCalzado = Boolean(
+    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
+
+  const opcionesAgrupacionHtml = usaDobleInventario
+    ? `
+      <option value="ubicacion">Por Ubicación</option>
+      <option value="proveedor">Por Proveedor</option>
+    `
+    : `
+      <option value="modelo" ${esModoCalzado ? "selected" : ""}>Por Modelo</option>
+      <option value="categoria" ${!esModoCalzado ? "selected" : ""}>Por Categoría</option>
+      <option value="marca">Por Marca</option>
+    `;
 
   root.innerHTML = `
     <div id="conteoWrap" class="space-y-4 max-w-6xl mx-auto">
@@ -52,7 +67,7 @@ export async function mount(root, state) {
       <div class="ve-card p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 class="text-base font-extrabold text-slate-900">Conteo Digital de Almacén</h1>
+            <h1 class="text-base font-extrabold text-slate-900">${usaDobleInventario ? "Conteo Digital de Almacén" : "Conteo Digital de Inventario"}</h1>
             <p id="subConteo" class="text-xs text-slate-500">Cargando inventario...</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
@@ -76,16 +91,24 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- Selector rápido por Proveedor -->
-        <div class="space-y-1.5 pt-1 border-t border-slate-100">
+        <!-- Selector rápido por Categoría (Modo Inventario Único) -->
+        <div class="${usaDobleInventario ? "hidden" : "space-y-1.5 pt-1 border-t border-slate-100"}">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            Control por Categoría (toca una para contar)
+          </div>
+          <div id="chipsCategoriasConteo" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Selector rápido por Proveedor (Solo Doble Inventario) -->
+        <div class="${usaDobleInventario ? "space-y-1.5 pt-1 border-t border-slate-100" : "hidden"}">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Control por Proveedor (toca uno para contar su lista)
           </div>
           <div id="chipsProveedores" class="flex flex-wrap gap-1.5"></div>
         </div>
 
-        <!-- Selector rápido por Ubicación (Estante / Fila) -->
-        <div class="space-y-1.5 pt-2 border-t border-slate-100">
+        <!-- Selector rápido por Ubicación (Solo Doble Inventario) -->
+        <div class="${usaDobleInventario ? "space-y-1.5 pt-2 border-t border-slate-100" : "hidden"}">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Control por Ubicación (toca un estante o fila para contarlo)
           </div>
@@ -96,16 +119,15 @@ export async function mount(root, state) {
       <!-- Buscador, agrupación y filtros de estado -->
       <div class="ve-card p-3 space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <input id="busqConteo" type="text" placeholder="Buscar por código, medida, descripción, marca o ubicación..." class="sm:col-span-4 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
-          <select id="selProvConteo" class="sm:col-span-3 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
+          <input id="busqConteo" type="text" placeholder="${usaDobleInventario ? "Buscar por código, medida, descripción, marca o ubicación..." : "Buscar por modelo, talla, color, marca o código..."}" class="${usaDobleInventario ? "sm:col-span-4" : "sm:col-span-9"} bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+          <select id="selProvConteo" class="${usaDobleInventario ? "sm:col-span-3" : "hidden"} bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             <option value="">Todos los Proveedores</option>
           </select>
-          <select id="selUbicConteo" class="sm:col-span-3 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
+          <select id="selUbicConteo" class="${usaDobleInventario ? "sm:col-span-3" : "hidden"} bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             <option value="">Todas las Ubicaciones</option>
           </select>
-          <select id="selAgruparConteo" class="sm:col-span-2 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
-            <option value="ubicacion">Por Ubicación</option>
-            <option value="proveedor">Por Proveedor</option>
+          <select id="selAgruparConteo" class="${usaDobleInventario ? "sm:col-span-2" : "sm:col-span-3"} bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
+            ${opcionesAgrupacionHtml}
           </select>
         </div>
 
@@ -123,7 +145,7 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal rápido: Mover o sacar de ubicación durante el conteo -->
+    <!-- Modal rápido: Mover o sacar de ubicación durante el conteo (Solo Doble Inventario) -->
     <div id="modalMoverConteo" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
       <div class="bg-white w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2">
@@ -168,8 +190,9 @@ export async function mount(root, state) {
     : [];
   let provSeleccionado = "";
   let ubicSeleccionada = "";
+  let catSeleccionada = "";
   let estadoFiltro = "pendientes";
-  let modoAgrupacion = "ubicacion";
+  let modoAgrupacion = usaDobleInventario ? "ubicacion" : (esModoCalzado ? "modelo" : "categoria");
   let cargando = false;
   let moviendoUbic = false;
   let moverProdIdActual = "";
@@ -179,6 +202,7 @@ export async function mount(root, state) {
   const gruposCerrados = new Set();
   const limitesPorGrupo = new Map();
 
+  const chipsCatEl = root.querySelector("#chipsCategoriasConteo");
   const chipsEl = root.querySelector("#chipsProveedores");
   const chipsUbicEl = root.querySelector("#chipsUbicacionesConteo");
   const selProvEl = root.querySelector("#selProvConteo");
@@ -206,10 +230,67 @@ export async function mount(root, state) {
   }
 
   function claveGrupoDeProducto(p) {
+    if (!usaDobleInventario) {
+      if (modoAgrupacion === "modelo") return normalizarGrupo(p.descripcion, "SIN MODELO");
+      if (modoAgrupacion === "marca") return normalizarGrupo(p.marca, "GENÉRICO");
+      return normalizarGrupo(p.categoria, "SIN CATEGORÍA");
+    }
     if (modoAgrupacion === "proveedor") {
       return normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
     }
     return normalizarUbicacion(p.ubicacion) || "SIN UBICACIÓN";
+  }
+
+  function obtenerCategoriasStats() {
+    const mapa = new Map();
+    for (const p of productos) {
+      const cat = normalizarGrupo(p.categoria, "SIN CATEGORÍA");
+      if (!mapa.has(cat)) mapa.set(cat, { nombre: cat, total: 0, contados: 0 });
+      const st = mapa.get(cat);
+      st.total += 1;
+      if (p.contado) st.contados += 1;
+    }
+    return Array.from(mapa.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }
+
+  function renderChipsCategorias() {
+    if (usaDobleInventario) return;
+    const stats = obtenerCategoriasStats();
+    const totalGlobal = productos.length;
+    const contadosGlobal = productos.filter((p) => p.contado).length;
+
+    if (catSeleccionada && !stats.some((s) => s.nombre === catSeleccionada)) {
+      catSeleccionada = "";
+    }
+
+    const chipTodas = `
+      <button type="button" data-cat="" class="btn-chip-cat px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${
+        !catSeleccionada
+          ? "bg-slate-950 text-white"
+          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+      }">
+        Todas (${contadosGlobal}/${totalGlobal})
+      </button>
+    `;
+
+    const chipsCats = stats.map((s) => {
+      const act = catSeleccionada === s.nombre;
+      const completo = s.total > 0 && s.contados === s.total;
+      return `
+        <button type="button" data-cat="${encodeURIComponent(s.nombre)}" class="btn-chip-cat px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition flex items-center gap-1.5 ${
+          act
+            ? "bg-violet-700 text-white"
+            : (completo
+              ? "bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100"
+              : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50")
+        }">
+          <span>${escaparHtml(s.nombre)}</span>
+          <span class="font-mono-ve opacity-85">${s.contados}/${s.total}${completo ? " ✓" : ""}</span>
+        </button>
+      `;
+    }).join("");
+
+    chipsCatEl.innerHTML = chipTodas + chipsCats;
   }
 
   function obtenerProveedoresUnicos() {
@@ -273,6 +354,7 @@ export async function mount(root, state) {
   }
 
   function renderChipsYSelectProveedores() {
+    if (!usaDobleInventario) return;
     const stats = obtenerProveedoresUnicos();
     const totalGlobal = productos.length;
     const contadosGlobal = productos.filter((p) => p.contado).length;
@@ -319,6 +401,7 @@ export async function mount(root, state) {
   }
 
   function renderChipsYSelectUbicaciones() {
+    if (!usaDobleInventario) return;
     const { totalGlobal, contadosGlobal, sinUbic, lista } = obtenerStatsUbicaciones();
 
     if (
@@ -379,6 +462,12 @@ export async function mount(root, state) {
 
   function obtenerUniversoActual() {
     return productos.filter((p) => {
+      if (!usaDobleInventario) {
+        if (catSeleccionada && normalizarGrupo(p.categoria, "SIN CATEGORÍA") !== catSeleccionada) {
+          return false;
+        }
+        return true;
+      }
       if (provSeleccionado && normalizarGrupo(p.proveedor, "SIN PROVEEDOR") !== provSeleccionado) {
         return false;
       }
@@ -398,14 +487,20 @@ export async function mount(root, state) {
     const unidades = universo.reduce((acc, p) => acc + Math.max(0, Number(p.stockAlmacen || 0)), 0);
     const pct = total ? Math.round((contados / total) * 100) : 0;
 
-    const partes = [];
-    if (provSeleccionado) partes.push(`Proveedor: ${provSeleccionado}`);
-    if (ubicSeleccionada === "__SIN_UBIC__") partes.push("Sin ubicación");
-    else if (ubicSeleccionada) partes.push(`📍 ${ubicSeleccionada}`);
+    if (!usaDobleInventario) {
+      root.querySelector("#subConteo").textContent = catSeleccionada
+        ? `Categoría: ${catSeleccionada} • ${total} variantes`
+        : `Vista global: ${total} variantes en inventario`;
+    } else {
+      const partes = [];
+      if (provSeleccionado) partes.push(`Proveedor: ${provSeleccionado}`);
+      if (ubicSeleccionada === "__SIN_UBIC__") partes.push("Sin ubicación");
+      else if (ubicSeleccionada) partes.push(`📍 ${ubicSeleccionada}`);
 
-    root.querySelector("#subConteo").textContent = partes.length
-      ? `${partes.join(" • ")} • ${total} productos`
-      : `Vista global: ${total} productos en almacén`;
+      root.querySelector("#subConteo").textContent = partes.length
+        ? `${partes.join(" • ")} • ${total} productos`
+        : `Vista global: ${total} productos en almacén`;
+    }
 
     root.querySelector("#txtProgresoConteo").textContent = `${contados} de ${total} revisados (${pct}%)`;
     root.querySelector("#txtUnidadesContadas").textContent = `${unidades} und físicas`;
@@ -414,13 +509,18 @@ export async function mount(root, state) {
 
   function cumpleFiltroProducto(p) {
     const q = busqEl.value.trim().toLowerCase();
-    const prov = normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
-    const ubic = normalizarUbicacion(p.ubicacion);
 
-    if (provSeleccionado && prov !== provSeleccionado) return false;
-    if (ubicSeleccionada) {
-      if (ubicSeleccionada === "__SIN_UBIC__" && ubic) return false;
-      if (ubicSeleccionada !== "__SIN_UBIC__" && ubic !== ubicSeleccionada) return false;
+    if (!usaDobleInventario) {
+      const cat = normalizarGrupo(p.categoria, "SIN CATEGORÍA");
+      if (catSeleccionada && cat !== catSeleccionada) return false;
+    } else {
+      const prov = normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
+      const ubic = normalizarUbicacion(p.ubicacion);
+      if (provSeleccionado && prov !== provSeleccionado) return false;
+      if (ubicSeleccionada) {
+        if (ubicSeleccionada === "__SIN_UBIC__" && ubic) return false;
+        if (ubicSeleccionada !== "__SIN_UBIC__" && ubic !== ubicSeleccionada) return false;
+      }
     }
 
     if (estadoFiltro === "pendientes" && p.contado) return false;
@@ -428,7 +528,7 @@ export async function mount(root, state) {
     if (estadoFiltro === "con_stock" && Number(p.stockAlmacen || 0) <= 0) return false;
 
     if (q) {
-      const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${prov} ${ubic}`.toLowerCase();
+      const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.proveedor || ""} ${p.ubicacion || ""}`.toLowerCase();
       if (!txt.includes(q)) return false;
     }
     return true;
@@ -437,7 +537,10 @@ export async function mount(root, state) {
   function obtenerFiltrados() {
     return productos
       .filter(cumpleFiltroProducto)
-      .sort((a, b) => String(a.descripcion || "").localeCompare(String(b.descripcion || ""), "es"));
+      .sort((a, b) =>
+        String(a.descripcion || "").localeCompare(String(b.descripcion || ""), "es") ||
+        ordenarNatural(a.talla, b.talla)
+      );
   }
 
   function cardProductoHTML(p) {
@@ -445,9 +548,27 @@ export async function mount(root, state) {
     const stockPla = Math.max(0, Number(p.stockPlanta || 0));
     const prov = normalizarGrupo(p.proveedor, "SIN PROVEEDOR");
     const ubic = normalizarUbicacion(p.ubicacion);
+    const cat = normalizarGrupo(p.categoria, "");
     const contado = Boolean(p.contado);
     const valorInput = borradoresStock.has(p.id) ? borradoresStock.get(p.id) : String(stockAlm);
     const editado = borradoresStock.has(p.id) && String(borradoresStock.get(p.id)) !== String(stockAlm);
+
+    const badgesExtra = usaDobleInventario
+      ? `
+        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(prov)}</span>
+        ${ubic
+          ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>`
+          : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`}
+      `
+      : `
+        ${cat && cat !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(cat)}</span>` : ""}
+        ${p.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
+        ${p.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
+      `;
+
+    const metaLinea = usaDobleInventario
+      ? `Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Ref. Planta: <span class="font-mono-ve text-sky-700">${p.plantaSinStock ? "Sin stock" : stockPla}</span> • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>`
+      : `Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>`;
 
     return `
       <div class="fila-conteo p-3 rounded-xl border transition ${
@@ -456,18 +577,13 @@ export async function mount(root, state) {
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
-            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(prov)}</span>
-            ${ubic
-              ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>`
-              : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`}
+            ${badgesExtra}
             ${contado
               ? `<span class="badge-estado text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">✓ CONTADO</span>`
               : `<span class="badge-estado text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">PENDIENTE</span>`}
           </div>
           <div class="text-xs font-semibold text-slate-800 mt-0.5">${escaparHtml(p.descripcion || "")}</div>
-          <div class="text-[10px] font-bold text-slate-400 mt-0.5">
-            Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Ref. Planta: <span class="font-mono-ve text-sky-700">${p.plantaSinStock ? "Sin stock" : stockPla}</span> • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>
-          </div>
+          <div class="text-[10px] font-bold text-slate-400 mt-0.5">${metaLinea}</div>
         </div>
 
         <div class="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
@@ -476,15 +592,17 @@ export async function mount(root, state) {
             <input type="number" inputmode="numeric" min="0" value="${escaparHtml(valorInput)}" class="inp-stock-c w-16 h-8 bg-white border ${editado ? "border-amber-400 ring-1 ring-amber-300" : "border-slate-300"} rounded-lg px-1.5 text-xs font-mono-ve font-extrabold text-center" />
             <button type="button" class="btn-mas w-8 h-8 rounded-lg bg-slate-950 text-white text-sm font-extrabold cursor-pointer">+</button>
           </div>
-          <button type="button" class="btn-cero-ok px-2.5 h-8 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-[11px] font-extrabold cursor-pointer" title="Confirmar que hay 0 en estante">
+          <button type="button" class="btn-cero-ok px-2.5 h-8 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-[11px] font-extrabold cursor-pointer" title="Confirmar que hay 0 en stock">
             0 ✓
           </button>
           <button type="button" class="btn-guardar-c px-3 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
             Guardar
           </button>
-          <button type="button" class="btn-mover-ubic-c w-8 h-8 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 flex items-center justify-center text-sm font-extrabold cursor-pointer transition shrink-0" title="Mover o quitar de esta ubicación">
-            ➜
-          </button>
+          ${usaDobleInventario ? `
+            <button type="button" class="btn-mover-ubic-c w-8 h-8 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 flex items-center justify-center text-sm font-extrabold cursor-pointer transition shrink-0" title="Mover o quitar de esta ubicación">
+              ➜
+            </button>
+          ` : ""}
         </div>
       </div>
     `;
@@ -502,6 +620,7 @@ export async function mount(root, state) {
 
   function render() {
     if (!wrapEl.isConnected || !root.isConnected) return;
+    renderChipsCategorias();
     renderChipsYSelectProveedores();
     renderChipsYSelectUbicaciones();
     actualizarBarraProgreso();
@@ -526,6 +645,11 @@ export async function mount(root, state) {
     });
 
     const iconoGrupo = (clave) => {
+      if (!usaDobleInventario) {
+        if (modoAgrupacion === "modelo") return esModoCalzado ? "👟 " : "📦 ";
+        if (modoAgrupacion === "marca") return "✦ ";
+        return "🏷️ ";
+      }
       if (modoAgrupacion === "proveedor") return "🏭 ";
       return clave === "SIN UBICACIÓN" ? "⬜ " : "📍 ";
     };
@@ -563,6 +687,7 @@ export async function mount(root, state) {
 
   function actualizarTrasGuardarItem(prod, rowEl) {
     if (!root.isConnected) return;
+    renderChipsCategorias();
     renderChipsYSelectProveedores();
     renderChipsYSelectUbicaciones();
     actualizarBarraProgreso();
@@ -618,6 +743,7 @@ export async function mount(root, state) {
   }
 
   function abrirModalMoverConteo(prodId) {
+    if (!usaDobleInventario) return;
     const prod = productos.find((p) => p.id === prodId);
     if (!prod) return;
 
@@ -870,26 +996,33 @@ export async function mount(root, state) {
     }
   });
 
-  chipsEl.addEventListener("click", (e) => {
+  chipsCatEl?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-chip-cat");
+    if (!btn) return;
+    catSeleccionada = decodeURIComponent(btn.dataset.cat || "");
+    render();
+  });
+
+  chipsEl?.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-chip-prov");
     if (!btn) return;
     provSeleccionado = decodeURIComponent(btn.dataset.prov || "");
     render();
   });
 
-  chipsUbicEl.addEventListener("click", (e) => {
+  chipsUbicEl?.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-chip-ubic");
     if (!btn) return;
     ubicSeleccionada = decodeURIComponent(btn.dataset.ubic || "");
     render();
   });
 
-  selProvEl.addEventListener("change", () => {
+  selProvEl?.addEventListener("change", () => {
     provSeleccionado = selProvEl.value;
     render();
   });
 
-  selUbicEl.addEventListener("change", () => {
+  selUbicEl?.addEventListener("change", () => {
     ubicSeleccionada = selUbicEl.value;
     render();
   });
@@ -921,11 +1054,16 @@ export async function mount(root, state) {
       return alert("No hay productos marcados como contados para reiniciar en esta vista.");
     }
 
-    const descFiltro = [];
-    if (provSeleccionado) descFiltro.push(`proveedor ${provSeleccionado}`);
-    if (ubicSeleccionada === "__SIN_UBIC__") descFiltro.push("Sin ubicación");
-    else if (ubicSeleccionada) descFiltro.push(`ubicación ${ubicSeleccionada}`);
-    const etiqueta = descFiltro.length ? `de ${descFiltro.join(" / ")}` : "de TODO el almacén";
+    let etiqueta = "";
+    if (!usaDobleInventario) {
+      etiqueta = catSeleccionada ? `de la categoría ${catSeleccionada}` : "de TODO el inventario";
+    } else {
+      const descFiltro = [];
+      if (provSeleccionado) descFiltro.push(`proveedor ${provSeleccionado}`);
+      if (ubicSeleccionada === "__SIN_UBIC__") descFiltro.push("Sin ubicación");
+      else if (ubicSeleccionada) descFiltro.push(`ubicación ${ubicSeleccionada}`);
+      etiqueta = descFiltro.length ? `de ${descFiltro.join(" / ")}` : "de TODO el almacén";
+    }
 
     if (!confirm(`¿Iniciar un nuevo ciclo de conteo ${etiqueta}?\n\nSe quitará la marca "Contado ✓" a ${objetivo.length} producto(s) para volver a revisarlos (sus cantidades actuales de stock NO se borran).`)) {
       return;
