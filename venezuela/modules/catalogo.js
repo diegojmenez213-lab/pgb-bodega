@@ -958,7 +958,7 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 6: Editor de Categorías, Subfiltros y Rangos (Optimizado para Móvil) -->
+    <!-- Modal 6: Editor de Categorías, Subfiltros y Rangos -->
     <div id="modalEditorFiltros" class="hidden fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-2xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px); max-width:100%;">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-white">
@@ -1701,8 +1701,6 @@ export async function mount(root, state) {
 
       await setDoc(doc(refs.catalogo(), targetId), payload, { merge: true });
       cerrarTodosModales();
-      state.invalidarCacheCatalogo?.();
-      await cargarCatalogo(true);
     } catch (err) {
       alert("Error guardando producto: " + err.message);
     } finally {
@@ -2601,8 +2599,7 @@ export async function mount(root, state) {
         ? `¡Carga inicial en ${destinoNombre} lista!\n• ${itemsExcel.length} variantes registradas.`
         : `¡${destinoNombre} actualizado!\n• Nuevos: ${nuevos.length}${detalleNuevosTxt}\n• Cambio de precio: ${subieronPrecio.length}\n• Disponibles de nuevo: ${llegaron.length}\n• Agotados: ${agotados.length}`);
 
-      state.invalidarCacheCatalogo?.();
-      await cargarCatalogo(true);
+      render();
     } catch (err) {
       progWrap.classList.add("hidden");
       alert("Error actualizando Excel: " + err.message);
@@ -2719,6 +2716,26 @@ export async function mount(root, state) {
   soloStockEl.addEventListener("change", render);
   btnRecargar.addEventListener("click", () => cargarCatalogo(true));
 
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["catalogo", "proveedores", "empresa"], () => {
+        if (!root.isConnected) return;
+        productos = state.live?.catalogo || productos;
+        proveedores = state.live?.proveedores || proveedores;
+        if (Array.isArray(state.empresa?.ubicacionesAlmacen)) {
+          ubicacionesGuardadas = state.empresa.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean);
+        }
+        if (state.empresa?.configFiltrosCatalogo && !draftConfigFiltros) {
+          configFiltros = clonarConfigFiltros(state.empresa.configFiltrosCatalogo);
+        }
+        poblarFiltros();
+        render();
+      })
+    : null;
+
   renderSelectorModoExcel();
   await cargarCatalogo(false);
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+  };
 }
