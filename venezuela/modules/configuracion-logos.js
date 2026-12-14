@@ -1,11 +1,88 @@
 // venezuela/modules/configuracion-logos.js
 import { getTenantRefs, setDoc, serverTimestamp } from "../core/db.js";
 
-const TEMA_PREDETERMINADO = "ejecutivo-oscuro";
-
 const TEMAS_PRO = [
   {
+    id: "azul-metalico",
+    grupo: "lujo",
+    nombre: "Azul Metálico (Relojería)",
+    descripcion: "Acero azul cepillado con brillo metálico y acento zafiro. Ideal para relojes y accesorios.",
+    primario: "#142c4c",
+    primarioSuave: "#1f4270",
+    gradiente: "linear-gradient(135deg, #0d1e36 0%, #1b3d69 52%, #2a5a94 100%)",
+    acento: "#1d4ed8",
+    fondo: "#eef3f8",
+    superficie: "#ffffff",
+    borde: "#bccce0"
+  },
+  {
+    id: "zafiro-oro",
+    grupo: "lujo",
+    nombre: "Zafiro & Oro",
+    descripcion: "Azul marino profundo de alta relojería con detalles en oro cepillado.",
+    primario: "#0b1d3a",
+    primarioSuave: "#16325f",
+    gradiente: "linear-gradient(135deg, #08152b 0%, #132d58 55%, #1e427a 100%)",
+    acento: "#b48323",
+    fondo: "#f4f6fa",
+    superficie: "#ffffff",
+    borde: "#cfd8e6"
+  },
+  {
+    id: "titanio-cromo",
+    grupo: "lujo",
+    nombre: "Titanio & Cromo",
+    descripcion: "Gris acero inoxidable con reflejo frío y acento turquesa sobrio.",
+    primario: "#273240",
+    primarioSuave: "#3b4a5e",
+    gradiente: "linear-gradient(135deg, #1b242e 0%, #364557 52%, #50637a 100%)",
+    acento: "#0f766e",
+    fondo: "#f1f4f8",
+    superficie: "#ffffff",
+    borde: "#c5d0dc"
+  },
+  {
+    id: "esmeralda-relojero",
+    grupo: "lujo",
+    nombre: "Esmeralda & Oro",
+    descripcion: "Verde relojero clásico combinado con acento dorado elegante.",
+    primario: "#0b3b2e",
+    primarioSuave: "#125442",
+    gradiente: "linear-gradient(135deg, #072920 0%, #0f4a3a 52%, #196852 100%)",
+    acento: "#b48323",
+    fondo: "#f0f7f4",
+    superficie: "#ffffff",
+    borde: "#b9d8cc"
+  },
+  {
+    id: "bronce-champana",
+    grupo: "lujo",
+    nombre: "Bronce & Champaña",
+    descripcion: "Tonos cálidos boutique inspirados en cuero, carteras y relojes en bronce.",
+    primario: "#3b2a1e",
+    primarioSuave: "#543c2b",
+    gradiente: "linear-gradient(135deg, #2b1e15 0%, #4d3626 52%, #6e4f38 100%)",
+    acento: "#b45309",
+    fondo: "#faf7f3",
+    superficie: "#ffffff",
+    borde: "#dfd2c3"
+  },
+  {
+    id: "obsidiana-plata",
+    grupo: "lujo",
+    nombre: "Obsidiana & Plata",
+    descripcion: "Negro metálico minimalista con acentos plateados de alto contraste.",
+    primario: "#111318",
+    primarioSuave: "#242a35",
+    gradiente: "linear-gradient(135deg, #0a0c10 0%, #1e242e 52%, #353e4d 100%)",
+    acento: "#475569",
+    fondo: "#f3f4f6",
+    superficie: "#ffffff",
+    borde: "#cfd4dc"
+  },
+  {
     id: "ejecutivo-oscuro",
+    grupo: "general",
     nombre: "Ejecutivo Oscuro",
     descripcion: "Contraste sobrio en pizarra profundo con acento esmeralda.",
     primario: "#0f172a",
@@ -17,6 +94,7 @@ const TEMAS_PRO = [
   },
   {
     id: "azul-industrial",
+    grupo: "general",
     nombre: "Azul Industrial",
     descripcion: "Tono marino corporativo limpio para operación y despacho.",
     primario: "#0c4a6e",
@@ -28,6 +106,7 @@ const TEMAS_PRO = [
   },
   {
     id: "bosque-gerencial",
+    grupo: "general",
     nombre: "Bosque Gerencial",
     descripcion: "Verde oscuro profesional con acabados neutros suaves.",
     primario: "#14532d",
@@ -39,6 +118,7 @@ const TEMAS_PRO = [
   },
   {
     id: "carbon-ambar",
+    grupo: "general",
     nombre: "Carbón & Ámbar",
     descripcion: "Estilo técnico de alto contraste con detalle cálido.",
     primario: "#18181b",
@@ -50,6 +130,7 @@ const TEMAS_PRO = [
   },
   {
     id: "rojo-acero",
+    grupo: "general",
     nombre: "Rojo Corporativo & Acero",
     descripcion: "Rojo automotriz protagonista con grises metálicos y fondo neutro.",
     primario: "#c81e1e",
@@ -61,6 +142,7 @@ const TEMAS_PRO = [
   },
   {
     id: "grafito-rojo",
+    grupo: "general",
     nombre: "Grafito & Rojo",
     descripcion: "Gris grafito elegante con acentos en rojo corporativo.",
     primario: "#27272a",
@@ -72,16 +154,23 @@ const TEMAS_PRO = [
   }
 ];
 
+function obtenerTemaPredeterminado(empresa = {}) {
+  const esModa = Boolean(empresa?.modoCalzadoAccesorios || empresa?.modulos?.modoCalzadoAccesorios);
+  return esModa ? "azul-metalico" : "ejecutivo-oscuro";
+}
+
 function claveTemaDispositivo(tenantId) {
   return `nexus_ve_tema_${tenantId || "default"}`;
 }
 
-function leerTemaDispositivo(tenantId) {
+function leerTemaActual(tenantId, empresa = {}) {
+  const def = obtenerTemaPredeterminado(empresa);
+  let guardado = null;
   try {
-    return localStorage.getItem(claveTemaDispositivo(tenantId)) || TEMA_PREDETERMINADO;
-  } catch {
-    return TEMA_PREDETERMINADO;
-  }
+    guardado = localStorage.getItem(claveTemaDispositivo(tenantId));
+  } catch {}
+  const candidato = guardado || empresa?.temaVisual || def;
+  return TEMAS_PRO.some((t) => t.id === candidato) ? candidato : def;
 }
 
 function guardarTemaDispositivo(tenantId, temaId) {
@@ -90,7 +179,6 @@ function guardarTemaDispositivo(tenantId, temaId) {
   } catch {}
 }
 
-// Previsualiza visualmente el tema (no guarda en localStorage hasta pulsar Guardar)
 function aplicarTemaVisual(temaId) {
   if (typeof window.NEXUS_VE_APLICAR_TEMA === "function") {
     window.NEXUS_VE_APLICAR_TEMA(temaId);
@@ -98,6 +186,10 @@ function aplicarTemaVisual(temaId) {
   }
 
   const tema = TEMAS_PRO.find((t) => t.id === temaId) || TEMAS_PRO[0];
+  const bgPrim = tema.gradiente
+    ? `background-color: ${tema.primario} !important; background-image: ${tema.gradiente} !important;`
+    : `background-color: ${tema.primario} !important; background-image: none !important;`;
+
   const rootEl = document.documentElement;
   rootEl.style.setProperty("--ve-primario", tema.primario);
   rootEl.style.setProperty("--ve-acento", tema.acento);
@@ -123,12 +215,12 @@ function aplicarTemaVisual(temaId) {
       border-top-color: ${tema.primario} !important;
     }
     .ve-rate-pill.active-bcv {
-      background-color: ${tema.primario} !important;
+      ${bgPrim}
       border-color: ${tema.primario} !important;
       color: #ffffff !important;
     }
     .ve-nav-btn.active {
-      background-color: ${tema.primario} !important;
+      ${bgPrim}
       color: #ffffff !important;
     }
     .ve-mob-btn.active {
@@ -136,10 +228,11 @@ function aplicarTemaVisual(temaId) {
       font-weight: 800 !important;
     }
     .bg-slate-950 {
-      background-color: ${tema.primario} !important;
+      ${bgPrim}
     }
     .hover\\:bg-slate-800:hover {
       background-color: ${tema.primarioSuave} !important;
+      background-image: none !important;
     }
     .bg-emerald-600 {
       background-color: ${tema.acento} !important;
@@ -166,10 +259,33 @@ function leerPngComoBase64(file) {
   });
 }
 
+function tarjetaTemaHtml(t) {
+  const swatchPrim = t.gradiente || t.primario;
+  return `
+    <button
+      type="button"
+      data-tema="${t.id}"
+      class="tema-card p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white border-slate-200 hover:border-slate-400 space-y-2 min-w-0"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <span class="w-7 h-5 rounded-full border border-black/15 shadow-xs" style="background:${swatchPrim}"></span>
+          <span class="w-5 h-5 rounded-full border border-black/10" style="background:${t.acento}"></span>
+          <span class="w-5 h-5 rounded-full border border-slate-300" style="background:${t.fondo}"></span>
+        </div>
+        ${t.gradiente ? `<span class="text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Metálico</span>` : ""}
+      </div>
+      <div class="text-xs font-extrabold text-slate-900">${t.nombre}</div>
+      <p class="text-[11px] text-slate-500 leading-snug">${t.descripcion}</p>
+    </button>
+  `;
+}
+
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const temaDefaultEmpresa = obtenerTemaPredeterminado(state.empresa);
 
-  let temaGuardado = leerTemaDispositivo(state.sesion.tenantId);
+  let temaGuardado = leerTemaActual(state.sesion.tenantId, state.empresa);
   let temaSeleccionado = temaGuardado;
   let logoPlataforma =
     state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
@@ -177,47 +293,50 @@ export async function mount(root, state) {
 
   aplicarTemaVisual(temaGuardado);
 
+  const temasLujo = TEMAS_PRO.filter((t) => t.grupo === "lujo");
+  const temasGenerales = TEMAS_PRO.filter((t) => t.grupo === "general");
+
   root.innerHTML = `
     <div class="space-y-5 max-w-5xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Configuración y Personalización</h1>
           <p class="text-xs text-slate-500">
-            El tema aplica solo en este dispositivo al guardar; los logos PNG se comparten para toda la empresa.
+            Elige el tema visual de tu tienda y carga los logos PNG para la plataforma y los documentos PDF.
           </p>
         </div>
         <button id="btnRestablecerTema" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
-          ↺ Previsualizar Tema Predeterminado
+          ↺ Tema Recomendado
         </button>
       </div>
 
-      <div class="ve-card space-y-3">
+      <div class="ve-card space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              Tema de Color (Solo Este Dispositivo)
+              Temas de Color
             </h2>
-            <p class="text-[11px] text-slate-500">Toca un color para previsualizar. Si sales sin guardar, volverá al tema anterior.</p>
+            <p class="text-[11px] text-slate-500">Toca cualquier estilo para previsualizar en vivo. Pulsa Guardar al final para aplicarlo.</p>
           </div>
           <span id="badgeTemaActivo" class="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-800"></span>
         </div>
 
-        <div id="gridTemas" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          ${TEMAS_PRO.map((t) => `
-            <button
-              type="button"
-              data-tema="${t.id}"
-              class="tema-card p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white border-slate-200 hover:border-slate-400 space-y-2"
-            >
-              <div class="flex items-center gap-1.5">
-                <span class="w-5 h-5 rounded-full border border-black/10" style="background:${t.primario}"></span>
-                <span class="w-5 h-5 rounded-full border border-black/10" style="background:${t.acento}"></span>
-                <span class="w-5 h-5 rounded-full border border-slate-300" style="background:${t.fondo}"></span>
-              </div>
-              <div class="text-xs font-extrabold text-slate-900">${t.nombre}</div>
-              <p class="text-[11px] text-slate-500 leading-snug">${t.descripcion}</p>
-            </button>
-          `).join("")}
+        <div class="space-y-2">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            ✦ Colección Metálica, Relojería & Boutique
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            ${temasLujo.map(tarjetaTemaHtml).join("")}
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-slate-100">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            Colección Corporativa & General
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            ${temasGenerales.map(tarjetaTemaHtml).join("")}
+          </div>
         </div>
       </div>
 
@@ -272,7 +391,7 @@ export async function mount(root, state) {
 
     badge.textContent = sinGuardar
       ? `Vista previa: ${actual.nombre} (sin guardar)`
-      : `Guardado: ${actual.nombre}`;
+      : `Activo: ${actual.nombre}`;
     badge.className = sinGuardar
       ? "text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900"
       : "text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-800";
@@ -280,8 +399,8 @@ export async function mount(root, state) {
     root.querySelectorAll(".tema-card").forEach((card) => {
       const esSel = card.dataset.tema === temaSeleccionado;
       card.className = esSel
-        ? "tema-card p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-50 border-slate-950 ring-2 ring-slate-950/10 space-y-2"
-        : "tema-card p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white border-slate-200 hover:border-slate-400 space-y-2";
+        ? "tema-card p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-50 border-slate-950 ring-2 ring-slate-950/10 space-y-2 min-w-0"
+        : "tema-card p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white border-slate-200 hover:border-slate-400 space-y-2 min-w-0";
     });
   }
 
@@ -320,7 +439,7 @@ export async function mount(root, state) {
   });
 
   root.querySelector("#btnRestablecerTema").addEventListener("click", () => {
-    temaSeleccionado = TEMA_PREDETERMINADO;
+    temaSeleccionado = temaDefaultEmpresa;
     marcarTemaUI();
     aplicarTemaVisual(temaSeleccionado);
   });
@@ -377,6 +496,7 @@ export async function mount(root, state) {
       await setDoc(
         refs.empresaRef,
         {
+          temaVisual: temaSeleccionado,
           logoPlataformaBase64: logoPlataforma,
           logoDocumentoBase64: logoDocumento,
           logoBase64: logoPlataforma,
@@ -386,6 +506,7 @@ export async function mount(root, state) {
       );
 
       if (state.empresa) {
+        state.empresa.temaVisual = temaSeleccionado;
         state.empresa.temaColor = temaSeleccionado;
         state.empresa.logoPlataformaBase64 = logoPlataforma;
         state.empresa.logoDocumentoBase64 = logoDocumento;
@@ -397,7 +518,7 @@ export async function mount(root, state) {
       marcarTemaUI();
       renderVistasLogos();
 
-      alert("Guardado: el tema quedó aplicado en este dispositivo y los logos quedaron actualizados para la empresa.");
+      alert("Guardado: tema y logos actualizados correctamente.");
     } catch (err) {
       alert("Error guardando configuración: " + err.message);
     } finally {
