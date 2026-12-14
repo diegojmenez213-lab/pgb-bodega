@@ -635,9 +635,7 @@ export async function mount(root, state) {
   const lblAlmSub = esModoCalzado ? "Existencias y Exhibidores" : "Control Manual y Ubicaciones";
   const lblPlaTitulo = esModoCalzado ? "Depósito / Suplidor" : "Planta";
   const lblPlaSub = esModoCalzado ? "Bodega Extra o Listas" : "Listas por Proveedor";
-  const lblUbicGrupo = esModoCalzado
-    ? "Exhibidores / Estantes / Cajas"
-    : "Ubicaciones de Almacén (Estantes / Filas)";
+  const lblUbicGrupo = "Ubicaciones de Almacén (Estantes / Filas)";
 
   root.innerHTML = `
     <div class="space-y-4 max-w-6xl mx-auto">
@@ -661,8 +659,8 @@ export async function mount(root, state) {
           <div class="flex flex-wrap items-center gap-2">
             ${esModoCalzado ? `<button id="btnEditarFiltros" type="button" class="px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-extrabold cursor-pointer">⚙ Editar Filtros</button>` : ""}
             <button id="btnNuevoProductoManual" type="button" class="px-3.5 py-2 rounded-xl ${esModoCalzado ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-900"} text-xs font-extrabold cursor-pointer">+ Nuevo Producto</button>
-            <button id="btnNuevaUbicacion" type="button" class="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">+ Añadir ubicación</button>
-            <button id="btnModoSeleccion" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">☑ Seleccionar</button>
+            <button id="btnNuevaUbicacion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">+ Añadir ubicación</button>
+            <button id="btnModoSeleccion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">☑ Seleccionar</button>
             <input id="fileExcelCat" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
             <button id="btnAbrirPanelExcel" type="button" class="${(!usaDobleInventario || esModoCalzado) ? "" : "hidden "}px-4 py-2 rounded-xl bg-sky-900 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">↑ Subir / Actualizar Excel</button>
             <button id="btnRecargarCat" type="button" class="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer" title="Sincronizar con servidor">↻</button>
@@ -680,12 +678,12 @@ export async function mount(root, state) {
 
         <div id="panelSelectorProveedor" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <div id="titPanelExcelProv" class="text-xs font-extrabold text-slate-900">${usaDobleInventario ? "1. Selecciona o crea el Proveedor / Marca de la lista Excel" : "Subir o actualizar inventario desde Excel"}</div>
+            <div id="titPanelExcelProv" class="text-xs font-extrabold text-slate-900">1. Selecciona o crea el Proveedor de la lista Excel</div>
             <button id="btnCerrarPanelExcel" type="button" class="text-xs font-bold text-slate-500 cursor-pointer">✕</button>
           </div>
           <div class="flex flex-col sm:flex-row gap-2">
             <div class="relative flex-1">
-              <input id="inpProveedorExcel" type="text" autocomplete="off" placeholder="${usaDobleInventario ? "Escribe el nombre del proveedor o catálogo (ej. GENERAL)..." : "Nombre de lote o catálogo (ej. GENERAL)..."}" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none focus:border-slate-950" />
+              <input id="inpProveedorExcel" type="text" autocomplete="off" placeholder="Escribe el nombre del proveedor o catálogo..." class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none focus:border-slate-950" />
               <div id="sugerenciasProv" class="hidden mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-40 overflow-y-auto divide-y divide-slate-100"></div>
             </div>
             <button id="btnConfirmarSubirExcel" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shrink-0">Elegir archivo Excel →</button>
@@ -707,7 +705,7 @@ export async function mount(root, state) {
               </button>
             </div>
           </div>
-          <div id="estadoProvBadge" class="text-[11px] font-bold text-slate-500">${usaDobleInventario ? 'Escribe el proveedor o deja "GENERAL" para tu inventario propio.' : 'Deja "GENERAL" para cargar o actualizar tu stock y precios directamente desde Excel.'}</div>
+          <div id="estadoProvBadge" class="text-[11px] font-bold text-slate-500">Escribe el proveedor o selecciona uno.</div>
         </div>
 
         <div id="progExcelWrap" class="hidden space-y-1 pt-1">
@@ -720,14 +718,14 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 ${usaDobleInventario ? "lg:grid-cols-5" : "lg:grid-cols-4"} gap-2 pt-1">
-          <input id="busqCat" type="text" placeholder="${esModoCalzado ? "Buscar modelo, talla, color, marca o código..." : "Buscar código, medida, descripción o ubicación..."}" class="lg:col-span-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
+        <div class="grid grid-cols-1 ${usaDobleInventario ? "sm:grid-cols-2 lg:grid-cols-5" : "sm:grid-cols-3"} gap-2 pt-1">
+          <input id="busqCat" type="text" placeholder="${esModoCalzado ? "Buscar modelo, talla, color, marca o código..." : "Buscar código, medida, descripción o ubicación..."}" class="${usaDobleInventario ? "lg:col-span-2" : "sm:col-span-2"} bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
           <select id="filtroProv" class="${usaDobleInventario ? "" : "hidden "}bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
-          <select id="filtroUbic" class="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todas las Ubicaciones</option></select>
+          <select id="filtroUbic" class="${usaDobleInventario ? "" : "hidden "}bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todas las Ubicaciones</option></select>
           <label class="flex items-center gap-2 text-xs font-bold text-slate-700 px-2 cursor-pointer"><input id="chkSoloStock" type="checkbox" /> Ocultar en 0</label>
         </div>
 
-        <div id="bloqueUbicacionesAlmacen" class="pt-2 border-t border-slate-200 space-y-2.5">
+        <div id="bloqueUbicacionesAlmacen" class="${usaDobleInventario ? "" : "hidden "}pt-2 border-t border-slate-200 space-y-2.5">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">${lblUbicGrupo}</div>
           <div id="chipsUbicaciones" class="flex flex-wrap gap-1.5"></div>
           <div id="bannerUbicActiva" class="hidden p-2.5 rounded-xl bg-slate-50 border border-slate-300 flex flex-wrap items-center justify-between gap-2">
@@ -780,13 +778,13 @@ export async function mount(root, state) {
         <div class="flex items-center justify-between gap-2">
           <div>
             <h3 class="text-sm font-extrabold text-slate-950">Crear Nueva Ubicación</h3>
-            <p class="text-[11px] text-slate-500">${esModoCalzado ? "Clasifica por vitrina, exhibidor, estante o caja." : "Clasifica por estante, fila, pasillo o anaquel."}</p>
+            <p class="text-[11px] text-slate-500">Clasifica por estante, fila, pasillo o anaquel.</p>
           </div>
           <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
         </div>
         <div>
           <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Nombre de la ubicación</label>
-          <input id="inpNombreNuevaUbic" type="text" maxlength="60" placeholder="${esModoCalzado ? "Ej: Vitrina Zapatos - Estante 2" : "Ej: Estante 1 - Fila 3"}" class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 text-xs font-extrabold uppercase outline-none" />
+          <input id="inpNombreNuevaUbic" type="text" maxlength="60" placeholder="Ej: Estante 1 - Fila 3" class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 text-xs font-extrabold uppercase outline-none" />
         </div>
         <div class="flex flex-col sm:flex-row gap-2 pt-1">
           <button id="btnGuardarUbicYAnadir" type="button" class="flex-1 py-2.5 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">Crear y añadir productos →</button>
@@ -809,7 +807,7 @@ export async function mount(root, state) {
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">+ Nueva ubicación (crear y mover)</div>
             <div class="flex gap-1.5">
-              <input id="inpNuevaUbicMover" type="text" maxlength="60" placeholder="Ej: Vitrina 1 - Fila 2" class="flex-1 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none" />
+              <input id="inpNuevaUbicMover" type="text" maxlength="60" placeholder="Ej: Estante 1 - Fila 2" class="flex-1 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none" />
               <button id="btnCrearYMoverModal" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shrink-0">Crear y mover</button>
             </div>
           </div>
@@ -832,9 +830,9 @@ export async function mount(root, state) {
           <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
         <div class="p-3 border-b border-slate-200 bg-slate-50 space-y-2">
-          <div class="grid grid-cols-1 ${usaDobleInventario ? "sm:grid-cols-2" : ""} gap-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input id="busqModalAnadir" type="text" placeholder="Buscar código o descripción..." class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
-            <select id="provModalAnadir" class="${usaDobleInventario ? "" : "hidden "}bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
+            <select id="provModalAnadir" class="bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
           </div>
           <div class="flex flex-wrap items-center gap-4 text-[11px] font-bold text-slate-700">
             <label class="flex items-center gap-1.5 cursor-pointer"><input id="chkModalSoloStock" type="checkbox" /> Solo con stock</label>
@@ -916,15 +914,15 @@ export async function mount(root, state) {
               <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Negro, Blanco, Rojo" : "Opcional"}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
-          <div class="grid grid-cols-1 ${usaDobleInventario ? "sm:grid-cols-2" : ""} gap-2.5">
-            <div class="${usaDobleInventario ? "" : "hidden"}">
+          <div class="${usaDobleInventario ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5" : "hidden"}">
+            <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Proveedor / Suplidor</label>
               <input id="pmProveedor" list="listaProvsManual" type="text" placeholder="Ej: GENERAL" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-extrabold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaProvsManual"></datalist>
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Ubicación física (opcional)</label>
-              <input id="pmUbicacion" list="listaUbicsManual" type="text" placeholder="Ej: Vitrina 1 - Estante 2" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmUbicacion" list="listaUbicsManual" type="text" placeholder="Ej: Estante 1 - Fila 2" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaUbicsManual"></datalist>
             </div>
           </div>
@@ -1637,8 +1635,8 @@ export async function mount(root, state) {
     root.querySelector("#pmMarca").value = prodEditar?.marca && prodEditar.marca !== "GENÉRICO" ? prodEditar.marca : "";
     root.querySelector("#pmTalla").value = prodEditar?.talla || "";
     root.querySelector("#pmColor").value = prodEditar?.colorProducto || "";
-    root.querySelector("#pmProveedor").value = prodEditar?.proveedor || (usaDobleInventario ? provFilterEl.value : "") || "GENERAL";
-    root.querySelector("#pmUbicacion").value = prodEditar?.ubicacion || (ubicFilterEl.value && ubicFilterEl.value !== "__SIN_UBIC__" ? ubicFilterEl.value : "");
+    root.querySelector("#pmProveedor").value = usaDobleInventario ? (prodEditar?.proveedor || provFilterEl.value || "GENERAL") : "GENERAL";
+    root.querySelector("#pmUbicacion").value = usaDobleInventario ? (prodEditar?.ubicacion || (ubicFilterEl.value && ubicFilterEl.value !== "__SIN_UBIC__" ? ubicFilterEl.value : "")) : "";
     root.querySelector("#pmCostoUsd").value = Number(prodEditar?.costoUsd || 0).toFixed(2);
     const fijoVal = Number(prodEditar?.precioVentaFijoUsd || 0);
     root.querySelector("#pmPrecioVentaFijo").value = fijoVal > 0 ? fijoVal.toFixed(2) : "";
@@ -1667,7 +1665,7 @@ export async function mount(root, state) {
     const colorProducto = normalizarNombreColor(root.querySelector("#pmColor").value) || inferido.color || "";
     const provNombre = usaDobleInventario ? ((root.querySelector("#pmProveedor").value.trim() || "GENERAL").toUpperCase()) : "GENERAL";
     const provId = normalizarIdProveedor(provNombre) || "GENERAL";
-    const ubicacion = normalizarUbicacion(root.querySelector("#pmUbicacion").value);
+    const ubicacion = usaDobleInventario ? normalizarUbicacion(root.querySelector("#pmUbicacion").value) : "";
     const costoUsd = Number(Math.max(0, parseFloat(root.querySelector("#pmCostoUsd").value || "0") || 0).toFixed(2));
     const precioVentaFijoUsd = Number(Math.max(0, parseFloat(root.querySelector("#pmPrecioVentaFijo").value || "0") || 0).toFixed(2));
     const stockAlmacen = Math.max(0, parseInt(root.querySelector("#pmStockAlm").value || "0", 10) || 0);
@@ -1703,12 +1701,14 @@ export async function mount(root, state) {
   });
 
   function abrirModalCrearUbicacion() {
+    if (!usaDobleInventario) return;
     inpNombreNuevaUbic.value = "";
     modalCrearUbic.classList.remove("hidden");
     setTimeout(() => inpNombreNuevaUbic.focus(), 40);
   }
 
   function abrirModalMover(idsArray, descripcionTitulo = "") {
+    if (!usaDobleInventario) return;
     moverObjetivosIds = Array.from(new Set(idsArray.filter(Boolean)));
     if (!moverObjetivosIds.length) return;
     const subEl = root.querySelector("#subModalMover");
@@ -1779,7 +1779,7 @@ export async function mount(root, state) {
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
               ${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
               ${p.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
-              ${usaDobleInventario && p.proveedor ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
+              ${p.proveedor ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
               ${ubicActual ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Actual: ${escaparHtml(ubicActual)}</span>` : ""}
             </div>
             <div class="text-[11px] font-semibold text-slate-700 truncate mt-0.5">${escaparHtml(p.descripcion || "")}</div>
@@ -1794,6 +1794,7 @@ export async function mount(root, state) {
   }
 
   function abrirModalAnadirProductos(nombreUbic) {
+    if (!usaDobleInventario) return;
     ubicDestinoAnadir = normalizarUbicacion(nombreUbic);
     if (!ubicDestinoAnadir) return;
     seleccionadosModalAnadir.clear();
@@ -1961,9 +1962,9 @@ export async function mount(root, state) {
   });
 
   function actualizarBarraSeleccion() {
-    if ((usaDobleInventario && origen !== "almacen") || !modoSeleccion) {
+    if (!usaDobleInventario || origen !== "almacen" || !modoSeleccion) {
       barraSelMasiva.classList.add("hidden");
-      btnModoSel.className = "px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer";
+      btnModoSel.className = `${usaDobleInventario ? "" : "hidden "}px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer`;
       btnModoSel.textContent = "☑ Seleccionar";
       return;
     }
@@ -1973,7 +1974,7 @@ export async function mount(root, state) {
     barraSelMasiva.classList.toggle("hidden", seleccionados.size === 0);
   }
 
-  btnModoSel.addEventListener("click", () => { modoSeleccion = !modoSeleccion; if (!modoSeleccion) seleccionados.clear(); render(); });
+  btnModoSel.addEventListener("click", () => { if (!usaDobleInventario) return; modoSeleccion = !modoSeleccion; if (!modoSeleccion) seleccionados.clear(); render(); });
   root.querySelector("#btnLimpiarSeleccion").addEventListener("click", () => { seleccionados.clear(); modoSeleccion = false; render(); });
   root.querySelector("#btnMoverSeleccionados").addEventListener("click", () => { if (seleccionados.size) abrirModalMover(Array.from(seleccionados)); });
   root.querySelector("#btnAnadirProdsUbicActiva").addEventListener("click", () => { const u = ubicFilterEl.value; if (u && u !== "__SIN_UBIC__") abrirModalAnadirProductos(u); });
@@ -2054,14 +2055,14 @@ export async function mount(root, state) {
   }
 
   btnAbrirExcel.addEventListener("click", () => {
+    if (!usaDobleInventario) {
+      proveedorActivoSubida = "GENERAL";
+      modoCargaExcel = "normal";
+      fileInput.click();
+      return;
+    }
     panelProv.classList.toggle("hidden");
     if (!panelProv.classList.contains("hidden")) {
-      if (!usaDobleInventario) {
-        root.querySelector("#titPanelExcelProv").textContent = "Subir o actualizar inventario desde Excel (tallas o lista)";
-        if (!inpProv.value.trim()) inpProv.value = "GENERAL";
-        modoCargaExcel = "normal";
-        return;
-      }
       root.querySelector("#titPanelExcelProv").textContent = esModoCalzado && origen === "almacen"
         ? `1. Selecciona o crea el Proveedor para cargar en ${lblAlmTitulo}`
         : `1. Selecciona o crea el Proveedor de la lista de ${lblPlaTitulo}`;
@@ -2104,7 +2105,7 @@ export async function mount(root, state) {
       }
       proveedorActivoSubida = existente ? existente.nombre : nombreLimpio;
     } else {
-      proveedorActivoSubida = nombreLimpio;
+      proveedorActivoSubida = "GENERAL";
     }
     fileInput.click();
   });
@@ -2114,10 +2115,10 @@ export async function mount(root, state) {
       origen = "almacen";
       tituloInv.textContent = "Inventario General";
       btnAbrirExcel.classList.remove("hidden");
-      btnNuevaUbic.classList.remove("hidden");
-      btnModoSel.classList.remove("hidden");
-      ubicFilterEl.classList.remove("hidden");
-      bloqueUbicAlmacen.classList.remove("hidden");
+      btnNuevaUbic.classList.add("hidden");
+      btnModoSel.classList.add("hidden");
+      ubicFilterEl.classList.add("hidden");
+      bloqueUbicAlmacen.classList.add("hidden");
       bloqueColoresPlanta.classList.add("hidden");
       actualizarBarraSeleccion();
       return;
@@ -2138,7 +2139,10 @@ export async function mount(root, state) {
   }
 
   function renderBarraUbicaciones() {
-    if (usaDobleInventario && origen !== "almacen") return;
+    if (!usaDobleInventario || origen !== "almacen") {
+      bloqueUbicAlmacen.classList.add("hidden");
+      return;
+    }
     const ubicaciones = obtenerUbicacionesUnicas();
     const { conteo, sinUbic } = contarProductosPorUbicacion();
     const sel = ubicFilterEl.value;
@@ -2150,7 +2154,7 @@ export async function mount(root, state) {
     ].join("");
     if (sel && sel !== "__SIN_UBIC__") {
       root.querySelector("#txtBannerUbicNombre").textContent = sel;
-      root.querySelector("#txtBannerUbicCount").textContent = (usaDobleInventario && provFilterEl.value)
+      root.querySelector("#txtBannerUbicCount").textContent = provFilterEl.value
         ? `• ${conteo.get(sel) || 0} ítem(s) de ${provFilterEl.value}`
         : `• ${conteo.get(sel) || 0} ítem(s) en total`;
       bannerUbicEl.classList.remove("hidden");
@@ -2185,7 +2189,7 @@ export async function mount(root, state) {
     if (!provReporteActivo || !reportesPorProv.has(provReporteActivo)) { provReporteActivo = listaReportes[0].proveedorId; seccionReporteActiva = null; }
     panelCambios.classList.remove("hidden");
 
-    root.querySelector("#tabsReportesProv").innerHTML = listaReportes.length > 1
+    root.querySelector("#tabsReportesProv").innerHTML = usaDobleInventario && listaReportes.length > 1
       ? listaReportes.map((rep) => {
           const activo = rep.proveedorId === provReporteActivo;
           return `<button type="button" class="btn-tab-rep px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${activo ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"}" data-provid="${rep.proveedorId}">${escaparHtml(rep.proveedor || rep.proveedorId)}</button>`;
@@ -2201,7 +2205,9 @@ export async function mount(root, state) {
     const esColores = Boolean(r.usaColores);
     const esSinStock = Boolean(r.noIncluyeStock) && !esColores;
     const cruces = Number(r.crucesInteligentes || 0);
-    root.querySelector("#metaUltimaAct").textContent = `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"}${cruces > 0 ? ` • ${cruces} cruce(s)` : ""}`;
+    root.querySelector("#metaUltimaAct").textContent = usaDobleInventario
+      ? `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"}${cruces > 0 ? ` • ${cruces} cruce(s)` : ""}`
+      : `${r.archivo || "Excel"} • ${r.fechaIso || "---"}`;
 
     if (r.esCargaInicial) {
       boxInicial.classList.remove("hidden");
@@ -2262,7 +2268,7 @@ export async function mount(root, state) {
   function obtenerFiltrados() {
     const q = busqEl.value.trim().toLowerCase();
     const prov = usaDobleInventario ? provFilterEl.value : "";
-    const ubicSel = (!usaDobleInventario || origen === "almacen") ? ubicFilterEl.value : "";
+    const ubicSel = (usaDobleInventario && origen === "almacen") ? ubicFilterEl.value : "";
     const colorSel = (usaDobleInventario && origen === "planta") ? colorFiltroPlanta : "";
     const soloConStock = soloStockEl.checked;
     const nodoCatActivo = esModoCalzado && catArbolActiva
@@ -2298,11 +2304,12 @@ export async function mount(root, state) {
     const pDetal = (precioFijo > 0 ? precioFijo : costo * fDetal).toFixed(2);
     const lblDetalTxt = precioFijo > 0 ? "Venta:" : "Detal:";
     const esAlm = !usaDobleInventario || origen === "almacen";
+    const mostrarUbic = usaDobleInventario && esAlm;
     const esSinStockPlanta = !esAlm && Boolean(p.plantaSinStock);
     const stock = esAlm ? (p.stockAlmacen ?? 0) : (p.stockPlanta ?? 0);
     const colorStock = stock > 0 ? (esAlm ? "text-emerald-700" : "text-sky-700") : "text-slate-400";
     const ubic = normalizarUbicacion(p.ubicacion);
-    const estaSel = esAlm && modoSeleccion && seleccionados.has(p.id);
+    const estaSel = mostrarUbic && modoSeleccion && seleccionados.has(p.id);
 
     const badgeCat = esModoCalzado && p.categoria && p.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(p.categoria)}</span>` : "";
     const badgeTalla = p.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : "";
@@ -2317,7 +2324,7 @@ export async function mount(root, state) {
     return `
       <div class="fila-prod-cat p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 ${estaSel ? "ring-2 ring-emerald-500 bg-emerald-50/50" : ""}">
         <div class="flex items-start gap-2.5 min-w-0 flex-1">
-          ${esAlm && modoSeleccion ? `<input type="checkbox" data-pid="${encodeURIComponent(p.id)}" class="chk-sel-prod mt-1 w-4 h-4 cursor-pointer shrink-0" ${estaSel ? "checked" : ""} />` : ""}
+          ${mostrarUbic && modoSeleccion ? `<input type="checkbox" data-pid="${encodeURIComponent(p.id)}" class="chk-sel-prod mt-1 w-4 h-4 cursor-pointer shrink-0" ${estaSel ? "checked" : ""} />` : ""}
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
@@ -2327,7 +2334,7 @@ export async function mount(root, state) {
               ${usaDobleInventario && p.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
               <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${costo.toFixed(2)}</span>
               ${badgeColorPlanta}
-              ${esAlm ? (ubic ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`) : ""}
+              ${mostrarUbic ? (ubic ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`) : ""}
             </div>
             <div class="text-xs font-semibold text-slate-800 mt-0.5">${escaparHtml(p.descripcion || "")}</div>
           </div>
@@ -2339,7 +2346,7 @@ export async function mount(root, state) {
             <div class="text-[10px] font-bold text-slate-400">Mayor: <span class="font-mono-ve text-slate-700">$${pMayor}</span></div>
           </div>
           <button type="button" data-pid="${encodeURIComponent(p.id)}" title="Editar producto y stock" class="btn-edit-prod w-8 h-8 rounded-xl bg-white hover:bg-sky-900 hover:text-white border border-slate-300 text-slate-700 flex items-center justify-center text-xs font-extrabold cursor-pointer transition shrink-0">✎</button>
-          ${esAlm ? `<button type="button" data-pid="${encodeURIComponent(p.id)}" title="Mover a ubicación" class="btn-mover-prod w-8 h-8 rounded-xl bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 flex items-center justify-center text-sm font-extrabold cursor-pointer transition shrink-0">➜</button>` : ""}
+          ${mostrarUbic ? `<button type="button" data-pid="${encodeURIComponent(p.id)}" title="Mover a ubicación" class="btn-mover-prod w-8 h-8 rounded-xl bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 flex items-center justify-center text-sm font-extrabold cursor-pointer transition shrink-0">➜</button>` : ""}
         </div>
       </div>
     `;
@@ -2356,14 +2363,14 @@ export async function mount(root, state) {
     const filtrados = obtenerFiltrados();
     const totalUnidadesFilt = filtrados.reduce((acc, p) => acc + Math.max(0, Number((!usaDobleInventario || origen === "almacen") ? (p.stockAlmacen || 0) : (p.stockPlanta || 0))), 0);
     root.querySelector("#subResumenCat").textContent = !usaDobleInventario
-      ? `${filtrados.length} variantes • ${totalUnidadesFilt} und en stock • ${obtenerUbicacionesUnicas().length} ubicación(es)`
+      ? `${filtrados.length} variantes • ${totalUnidadesFilt} und en stock`
       : (origen === "almacen"
           ? `${filtrados.length} variantes en ${lblAlmTitulo} • ${obtenerUbicacionesUnicas().length} ubicación(es) • ${proveedores.length} proveedor(es)`
           : `${filtrados.length} variantes en ${lblPlaTitulo} • ${proveedores.length} proveedor(es)`);
 
     if (!filtrados.length) {
-      const ubicSel = (!usaDobleInventario || origen === "almacen") ? ubicFilterEl.value : "";
-      if ((!usaDobleInventario || origen === "almacen") && ubicSel && ubicSel !== "__SIN_UBIC__") {
+      const ubicSel = (usaDobleInventario && origen === "almacen") ? ubicFilterEl.value : "";
+      if (usaDobleInventario && origen === "almacen" && ubicSel && ubicSel !== "__SIN_UBIC__") {
         contEl.innerHTML = `<div class="ve-card text-center py-10 space-y-2.5"><div class="text-xs text-slate-600 font-bold">No hay productos en <strong>📍 ${escaparHtml(ubicSel)}</strong>.</div><button type="button" data-ubic="${encodeURIComponent(ubicSel)}" class="btn-add-ubic-grupo px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">+ Añadir productos a ${escaparHtml(ubicSel)}</button></div>`;
         return;
       }
@@ -2376,9 +2383,16 @@ export async function mount(root, state) {
     const esAlmacen = !usaDobleInventario || origen === "almacen";
     const grupos = new Map();
     for (const p of filtrados) {
-      const clave = esAlmacen
-        ? (normalizarUbicacion(p.ubicacion) || (esModoCalzado ? (p.descripcion || "SIN UBICACIÓN").toUpperCase() : "SIN UBICACIÓN"))
-        : (String(p.proveedor || "SIN PROVEEDOR").trim().toUpperCase() || "SIN PROVEEDOR");
+      let clave = "";
+      if (!usaDobleInventario) {
+        clave = esModoCalzado
+          ? (p.descripcion || "SIN MODELO").toUpperCase()
+          : (p.categoria || "GENERAL").toUpperCase();
+      } else if (esAlmacen) {
+        clave = normalizarUbicacion(p.ubicacion) || (esModoCalzado ? (p.descripcion || "SIN UBICACIÓN").toUpperCase() : "SIN UBICACIÓN");
+      } else {
+        clave = String(p.proveedor || "SIN PROVEEDOR").trim().toUpperCase() || "SIN PROVEEDOR";
+      }
       if (!grupos.has(clave)) grupos.set(clave, []);
       grupos.get(clave).push(p);
     }
@@ -2388,8 +2402,10 @@ export async function mount(root, state) {
 
     contEl.innerHTML = clavesOrdenadas.map((clave) => {
       const items = grupos.get(clave);
-      const esGrupoUbicReal = esAlmacen && ubicSet.has(clave);
-      const tituloGrupo = esAlmacen ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : (esModoCalzado ? `👟 ${escaparHtml(clave)}` : escaparHtml(clave))) : `🏭 ${escaparHtml(clave)}`;
+      const esGrupoUbicReal = usaDobleInventario && esAlmacen && ubicSet.has(clave);
+      const tituloGrupo = !usaDobleInventario
+        ? (esModoCalzado ? `👟 ${escaparHtml(clave)}` : `📦 ${escaparHtml(clave)}`)
+        : (esAlmacen ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : (esModoCalzado ? `👟 ${escaparHtml(clave)}` : escaparHtml(clave))) : `🏭 ${escaparHtml(clave)}`);
       return `
         <details class="ve-card p-3" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
@@ -2419,13 +2435,15 @@ export async function mount(root, state) {
     progWrap.classList.remove("hidden");
     progBar.style.width = "0%";
     progPct.textContent = "0%";
-    progTxt.textContent = `Preparando actualización de ${provNombre}...`;
+    progTxt.textContent = `Preparando actualización...`;
 
     const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
     const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
 
     try {
-      const productosDelProveedor = productos.filter((p) => normalizarIdProveedor(p.proveedor || "") === provId || p.proveedorId === provId);
+      const productosDelProveedor = usaDobleInventario
+        ? productos.filter((p) => normalizarIdProveedor(p.proveedor || "") === provId || p.proveedorId === provId)
+        : productos;
       const esCargaInicial = productosDelProveedor.length === 0;
       const fechaLocalHoy = obtenerFechaLocalIso();
 
@@ -2578,7 +2596,7 @@ export async function mount(root, state) {
     const file = e.target.files?.[0];
     if (!file) return;
     fileInput.value = "";
-    const provNombre = (proveedorActivoSubida || inpProv.value.trim() || "GENERAL").toUpperCase();
+    const provNombre = usaDobleInventario ? (proveedorActivoSubida || inpProv.value.trim() || "GENERAL").toUpperCase() : "GENERAL";
     const provId = normalizarIdProveedor(provNombre) || "GENERAL";
     const destinoStockExcel = (!usaDobleInventario || (esModoCalzado && origen === "almacen")) ? "almacen" : "planta";
 
