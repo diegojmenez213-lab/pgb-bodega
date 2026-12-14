@@ -215,7 +215,6 @@
         sessionStorage.removeItem("nexus_admin_ok");
       }, []);
 
-      // Contador visual de pausa preventiva si excedió 5 intentos fallidos
       useEffect(() => {
         if (!bloqueoHastaTs) return;
         const tick = () => {
@@ -247,8 +246,15 @@
       const manejarCambioDocumento = (valor) => {
         if (esInputVenezuela(valor)) {
           setDocInput(formatearDocVE(valor));
+          return;
+        }
+        const limpio = limpiarRut(valor);
+        // Si es un RUT chileno válido o contiene K, formatea con puntos y guion;
+        // si son solo dígitos que aún no validan como RUT (ej. cédula VE sin V-), se muestra limpio.
+        if (limpio.includes("K") || validarRutChileno(limpio)) {
+          setDocInput(formatearRut(limpio));
         } else {
-          setDocInput(formatearRut(valor));
+          setDocInput(limpio);
         }
       };
 
@@ -299,16 +305,32 @@
           return;
         }
 
-        // Flujo Chile (intacto)
         const rutLimpio = limpiarRut(docInput);
-        if (rutLimpio.length < 7) {
+        if (rutLimpio.length < 6) {
           setErrorMsg("Ingresa un RUT chileno o Cédula/RIF venezolano válido.");
           return;
         }
 
+        const pareceCedulaVeSinPrefijo = /^\d{6,9}$/.test(rutLimpio) && !validarRutChileno(rutLimpio);
+
         loginLockRef.current = true;
         setCargando(true);
         try {
+          // Si son solo dígitos y no pasa Módulo 11 de Chile, probamos Venezuela primero
+          if (pareceCedulaVeSinPrefijo && window.NEXUS_VE_AUTH) {
+            const resVE = await window.NEXUS_VE_AUTH.intentarLoginVenezuela(rutLimpio, claveInput.trim());
+            if (resVE.ok) return;
+            if (resVE.status === 401) {
+              registrarFalloAcceso(resVE.error);
+              return;
+            }
+            if (resVE.status === 403) {
+              setErrorMsg(resVE.error);
+              return;
+            }
+          }
+
+          // Flujo Chile
           const resp = await fetch(`${NEXUS_API_BASE}/auth/login-empresa`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -321,8 +343,8 @@
           const data = await resp.json().catch(() => ({}));
 
           if (!resp.ok || !data.ok) {
-            // Respaldo silencioso por si ingresaron una cédula venezolana solo con números
-            if (resp.status === 404 && /^\d{6,9}$/.test(rutLimpio) && window.NEXUS_VE_AUTH) {
+            // Respaldo por si una cédula VE coincidiera por azar con Módulo 11 de Chile
+            if (resp.status === 404 && !pareceCedulaVeSinPrefijo && /^\d{6,9}$/.test(rutLimpio) && window.NEXUS_VE_AUTH) {
               const resVE = await window.NEXUS_VE_AUTH.intentarLoginVenezuela(rutLimpio, claveInput.trim());
               if (resVE.ok) return;
               if (resVE.status === 401 || resVE.status === 403) {
@@ -342,7 +364,6 @@
 
           const rutFinal = limpiarRut(data.rutEmpresa || rutLimpio);
 
-          // Sesión aislada por RUT + token firmado para Bóveda AES-256 automática
           sessionStorage.clear();
           if (data.sessionToken) {
             sessionStorage.setItem(`nexus_session_token_${rutFinal}`, data.sessionToken);
@@ -369,6 +390,8 @@
 
       const modoVE = esInputVenezuela(docInput);
       const rutLimpioActual = limpiarRut(docInput);
+      const esRutValido = !modoVE && validarRutChileno(rutLimpioActual);
+      const esCedulaSinPrefijo = !modoVE && /^\d{6,9}$/.test(rutLimpioActual) && !esRutValido;
       const bloqueadoAhora = segundosRestantes > 0;
 
       return (
@@ -411,11 +434,19 @@
                     : "Ingresa prefijo y números (J, V, E, G o P)"}
                 </p>
               )}
-              {!modoVE && rutLimpioActual.length >= 7 && (
-                <p className={`text-[11px] font-bold mt-1.5 px-1 ${validarRutChileno(rutLimpioActual) ? "text-emerald-600" : "text-amber-600"}`}>
-                  {validarRutChileno(rutLimpioActual)
-                    ? "✓ Formato de RUT chileno verificado"
-                    : "⚠️ Revisa el dígito verificador del RUT"}
+              {!modoVE && esRutValido && (
+                <p className="text-[11px] font-bold mt-1.5 px-1 text-emerald-600">
+                  ✓ Formato de RUT chileno verificado
+                </p>
+              )}
+              {esCedulaSinPrefijo && (
+                <p className="text-[11px] font-bold mt-1.5 px-1 text-emerald-600">
+                  ✓ Cédula Venezuela detectada (V-{rutLimpioActual})
+                </p>
+              )}
+              {!modoVE && !esRutValido && !esCedulaSinPrefijo && rutLimpioActual.length >= 7 && (
+                <p className="text-[11px] font-bold mt-1.5 px-1 text-amber-600">
+                  ⚠️ Revisa el dígito verificador del RUT
                 </p>
               )}
             </div>
@@ -450,7 +481,7 @@
                 ? "Verificando Acceso..."
                 : bloqueadoAhora
                   ? `Espera ${segundosRestantes}s...`
-                  : modoVE
+                  : (modoVE || esCedulaSinPrefijo)
                     ? "Ingresar a Entorno Venezuela →"
                     : "Ingresar a mi Empresa →"}
             </button>
