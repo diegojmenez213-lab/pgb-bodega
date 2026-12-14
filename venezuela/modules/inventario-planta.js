@@ -88,7 +88,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Ventas Realizadas / Notas de Entrega</h1>
-          <p class="text-xs text-slate-500">Consulta notas emitidas, revisa captures de pago, genera PDF o gestiona guías de envío.</p>
+          <p class="text-xs text-slate-500">Consulta notas emitidas, revisa comprobantes de pago, genera PDF o gestiona guías de envío.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <input id="busqNotas" type="text" placeholder="Buscar folio, cliente, RIF, ref. o guía..." class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold" />
@@ -98,17 +98,17 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Filtros rápidos de estado (Captures y Envíos) -->
+      <!-- Filtros rápidos de estado (Comprobantes y Envíos) -->
       <div id="barraFiltrosRapidos" class="${(esEnviosActivos || esCapturesActivos) ? "" : "hidden "}flex flex-wrap items-center gap-1.5">
         <button type="button" data-frapido="todas" class="btn-filtro-rapido px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
           Todas las notas
         </button>
         ${esCapturesActivos ? `
           <button type="button" data-frapido="sin_capture" class="btn-filtro-rapido px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-white border border-amber-300 text-amber-900 cursor-pointer">
-            🟡 Pagadas sin capture
+            🟡 Pagadas sin comprobante
           </button>
           <button type="button" data-frapido="con_capture" class="btn-filtro-rapido px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-white border border-emerald-300 text-emerald-900 cursor-pointer">
-            🟢 Con capture
+            🟢 Con comprobante
           </button>
         ` : ""}
         ${esEnviosActivos ? `
@@ -288,12 +288,12 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 2: Visor y Subida Diferida de Captures de Pago (JPG / PNG / PDF) -->
+    <!-- Modal 2: Visor y Subida Diferida de Comprobantes de Pago (JPG / PNG / PDF) -->
     <div id="modalCapturesNota" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Soportes y Captures de Pago</div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Comprobantes de Pago</div>
             <h3 id="titModalCaptures" class="text-sm font-extrabold text-slate-950 truncate">Nota #---</h3>
           </div>
           <button type="button" id="btnCerrarModalCaptures" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
@@ -352,7 +352,7 @@ export async function mount(root, state) {
         estado: "con_capture",
         conCap,
         totalPagos: pagos.length,
-        badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">🟢 Con capture (${conCap})</span>`
+        badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">🟢 Con comprobante (${conCap})</span>`
       };
     }
 
@@ -361,7 +361,7 @@ export async function mount(root, state) {
         estado: "sin_capture",
         conCap: 0,
         totalPagos: pagos.length,
-        badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">🟡 Falta capture</span>`
+        badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">🟡 Sin comprobante</span>`
       };
     }
 
@@ -871,7 +871,7 @@ export async function mount(root, state) {
     }
   });
 
-  /* ===== Gestión de Captures de Pago (Visor y Subida Diferida) ===== */
+  /* ===== Gestión de Comprobantes de Pago (Visor y Subida Diferida) ===== */
   async function mostrarArchivoEnVisor(compId, titulo = "Comprobante") {
     const visorBox = root.querySelector("#visorArchivoCapture");
     const contMedia = root.querySelector("#contVisorCaptureMedia");
@@ -898,10 +898,10 @@ export async function mount(root, state) {
       if (data.tipoArchivo === "pdf" || data.tipo === "pdf") {
         contMedia.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[55vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
       } else {
-        contMedia.innerHTML = `<img src="${data.dataUrl}" alt="Capture" class="max-h-[58vh] w-auto object-contain rounded-xl shadow" />`;
+        contMedia.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[58vh] w-auto object-contain rounded-xl shadow" />`;
       }
     } catch (err) {
-      contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Error cargando capture: ${escaparHtml(err.message)}</div>`;
+      contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Error cargando comprobante: ${escaparHtml(err.message)}</div>`;
     }
   }
 
@@ -914,7 +914,7 @@ export async function mount(root, state) {
     if (!pagos.length) {
       cont.innerHTML = `
         <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-semibold">
-          Esta nota aún no tiene pagos registrados (fue emitida a crédito sin abono inicial). Cuando el cliente abone, registra el pago en el módulo <strong>Deudores</strong>.
+          Esta nota aún no tiene pagos registrados (fue emitida a crédito sin abono inicial). Cuando el cliente abone, registra el pago en el módulo <strong>Cuentas por Cobrar</strong>.
         </div>
       `;
       return;
@@ -931,7 +931,7 @@ export async function mount(root, state) {
               ${p.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Ref: ${escaparHtml(p.referencia)}</span>` : ""}
             </div>
             <div class="text-[11px] font-bold mt-0.5 ${tieneCap ? "text-emerald-800" : "text-amber-900"}">
-              ${tieneCap ? `✓ Soporte adjunto: ${escaparHtml(p.captureNombre || "Comprobante")}` : "⚠️ Sin capture adjunto todavía"}
+              ${tieneCap ? `✓ Comprobante adjunto: ${escaparHtml(p.captureNombre || "Soporte")}` : "⚠️ Sin comprobante adjunto todavía"}
             </div>
           </div>
 
@@ -946,7 +946,7 @@ export async function mount(root, state) {
               </button>
             ` : `
               <button type="button" class="btn-subir-cap-modal px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer">
-                📎 Subir Capture
+                📎 Adjuntar comprobante
               </button>
             `}
           </div>
@@ -1310,7 +1310,7 @@ export async function mount(root, state) {
                     ? "bg-emerald-700 hover:bg-emerald-800 text-white"
                     : "bg-amber-600 hover:bg-amber-700 text-white"
                 } text-xs font-extrabold cursor-pointer">
-                  ${capInfo.estado === "con_capture" ? "📎 Ver Capture" : "+ Capture"}
+                  ${capInfo.estado === "con_capture" ? "📎 Ver comprobante" : "+ Comprobante"}
                 </button>
               ` : ""}
               ${mostrarBtnEnvio ? `
