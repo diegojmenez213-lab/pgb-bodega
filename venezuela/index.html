@@ -98,7 +98,9 @@
           <div class="w-8 h-8 rounded-full bg-white/15 text-white font-extrabold text-xs flex items-center justify-center shrink-0">AD</div>
           <div class="min-w-0">
             <div id="userLabel" class="text-xs font-bold text-white truncate">Administrador</div>
-            <div class="text-[10px] font-medium text-slate-400">Dirección general</div>
+            <div class="text-[10px] font-medium text-emerald-400 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span> En vivo
+            </div>
           </div>
         </div>
         <button id="btnLogoutPC" class="text-xs font-bold text-rose-400 hover:bg-white/10 px-2.5 py-1.5 rounded-lg cursor-pointer">
@@ -168,7 +170,7 @@
 
       <main id="veModuleRoot" class="ve-content">
         <div class="ve-card text-center py-12 text-slate-500 text-sm font-semibold">
-          Inicializando Central...
+          Inicializando Central en vivo...
         </div>
       </main>
     </div>
@@ -224,7 +226,7 @@
 
   <script type="module">
     import { verificarAccesoVE, cerrarSesionVE, obtenerSesionVE } from "./core/auth-tenant.js";
-    import { getTenantRefs, getDocs, query, where } from "./core/db.js";
+    import { getTenantRefs, getDocs, onSnapshot, obtenerFechaLocalIso } from "./core/db.js";
 
     const TEMAS_GUARDADOS = {
       "azul-metalico": {
@@ -415,15 +417,143 @@
       });
     }
 
-    const CACHE_TTL_MS = 3 * 60 * 1000;
-    const cacheMem = {
-      catalogo: null,
-      catalogoTs: 0,
-      promesaCatalogo: null,
-      proveedores: null,
-      proveedoresTs: 0,
-      promesaProveedores: null
+    /* ===== MOTOR CENTRAL EN TIEMPO REAL (onSnapshot) ===== */
+    const liveData = {
+      catalogo: [],
+      proveedores: [],
+      clientes: [],
+      notasEntrega: [],
+      cotizaciones: [],
+      gastosCaja: [],
+      cierresCaja: []
     };
+
+    const liveReady = {};
+    const liveResolvers = {};
+    const livePromises = {};
+    const liveUnsubs = [];
+    const suscriptores = new Set();
+
+    function prepararPromesaLive(clave) {
+      liveReady[clave] = false;
+      livePromises[clave] = new Promise((resolve) => {
+        liveResolvers[clave] = resolve;
+      });
+    }
+
+    Object.keys(liveData).forEach(prepararPromesaLive);
+
+    function notificarCambioLive(clave) {
+      for (const sub of suscriptores) {
+        if (sub.cols.has("*") || sub.cols.has(clave)) {
+          clearTimeout(sub.timer);
+          sub.timer = setTimeout(() => {
+            try { sub.cb(clave, liveData); } catch (err) { console.warn("Live sub err:", err); }
+          }, 60);
+        }
+      }
+      window.dispatchEvent(new CustomEvent("nexus-ve-live-update", { detail: { collection: clave } }));
+    }
+
+    function detenerMotorTiempoReal() {
+      while (liveUnsubs.length) {
+        const unsub = liveUnsubs.pop();
+        try { unsub(); } catch {}
+      }
+    }
+
+    function iniciarMotorTiempoReal(tenantId) {
+      detenerMotorTiempoReal();
+      const refs = getTenantRefs(tenantId);
+
+      // 1. Documento de empresa (correlativos, jornadaActivaId, logos, filtros, ubicaciones)
+      liveUnsubs.push(
+        onSnapshot(refs.empresaRef, (snap) => {
+          if (!snap.exists()) return;
+          state.empresa = { id: snap.id, ...snap.data() };
+          actualizarEtiquetasMenuTenant();
+          pintarMarcaEmpresa();
+          notificarCambioLive("empresa");
+        }, (err) => console.warn("onSnapshot empresa:", err))
+      );
+
+      const suscribirColeccion = (clave, colRef, transform) => {
+        const unsub = onSnapshot(
+          colRef,
+          (snap) => {
+            const lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            liveData[clave] = transform ? transform(lista) : lista;
+            if (!liveReady[clave]) {
+              liveReady[clave] = true;
+              liveResolvers[clave]?.(liveData[clave]);
+            }
+            if (clave === "notasEntrega") {
+              recalcularAlertasDeudoresDesdeLive();
+            }
+            notificarCambioLive(clave);
+          },
+          (err) => {
+            console.warn(`onSnapshot ${clave}:`, err);
+            if (!liveReady[clave]) {
+              liveReady[clave] = true;
+              liveResolvers[clave]?.(liveData[clave]);
+            }
+          }
+        );
+        liveUnsubs.push(unsub);
+      };
+
+      suscribirColeccion("catalogo", refs.catalogo());
+      suscribirColeccion("proveedores", refs.proveedores(), (arr) =>
+        arr.sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"))
+      );
+      suscribirColeccion("clientes", refs.clientes(), (arr) =>
+        arr.sort((a, b) => String(a.nombre || a.id || "").localeCompare(String(b.nombre || b.id || ""), "es"))
+      );
+      suscribirColeccion("notasEntrega", refs.notasEntrega(), (arr) =>
+        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+      );
+      suscribirColeccion("cotizaciones", refs.cotizaciones(), (arr) =>
+        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+      );
+      suscribirColeccion("gastosCaja", refs.gastosCaja(), (arr) =>
+        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+      );
+      suscribirColeccion("cierresCaja", refs.cierresCaja(), (arr) =>
+        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+      );
+    }
+
+    async function obtenerColeccionLive(clave, { forzar = false } = {}) {
+      if (forzar && state.sesion?.tenantId) {
+        const refs = getTenantRefs(state.sesion.tenantId);
+        const mapaRefs = {
+          catalogo: refs.catalogo(),
+          proveedores: refs.proveedores(),
+          clientes: refs.clientes(),
+          notasEntrega: refs.notasEntrega(),
+          cotizaciones: refs.cotizaciones(),
+          gastosCaja: refs.gastosCaja(),
+          cierresCaja: refs.cierresCaja()
+        };
+        if (mapaRefs[clave]) {
+          const snap = await getDocs(mapaRefs[clave]);
+          let lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          if (clave === "proveedores") {
+            lista.sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"));
+          } else if (clave === "clientes") {
+            lista.sort((a, b) => String(a.nombre || a.id || "").localeCompare(String(b.nombre || b.id || ""), "es"));
+          } else if (clave === "notasEntrega" || clave === "cotizaciones" || clave === "gastosCaja" || clave === "cierresCaja") {
+            lista.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+          }
+          liveData[clave] = lista;
+          liveReady[clave] = true;
+          return lista;
+        }
+      }
+      if (liveReady[clave]) return liveData[clave];
+      return livePromises[clave];
+    }
 
     const state = {
       sesion: null,
@@ -440,18 +570,26 @@
         etiquetaProxima: "BCV Mañana"
       },
       vencidos30Count: 0,
+      live: liveData,
+
+      suscribir(colecciones, cb) {
+        const arr = Array.isArray(colecciones) ? colecciones : [colecciones];
+        const entry = { cols: new Set(arr), cb, timer: null };
+        suscriptores.add(entry);
+        return () => {
+          clearTimeout(entry.timer);
+          suscriptores.delete(entry);
+        };
+      },
 
       invalidarCacheCatalogo() {
-        cacheMem.catalogo = null;
-        cacheMem.catalogoTs = 0;
-        cacheMem.proveedores = null;
-        cacheMem.proveedoresTs = 0;
+        // En modo tiempo real onSnapshot mantiene todo sincronizado automáticamente
       },
 
       parchearStockCatalogo(cambios = []) {
-        if (!Array.isArray(cacheMem.catalogo) || !cambios.length) return;
+        if (!Array.isArray(liveData.catalogo) || !cambios.length) return;
         const mapa = new Map(cambios.map((c) => [c.id, c]));
-        for (const p of cacheMem.catalogo) {
+        for (const p of liveData.catalogo) {
           const patch = mapa.get(p.id);
           if (!patch) continue;
           if (patch.stockAlmacen !== undefined) p.stockAlmacen = patch.stockAlmacen;
@@ -459,51 +597,13 @@
         }
       },
 
-      async obtenerCatalogo({ forzar = false } = {}) {
-        const ahora = Date.now();
-        if (!forzar && cacheMem.catalogo && (ahora - cacheMem.catalogoTs) < CACHE_TTL_MS) {
-          return cacheMem.catalogo;
-        }
-        if (!forzar && cacheMem.promesaCatalogo) {
-          return cacheMem.promesaCatalogo;
-        }
-        const refs = getTenantRefs(state.sesion.tenantId);
-        const promesa = getDocs(refs.catalogo())
-          .then((snap) => {
-            cacheMem.catalogo = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-            cacheMem.catalogoTs = Date.now();
-            return cacheMem.catalogo;
-          })
-          .finally(() => {
-            if (cacheMem.promesaCatalogo === promesa) cacheMem.promesaCatalogo = null;
-          });
-        cacheMem.promesaCatalogo = promesa;
-        return promesa;
-      },
-
-      async obtenerProveedores({ forzar = false } = {}) {
-        const ahora = Date.now();
-        if (!forzar && cacheMem.proveedores && (ahora - cacheMem.proveedoresTs) < CACHE_TTL_MS) {
-          return cacheMem.proveedores;
-        }
-        if (!forzar && cacheMem.promesaProveedores) {
-          return cacheMem.promesaProveedores;
-        }
-        const refs = getTenantRefs(state.sesion.tenantId);
-        const promesa = getDocs(refs.proveedores())
-          .then((snap) => {
-            cacheMem.proveedores = snap.docs
-              .map((d) => ({ id: d.id, ...d.data() }))
-              .sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"));
-            cacheMem.proveedoresTs = Date.now();
-            return cacheMem.proveedores;
-          })
-          .finally(() => {
-            if (cacheMem.promesaProveedores === promesa) cacheMem.promesaProveedores = null;
-          });
-        cacheMem.promesaProveedores = promesa;
-        return promesa;
-      }
+      obtenerCatalogo: (opts) => obtenerColeccionLive("catalogo", opts),
+      obtenerProveedores: (opts) => obtenerColeccionLive("proveedores", opts),
+      obtenerClientes: (opts) => obtenerColeccionLive("clientes", opts),
+      obtenerNotas: (opts) => obtenerColeccionLive("notasEntrega", opts),
+      obtenerCotizaciones: (opts) => obtenerColeccionLive("cotizaciones", opts),
+      obtenerGastos: (opts) => obtenerColeccionLive("gastosCaja", opts),
+      obtenerCierres: (opts) => obtenerColeccionLive("cierresCaja", opts)
     };
 
     window.NEXUS_VE_STATE = state;
@@ -528,24 +628,9 @@
     let temaActivoId = "ejecutivo-oscuro";
     let ultimoDiaCaracas = "";
 
-    function obtenerIsoCaracas(dateObj = new Date()) {
-      try {
-        const partes = new Intl.DateTimeFormat("en-CA", {
-          timeZone: "America/Caracas",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit"
-        }).formatToParts(dateObj);
-        const get = (t) => partes.find((p) => p.type === t)?.value || "";
-        return `${get("year")}-${get("month")}-${get("day")}`;
-      } catch {
-        return new Date().toISOString().slice(0, 10);
-      }
-    }
-
     function calcularEtiquetaBcvProxima(fechaValorApi = "") {
       const DIAS_ES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-      const hoyIsoVE = obtenerIsoCaracas();
+      const hoyIsoVE = obtenerFechaLocalIso();
       const raw = String(fechaValorApi || "").trim();
 
       if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
@@ -724,52 +809,44 @@
 
     window.NEXUS_VE_APLICAR_TEMA = aplicarTemaEmpresa;
 
-    async function revisarAlertasDeudores() {
-      if (!state.sesion?.tenantId) return;
-      try {
-        const refs = getTenantRefs(state.sesion.tenantId);
-        const snap = await getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0)));
-        const ahora = Date.now();
-        let vencidos = 0;
+    function recalcularAlertasDeudoresDesdeLive() {
+      const ahora = Date.now();
+      let vencidos = 0;
 
-        snap.forEach((d) => {
-          const n = d.data();
-          if (n.anulada) return;
-          const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
-          if (saldo > 0.01) {
-            const baseTs = Number(n.creadoTs || 0);
-            const dias = baseTs ? (ahora - baseTs) / 86400000 : 0;
-            if (dias >= 30 || (n.venceTs && ahora > n.venceTs && dias >= 30)) {
-              vencidos++;
-            }
+      for (const n of liveData.notasEntrega) {
+        if (n.anulada) continue;
+        const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
+        if (saldo > 0.01) {
+          const baseTs = Number(n.creadoTs || 0);
+          const dias = baseTs ? (ahora - baseTs) / 86400000 : 0;
+          if (dias >= 30 || (n.venceTs && ahora > n.venceTs && dias >= 30)) {
+            vencidos++;
           }
-        });
-
-        state.vencidos30Count = vencidos;
-        const badge = document.getElementById("badgeDeudaVencida");
-        const topBtn = document.getElementById("btnAlertaVencidos");
-        const topTxt = document.getElementById("txtAlertaVencidos");
-        const mobDot = document.getElementById("mobDotVencidos");
-
-        if (vencidos > 0) {
-          badge.textContent = String(vencidos);
-          badge.classList.remove("hidden");
-          topBtn.classList.remove("hidden");
-          topBtn.classList.add("inline-flex");
-          topTxt.textContent = `${vencidos} vencido(s) +30d`;
-          mobDot.classList.remove("hidden");
-        } else {
-          badge.classList.add("hidden");
-          topBtn.classList.add("hidden");
-          topBtn.classList.remove("inline-flex");
-          mobDot.classList.add("hidden");
         }
-      } catch (e) {
-        console.warn("Revisión de cuentas:", e);
+      }
+
+      state.vencidos30Count = vencidos;
+      const badge = document.getElementById("badgeDeudaVencida");
+      const topBtn = document.getElementById("btnAlertaVencidos");
+      const topTxt = document.getElementById("txtAlertaVencidos");
+      const mobDot = document.getElementById("mobDotVencidos");
+
+      if (vencidos > 0) {
+        badge.textContent = String(vencidos);
+        badge.classList.remove("hidden");
+        topBtn.classList.remove("hidden");
+        topBtn.classList.add("inline-flex");
+        topTxt.textContent = `${vencidos} vencido(s) +30d`;
+        mobDot.classList.remove("hidden");
+      } else {
+        badge.classList.add("hidden");
+        topBtn.classList.add("hidden");
+        topBtn.classList.remove("inline-flex");
+        mobDot.classList.add("hidden");
       }
     }
 
-    window.NEXUS_VE_REFRESH_ALERTAS = revisarAlertasDeudores;
+    window.NEXUS_VE_REFRESH_ALERTAS = recalcularAlertasDeudoresDesdeLive;
 
     function actualizarRelojCaracas() {
       const el = document.getElementById("relojCaracas");
@@ -781,7 +858,7 @@
         } catch { el.textContent = ""; }
       }
 
-      const hoyVE = obtenerIsoCaracas();
+      const hoyVE = obtenerFechaLocalIso();
       if (ultimoDiaCaracas && hoyVE !== ultimoDiaCaracas) {
         ultimoDiaCaracas = hoyVE;
         pintarTasas();
@@ -864,6 +941,7 @@
 
     async function abrirModulo(route, { pushHistory = true } = {}) {
       if (!obtenerSesionVE()) {
+        detenerMotorTiempoReal();
         cerrarSesionVE();
         return;
       }
@@ -879,13 +957,6 @@
       }
 
       const rutaAnterior = state.rutaActual;
-      if (
-        (rutaAnterior === "conteo-bodega" || rutaAnterior === "inventario-planta") &&
-        route !== rutaAnterior
-      ) {
-        state.invalidarCacheCatalogo();
-      }
-
       if (rutaAnterior === "configuracion-logos" && route !== "configuracion-logos") {
         aplicarTemaEmpresa(obtenerTemaPreferidoActual());
         pintarMarcaEmpresa();
@@ -956,6 +1027,7 @@
 
     window.addEventListener("popstate", (e) => {
       if (!obtenerSesionVE()) {
+        detenerMotorTiempoReal();
         cerrarSesionVE();
         return;
       }
@@ -983,6 +1055,8 @@
 
       state.sesion = acceso.sesion;
       state.empresa = acceso.empresa;
+
+      iniciarMotorTiempoReal(acceso.sesion.tenantId);
 
       actualizarEtiquetasMenuTenant();
       aplicarTemaEmpresa(obtenerTemaPreferidoActual());
@@ -1013,8 +1087,13 @@
       });
       document.getElementById("btnRefrescarTasas").addEventListener("click", () => cargarTasas(true));
       document.getElementById("btnRefrescarTasasMob").addEventListener("click", () => cargarTasas(true));
-      document.getElementById("btnLogoutPC").addEventListener("click", cerrarSesionVE);
-      document.getElementById("btnLogoutMob").addEventListener("click", cerrarSesionVE);
+
+      const salirLimpio = () => {
+        detenerMotorTiempoReal();
+        cerrarSesionVE();
+      };
+      document.getElementById("btnLogoutPC").addEventListener("click", salirLimpio);
+      document.getElementById("btnLogoutMob").addEventListener("click", salirLimpio);
 
       document.getElementById("btnMobMore").addEventListener("click", () => {
         document.getElementById("mobDrawer").classList.add("open");
@@ -1029,7 +1108,7 @@
 
       actualizarRelojCaracas();
       setInterval(actualizarRelojCaracas, 30000);
-      await Promise.all([cargarTasas(), revisarAlertasDeudores()]);
+      await cargarTasas();
       setInterval(() => cargarTasas(true), 60 * 60 * 1000);
       await abrirModulo("inicio", { pushHistory: false });
     }
