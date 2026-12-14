@@ -7,7 +7,7 @@ import {
   setDoc,
   query,
   where,
-  writeBatch,
+  runTransaction,
   normalizarIdVE,
   serverTimestamp,
   obtenerFechaLocalIso
@@ -23,6 +23,14 @@ const METODOS_PAGO = [
   "Punto de Venta Bs.",
   "Efectivo Bs."
 ];
+
+function escaparHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function getTasaActiva(state) {
   const t = state.tasas || {};
@@ -84,6 +92,7 @@ function formatearFechaHora(ts, fechaIso = "") {
   if (!ts) return fechaIso || "---";
   try {
     return new Intl.DateTimeFormat("es-VE", {
+      timeZone: "America/Caracas",
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
@@ -103,7 +112,7 @@ export async function mount(root, state) {
     <div id="deudoresWrap" class="space-y-4 max-w-6xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-lg font-extrabold text-slate-900">Deudores Activos</h1>
+          <h1 class="text-lg font-extrabold text-slate-900">Cuentas por Cobrar</h1>
           <p class="text-xs text-slate-500">Abono global en cascada (FIFO) o por nota individual, con referencia bancaria y límite de crédito editable.</p>
         </div>
         <div class="flex flex-wrap gap-2 text-xs font-extrabold">
@@ -141,7 +150,7 @@ export async function mount(root, state) {
       </div>
 
       <div id="listaDeudores" class="space-y-2.5">
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando deudores activos...</div>
+        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando cuentas por cobrar...</div>
       </div>
     </div>
   `;
@@ -180,7 +189,7 @@ export async function mount(root, state) {
         const cliData = clientesMap.get(docId) || {};
         mapa.set(docId, {
           documento: docId,
-          nombre: nombreCli,
+          nombre: cliData.nombre || nombreCli,
           saldoFavorUsd: Number(cliData.saldoAFavorUsd || 0),
           limiteCreditoUsd: Number(cliData.limiteCreditoUsd || 0),
           totalSaldoUsd: 0,
@@ -263,7 +272,7 @@ export async function mount(root, state) {
     });
 
     if (!filtrados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay deudores pendientes con ese filtro.</div>`;
+      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cuentas pendientes con ese filtro.</div>`;
       return;
     }
 
@@ -278,8 +287,8 @@ export async function mount(root, state) {
           <div class="btn-toggle-cli flex items-center justify-between gap-3 cursor-pointer select-none">
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-sm font-extrabold text-slate-900 truncate">${g.nombre}</span>
-                <span class="font-mono-ve text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">${g.documento}</span>
+                <span class="text-sm font-extrabold text-slate-900 truncate">${escaparHtml(g.nombre)}</span>
+                <span class="font-mono-ve text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">${escaparHtml(g.documento)}</span>
                 <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
                   g.notas.length > 1 ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600"
                 }">${g.notas.length} ${g.notas.length === 1 ? "nota" : "notas"}</span>
@@ -354,11 +363,11 @@ export async function mount(root, state) {
                     : `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">${n.diasTranscurridos}d / plazo ${n.plazoDias}d</span>`));
 
               return `
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" data-folio="${n.folio || n.id}">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" data-folio="${escaparHtml(n.folio || n.id)}">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2 flex-wrap">
-                      <span class="font-mono-ve text-xs font-extrabold text-slate-900">Nota #${n.folio || n.id}</span>
-                      <span class="text-[11px] text-slate-500">${n.fechaIso || ""}</span>
+                      <span class="font-mono-ve text-xs font-extrabold text-slate-900">Nota #${escaparHtml(n.folio || n.id)}</span>
+                      <span class="text-[11px] text-slate-500">${escaparHtml(n.fechaIso || "")}</span>
                       ${badgeEstado}
                     </div>
                     <div class="font-mono-ve text-xs font-extrabold text-slate-900">
@@ -407,7 +416,7 @@ export async function mount(root, state) {
                       ? abonos.map((ab) => `
                         <div class="flex items-center justify-between gap-2 text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/80">
                           <span class="font-mono-ve text-slate-600">
-                            ${ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso)} • <strong class="text-slate-800">${ab.metodo || "Efectivo USD"}</strong>${ab.referencia ? ` (Ref: ${ab.referencia})` : ""} • ${ab.usuario || "Admin"}
+                            ${escaparHtml(ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso))} • <strong class="text-slate-800">${escaparHtml(ab.metodo || "Efectivo USD")}</strong>${ab.referencia ? ` (Ref: ${escaparHtml(ab.referencia)})` : ""} • ${escaparHtml(ab.usuario || "Admin")}
                           </span>
                           <span class="font-mono-ve font-extrabold text-emerald-700">+$${Number(ab.montoUsd || 0).toFixed(2)}</span>
                         </div>
@@ -434,75 +443,92 @@ export async function mount(root, state) {
 
     procesandoAbono = true;
     try {
-      const saldoActual = Number(nota.saldoPendienteUsd || 0);
-      const abonoAplicadoANota = Number(Math.min(saldoActual, monto).toFixed(2));
-      const sobrepago = usandoSaldoFavor ? 0 : Math.max(0, Number((monto - saldoActual).toFixed(2)));
-      const nuevoSaldo = Math.max(0, Number((saldoActual - abonoAplicadoANota).toFixed(2)));
       const now = Date.now();
       const fechaHoyIso = obtenerFechaLocalIso(now);
       const tasas = getTasaActiva(state);
+      const notaRef = doc(refs.notasEntrega(), nota.id);
+      const esClienteReal = Boolean(docId && docId !== "V-00000000");
+      const cliRef = esClienteReal ? doc(refs.clientes(), docId) : null;
 
-      const historialAbonos = Array.isArray(nota.abonos) ? [...nota.abonos] : [];
-      historialAbonos.push({
-        montoUsd: abonoAplicadoANota,
-        sobrepagoUsd: sobrepago,
-        montoBs: tasas.bcvActiva ? Number((monto * tasas.bcvActiva).toFixed(2)) : 0,
-        metodo: usandoSaldoFavor ? "Saldo a Favor" : metodo,
-        referencia: String(referencia || "").trim(),
-        usandoSaldoFavor,
-        cierreId: null,
-        fechaIso: fechaHoyIso,
-        fechaHoraTxt: formatearFechaHora(now),
-        ts: now,
-        usuario: state.sesion?.usuario || "Administrador"
+      const { sobrepagoFinal } = await runTransaction(db, async (tx) => {
+        const notaSnap = await tx.get(notaRef);
+        if (!notaSnap.exists()) throw new Error("La nota ya no existe.");
+        const nData = notaSnap.data();
+        if (nData.anulada) throw new Error("No se puede abonar a una nota anulada.");
+
+        const saldoActual = Number(nData.saldoPendienteUsd ?? (nData.esCredito ? nData.totalUsd : 0) ?? 0);
+        if (saldoActual <= 0.01) throw new Error("Esta nota ya se encuentra saldada.");
+
+        let actualFavor = 0;
+        if (cliRef) {
+          const cliSnap = await tx.get(cliRef);
+          actualFavor = Number(cliSnap.data()?.saldoAFavorUsd || 0);
+        }
+
+        const montoEfectivo = usandoSaldoFavor ? Math.min(monto, actualFavor) : monto;
+        if (montoEfectivo <= 0.009) {
+          throw new Error("El cliente no tiene saldo a favor suficiente.");
+        }
+
+        const abonoAplicadoANota = Number(Math.min(saldoActual, montoEfectivo).toFixed(2));
+        const sobrepago = usandoSaldoFavor ? 0 : Math.max(0, Number((montoEfectivo - saldoActual).toFixed(2)));
+        const nuevoSaldo = Math.max(0, Number((saldoActual - abonoAplicadoANota).toFixed(2)));
+
+        const historialAbonos = Array.isArray(nData.abonos) ? [...nData.abonos] : [];
+        historialAbonos.push({
+          montoUsd: abonoAplicadoANota,
+          sobrepagoUsd: sobrepago,
+          montoBs: tasas.bcvActiva ? Number((montoEfectivo * tasas.bcvActiva).toFixed(2)) : 0,
+          metodo: usandoSaldoFavor ? "Saldo a Favor" : metodo,
+          referencia: String(referencia || "").trim(),
+          usandoSaldoFavor,
+          cierreId: null,
+          fechaIso: fechaHoyIso,
+          fechaHoraTxt: formatearFechaHora(now),
+          ts: now,
+          usuario: state.sesion?.usuario || "Administrador"
+        });
+
+        const totalAbonadoUsd = Number(
+          historialAbonos.reduce((s, a) => s + Number(a.montoUsd || 0), 0).toFixed(2)
+        );
+
+        tx.set(
+          notaRef,
+          {
+            saldoPendienteUsd: nuevoSaldo,
+            totalAbonadoUsd,
+            esCredito: nuevoSaldo > 0.01,
+            tieneAbonosSinCerrar: true,
+            saldadaEn: nuevoSaldo <= 0.01 ? fechaHoyIso : (nData.saldadaEn || null),
+            saldadaTs: nuevoSaldo <= 0.01 ? now : (nData.saldadaTs || null),
+            abonos: historialAbonos,
+            actualizadoEn: serverTimestamp()
+          },
+          { merge: true }
+        );
+
+        if (cliRef && (usandoSaldoFavor || sobrepago > 0.01)) {
+          const nuevoFavor = usandoSaldoFavor
+            ? Math.max(0, Number((actualFavor - abonoAplicadoANota).toFixed(2)))
+            : Number((actualFavor + sobrepago).toFixed(2));
+          tx.set(
+            cliRef,
+            { documento: docId, nombre: grupo.nombre, saldoAFavorUsd: nuevoFavor, actualizadoEn: serverTimestamp() },
+            { merge: true }
+          );
+        }
+
+        return { sobrepagoFinal: sobrepago };
       });
 
-      const totalAbonadoUsd = Number(
-        historialAbonos.reduce((s, a) => s + Number(a.montoUsd || 0), 0).toFixed(2)
-      );
-
-      const batch = writeBatch(db);
-      batch.set(
-        doc(refs.notasEntrega(), nota.id),
-        {
-          saldoPendienteUsd: nuevoSaldo,
-          totalAbonadoUsd,
-          esCredito: nuevoSaldo > 0.01,
-          tieneAbonosSinCerrar: true,
-          saldadaEn: nuevoSaldo <= 0.01 ? fechaHoyIso : (nota.saldadaEn || null),
-          saldadaTs: nuevoSaldo <= 0.01 ? now : (nota.saldadaTs || null),
-          abonos: historialAbonos,
-          actualizadoEn: serverTimestamp()
-        },
-        { merge: true }
-      );
-
-      const actualFavor = Number(clientesMap.get(docId)?.saldoAFavorUsd || 0);
-      if (usandoSaldoFavor) {
-        const nuevoFavor = Math.max(0, Number((actualFavor - abonoAplicadoANota).toFixed(2)));
-        batch.set(
-          doc(refs.clientes(), docId),
-          { documento: docId, nombre: grupo.nombre, saldoAFavorUsd: nuevoFavor, actualizadoEn: serverTimestamp() },
-          { merge: true }
-        );
-      } else if (sobrepago > 0.01 && docId !== "V-00000000") {
-        const nuevoFavor = Number((actualFavor + sobrepago).toFixed(2));
-        batch.set(
-          doc(refs.clientes(), docId),
-          { documento: docId, nombre: grupo.nombre, saldoAFavorUsd: nuevoFavor, actualizadoEn: serverTimestamp() },
-          { merge: true }
-        );
-      }
-
-      await batch.commit();
-      if (sobrepago > 0.01 && docId !== "V-00000000") {
-        alert(`Abono registrado. Se acreditaron +$${sobrepago.toFixed(2)} al saldo a favor de ${grupo.nombre}.`);
+      if (sobrepagoFinal > 0.01 && esClienteReal) {
+        alert(`Abono registrado. Se acreditaron +$${sobrepagoFinal.toFixed(2)} al saldo a favor de ${grupo.nombre}.`);
       }
 
       if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") {
-        await window.NEXUS_VE_REFRESH_ALERTAS();
+        window.NEXUS_VE_REFRESH_ALERTAS();
       }
-      await cargarDeudores();
     } catch (err) {
       alert("Error al registrar abono: " + err.message);
     } finally {
@@ -515,86 +541,115 @@ export async function mount(root, state) {
     const grupo = gruposDeudores.find((g) => g.documento === docId);
     if (!grupo || !grupo.notas.length) return;
 
-    let restante = Math.max(0, Number(montoTotal || 0));
-    if (restante <= 0) return alert("Ingresa un monto mayor a $0.00.");
+    const montoInicial = Math.max(0, Number(montoTotal || 0));
+    if (montoInicial <= 0) return alert("Ingresa un monto mayor a $0.00.");
 
     procesandoAbono = true;
     try {
       const now = Date.now();
       const fechaHoyIso = obtenerFechaLocalIso(now);
       const tasas = getTasaActiva(state);
-      const batch = writeBatch(db);
-      let notasAfectadas = 0;
+      const esClienteReal = Boolean(docId && docId !== "V-00000000");
+      const cliRef = esClienteReal ? doc(refs.clientes(), docId) : null;
+      const notasIds = grupo.notas.map((n) => n.id);
 
-      for (let i = 0; i < grupo.notas.length && restante > 0.009; i++) {
-        const nota = grupo.notas[i];
-        const saldoActual = Number(nota.saldoPendienteUsd || 0);
-        if (saldoActual <= 0.009) continue;
+      const { notasAfectadas, sobrepagoTotal } = await runTransaction(db, async (tx) => {
+        const notaSnaps = [];
+        for (const nid of notasIds) {
+          const snap = await tx.get(doc(refs.notasEntrega(), nid));
+          if (snap.exists()) {
+            const data = snap.data();
+            const saldo = Number(data.saldoPendienteUsd ?? (data.esCredito ? data.totalUsd : 0) ?? 0);
+            if (!data.anulada && saldo > 0.009) {
+              notaSnaps.push({ id: nid, data, saldo });
+            }
+          }
+        }
 
-        const esUltima = i === grupo.notas.length - 1;
-        const aplicado = Number(Math.min(saldoActual, restante).toFixed(2));
-        restante = Number((restante - aplicado).toFixed(2));
-        const sobrepagoEnEsta = esUltima && restante > 0.01 ? restante : 0;
-        if (sobrepagoEnEsta > 0) restante = 0;
+        if (!notaSnaps.length) throw new Error("No hay notas pendientes activas para este cliente.");
 
-        const nuevoSaldo = Math.max(0, Number((saldoActual - aplicado).toFixed(2)));
-        const historialAbonos = Array.isArray(nota.abonos) ? [...nota.abonos] : [];
-        historialAbonos.push({
-          montoUsd: aplicado,
-          sobrepagoUsd: sobrepagoEnEsta,
-          montoBs: tasas.bcvActiva ? Number(((aplicado + sobrepagoEnEsta) * tasas.bcvActiva).toFixed(2)) : 0,
-          metodo,
-          referencia: String(referencia || "").trim(),
-          usandoSaldoFavor: false,
-          esFifo: true,
-          cierreId: null,
-          fechaIso: fechaHoyIso,
-          fechaHoraTxt: formatearFechaHora(now),
-          ts: now,
-          usuario: state.sesion?.usuario || "Administrador"
-        });
+        let actualFavor = 0;
+        if (cliRef) {
+          const cliSnap = await tx.get(cliRef);
+          actualFavor = Number(cliSnap.data()?.saldoAFavorUsd || 0);
+        }
 
-        const totalAbonadoUsd = Number(
-          historialAbonos.reduce((s, a) => s + Number(a.montoUsd || 0), 0).toFixed(2)
-        );
+        let restante = montoInicial;
+        let afectadas = 0;
+        let sobrepago = 0;
 
-        batch.set(
-          doc(refs.notasEntrega(), nota.id),
-          {
-            saldoPendienteUsd: nuevoSaldo,
-            totalAbonadoUsd,
-            esCredito: nuevoSaldo > 0.01,
-            tieneAbonosSinCerrar: true,
-            saldadaEn: nuevoSaldo <= 0.01 ? fechaHoyIso : (nota.saldadaEn || null),
-            saldadaTs: nuevoSaldo <= 0.01 ? now : (nota.saldadaTs || null),
-            abonos: historialAbonos,
-            actualizadoEn: serverTimestamp()
-          },
-          { merge: true }
-        );
-        notasAfectadas++;
+        for (let i = 0; i < notaSnaps.length && restante > 0.009; i++) {
+          const { id: nid, data: nData, saldo: saldoActual } = notaSnaps[i];
+          const esUltima = i === notaSnaps.length - 1;
+          const aplicado = Number(Math.min(saldoActual, restante).toFixed(2));
+          restante = Number((restante - aplicado).toFixed(2));
+          const sobrepagoEnEsta = esUltima && restante > 0.01 ? restante : 0;
+          if (sobrepagoEnEsta > 0) {
+            sobrepago = sobrepagoEnEsta;
+            restante = 0;
+          }
 
-        if (sobrepagoEnEsta > 0.01 && docId !== "V-00000000") {
-          const actualFavor = Number(clientesMap.get(docId)?.saldoAFavorUsd || 0);
-          batch.set(
-            doc(refs.clientes(), docId),
+          const nuevoSaldo = Math.max(0, Number((saldoActual - aplicado).toFixed(2)));
+          const historialAbonos = Array.isArray(nData.abonos) ? [...nData.abonos] : [];
+          historialAbonos.push({
+            montoUsd: aplicado,
+            sobrepagoUsd: sobrepagoEnEsta,
+            montoBs: tasas.bcvActiva ? Number(((aplicado + sobrepagoEnEsta) * tasas.bcvActiva).toFixed(2)) : 0,
+            metodo,
+            referencia: String(referencia || "").trim(),
+            usandoSaldoFavor: false,
+            esFifo: true,
+            cierreId: null,
+            fechaIso: fechaHoyIso,
+            fechaHoraTxt: formatearFechaHora(now),
+            ts: now,
+            usuario: state.sesion?.usuario || "Administrador"
+          });
+
+          const totalAbonadoUsd = Number(
+            historialAbonos.reduce((s, a) => s + Number(a.montoUsd || 0), 0).toFixed(2)
+          );
+
+          tx.set(
+            doc(refs.notasEntrega(), nid),
+            {
+              saldoPendienteUsd: nuevoSaldo,
+              totalAbonadoUsd,
+              esCredito: nuevoSaldo > 0.01,
+              tieneAbonosSinCerrar: true,
+              saldadaEn: nuevoSaldo <= 0.01 ? fechaHoyIso : (nData.saldadaEn || null),
+              saldadaTs: nuevoSaldo <= 0.01 ? now : (nData.saldadaTs || null),
+              abonos: historialAbonos,
+              actualizadoEn: serverTimestamp()
+            },
+            { merge: true }
+          );
+          afectadas++;
+        }
+
+        if (cliRef && sobrepago > 0.01) {
+          tx.set(
+            cliRef,
             {
               documento: docId,
               nombre: grupo.nombre,
-              saldoAFavorUsd: Number((actualFavor + sobrepagoEnEsta).toFixed(2)),
+              saldoAFavorUsd: Number((actualFavor + sobrepago).toFixed(2)),
               actualizadoEn: serverTimestamp()
             },
             { merge: true }
           );
         }
-      }
 
-      await batch.commit();
-      alert(`Abono Global FIFO aplicado en ${notasAfectadas} nota(s) de ${grupo.nombre}.`);
+        return { notasAfectadas: afectadas, sobrepagoTotal: sobrepago };
+      });
+
+      const msgExtra = sobrepagoTotal > 0.01 && esClienteReal
+        ? ` (+$${sobrepagoTotal.toFixed(2)} acreditados a saldo a favor).`
+        : ".";
+      alert(`Abono Global FIFO aplicado en ${notasAfectadas} nota(s) de ${grupo.nombre}${msgExtra}`);
       if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") {
-        await window.NEXUS_VE_REFRESH_ALERTAS();
+        window.NEXUS_VE_REFRESH_ALERTAS();
       }
-      await cargarDeudores();
     } catch (err) {
       alert("Error al aplicar Abono Global: " + err.message);
     } finally {
@@ -653,7 +708,6 @@ export async function mount(root, state) {
         actualizadoEn: serverTimestamp()
       }, { merge: true });
       alert(val > 0 ? `Límite de crédito actualizado a $${val.toFixed(2)}.` : "Límite de crédito eliminado (sin tope).");
-      await cargarDeudores();
       return;
     }
 
@@ -705,35 +759,55 @@ export async function mount(root, state) {
     }
   });
 
-  const onTasaChanged = () => {
-    if (!wrapEl.isConnected) {
-      window.removeEventListener("ve-tasa-changed", onTasaChanged);
-      return;
+  function reconstruirDesdeListas(notasLista = [], clientesLista = []) {
+    if (!wrapEl.isConnected) return;
+    clientesMap = new Map();
+    for (const c of clientesLista) {
+      const id = normalizarIdVE(c.documento || c.id);
+      if (id) clientesMap.set(id, { id, ...c });
     }
+    gruposDeudores = construirGrupos(notasLista);
+    render();
+  }
+
+  const onTasaChanged = () => {
+    if (!wrapEl.isConnected) return;
     render();
   };
   window.addEventListener("ve-tasa-changed", onTasaChanged);
 
-  async function cargarDeudores() {
-    const [snapNotas, snapCli] = await Promise.all([
-      getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))),
-      getDocs(refs.clientes())
-    ]);
-    clientesMap = new Map();
-    snapCli.forEach((d) => {
-      const c = d.data();
-      const id = normalizarIdVE(c.documento || d.id);
-      clientesMap.set(id, { id, ...c });
-    });
-    const raw = snapNotas.docs.map((d) => ({ id: d.id, ...d.data() }));
-    gruposDeudores = construirGrupos(raw);
-    render();
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["notasEntrega", "clientes"], () => {
+        reconstruirDesdeListas(state.live?.notasEntrega || [], state.live?.clientes || []);
+      })
+    : null;
+
+  const [notasInit, clientesInit] = await Promise.all([
+    typeof state.obtenerNotas === "function"
+      ? state.obtenerNotas()
+      : getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))).then((s) =>
+          s.docs.map((d) => ({ id: d.id, ...d.data() }))
+        ),
+    typeof state.obtenerClientes === "function"
+      ? state.obtenerClientes()
+      : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+  ]);
+
+  if (!wrapEl.isConnected) {
+    if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
+    return;
   }
+
+  reconstruirDesdeListas(notasInit, clientesInit);
 
   busqEl.addEventListener("input", render);
   porVencerEl.addEventListener("change", render);
   vencidasEl.addEventListener("change", render);
   solo30El.addEventListener("change", render);
 
-  await cargarDeudores();
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
+  };
 }
