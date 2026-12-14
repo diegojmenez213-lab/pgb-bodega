@@ -6,14 +6,20 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
-  query,
-  where,
   writeBatch,
   normalizarIdVE,
   serverTimestamp
 } from "../core/db.js";
 
 const LOTE_BATCH_MAX = 400;
+
+function escaparHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
@@ -25,7 +31,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Catálogo de Clientes</h1>
-          <p class="text-xs text-slate-500">Gestiona clientes, tarifas y control de borrado con respaldo en Deudores.</p>
+          <p class="text-xs text-slate-500">Gestiona clientes, tarifas y control de borrado con respaldo en Cuentas por Cobrar.</p>
         </div>
         <button id="btnNuevoCliente" type="button" class="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
           + Nuevo Cliente
@@ -164,7 +170,6 @@ export async function mount(root, state) {
         actualizadoEn: serverTimestamp()
       }, { merge: true });
 
-      // Si editamos un cliente con deuda activa, sincronizamos el nombre en sus notas abiertas válidas
       const notasDeudor = notasCache.filter(
         (n) =>
           !n.anulada &&
@@ -187,16 +192,18 @@ export async function mount(root, state) {
       }
 
       form.classList.add("hidden");
-      await cargarDatos();
     } catch (err) {
       alert("Error guardando cliente: " + err.message);
     } finally {
-      btn.disabled = false;
-      btn.textContent = "Guardar Cliente";
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "Guardar Cliente";
+      }
     }
   });
 
   function render() {
+    if (!root.isConnected) return;
     const q = busqEl.value.trim().toLowerCase();
     const filtrados = clientes.filter((c) => {
       if (!q) return true;
@@ -218,8 +225,8 @@ export async function mount(root, state) {
         <div class="ve-card p-3.5 flex flex-wrap items-center justify-between gap-2" data-id="${encodeURIComponent(c.id)}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-mono-ve text-xs font-extrabold text-slate-900">${c.id}</span>
-              <span class="text-xs font-extrabold text-slate-800">${c.nombre || ""}</span>
+              <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(c.id)}</span>
+              <span class="text-xs font-extrabold text-slate-800">${escaparHtml(c.nombre || "")}</span>
               <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
                 c.tarifa === "especial" ? "bg-amber-100 text-amber-800" : c.tarifa === "mayor" ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-600"
               }">
@@ -242,7 +249,7 @@ export async function mount(root, state) {
               ` : ""}
             </div>
             <div class="text-[11px] text-slate-500 mt-0.5">
-              ${c.telefono || "Sin teléfono"}${c.direccion ? ` • ${c.direccion}` : ""}
+              ${escaparHtml(c.telefono || "Sin teléfono")}${c.direccion ? ` • ${escaparHtml(c.direccion)}` : ""}
             </div>
           </div>
           <div class="flex items-center gap-1.5">
@@ -265,26 +272,39 @@ export async function mount(root, state) {
     } else if (e.target.closest(".btn-del")) {
       const deuda = obtenerDeudaCliente(id);
       const aviso = deuda.total > 0.01
-        ? `¡Atención! ${cli?.nombre || id} tiene una deuda activa de $${deuda.total.toFixed(2)}. Su deuda se mantendrá en Deudores y, si lo registras de nuevo o entras a Deudores, podrás decidir si cambiar su nombre allí. ¿Borrar del catálogo de clientes?`
+        ? `¡Atención! ${cli?.nombre || id} tiene una deuda activa de $${deuda.total.toFixed(2)}. Su deuda se mantendrá en Cuentas por Cobrar y, si lo registras de nuevo o entras a Cuentas por Cobrar, podrás decidir si cambiar su nombre allí. ¿Borrar del catálogo de clientes?`
         : `¿Borrar a ${cli?.nombre || id} (${id}) del catálogo de clientes?`;
       if (!confirm(aviso)) return;
       await deleteDoc(doc(refs.clientes(), id));
-      await cargarDatos();
     }
   });
 
-  async function cargarDatos() {
-    const [snapCli, snapNotas] = await Promise.all([
-      getDocs(refs.clientes()),
-      getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0)))
-    ]);
-    clientes = snapCli.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "", "es"));
-    notasCache = snapNotas.docs.map((d) => ({ id: d.id, ...d.data() }));
+  function aplicarListasLive(listaCli = [], listaNotas = []) {
+    if (!root.isConnected) return;
+    clientes = [...listaCli].sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "", "es"));
+    notasCache = listaNotas;
     render();
   }
 
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["clientes", "notasEntrega"], () => {
+        aplicarListasLive(state.live?.clientes || [], state.live?.notasEntrega || []);
+      })
+    : null;
+
+  const [cliInit, notasInit] = await Promise.all([
+    typeof state.obtenerClientes === "function"
+      ? state.obtenerClientes()
+      : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    typeof state.obtenerNotas === "function"
+      ? state.obtenerNotas()
+      : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+  ]);
+
   busqEl.addEventListener("input", render);
-  await cargarDatos();
+  aplicarListasLive(cliInit, notasInit);
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+  };
 }
