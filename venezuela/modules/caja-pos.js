@@ -145,10 +145,7 @@ const METODOS_PAGO = [
 const AGENCIAS_ENVIO = [
   "MRW",
   "Zoom",
-  "Tealca",
-  "Domesa",
-  "Liberty Express",
-  "Otra Agencia"
+  "Tealca"
 ];
 
 const CATEGORIAS_GASTO = [
