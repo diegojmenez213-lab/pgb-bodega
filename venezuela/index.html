@@ -460,13 +460,17 @@
         const unsub = liveUnsubs.pop();
         try { unsub(); } catch {}
       }
+      for (const sub of suscriptores) {
+        clearTimeout(sub.timer);
+      }
+      suscriptores.clear();
     }
 
     function iniciarMotorTiempoReal(tenantId) {
       detenerMotorTiempoReal();
       const refs = getTenantRefs(tenantId);
 
-      // 1. Documento de empresa (correlativos, jornadaActivaId, logos, filtros, ubicaciones)
+      // Documento de empresa (correlativos, jornadaActivaId, logos, filtros, ubicaciones)
       liveUnsubs.push(
         onSnapshot(refs.empresaRef, (snap) => {
           if (!snap.exists()) return;
@@ -520,7 +524,7 @@
         arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
       );
       suscribirColeccion("cierresCaja", refs.cierresCaja(), (arr) =>
-        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+        arr.sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0))
       );
     }
 
@@ -543,11 +547,14 @@
             lista.sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"));
           } else if (clave === "clientes") {
             lista.sort((a, b) => String(a.nombre || a.id || "").localeCompare(String(b.nombre || b.id || ""), "es"));
-          } else if (clave === "notasEntrega" || clave === "cotizaciones" || clave === "gastosCaja" || clave === "cierresCaja") {
+          } else if (clave === "notasEntrega" || clave === "cotizaciones" || clave === "gastosCaja") {
             lista.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+          } else if (clave === "cierresCaja") {
+            lista.sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
           }
           liveData[clave] = lista;
           liveReady[clave] = true;
+          if (clave === "notasEntrega") recalcularAlertasDeudoresDesdeLive();
           return lista;
         }
       }
@@ -581,6 +588,8 @@
           suscriptores.delete(entry);
         };
       },
+
+      detenerTiempoReal: detenerMotorTiempoReal,
 
       invalidarCacheCatalogo() {
         // En modo tiempo real onSnapshot mantiene todo sincronizado automáticamente
