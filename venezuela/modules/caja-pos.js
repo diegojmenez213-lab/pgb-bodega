@@ -25,8 +25,15 @@ function escaparHtml(str = "") {
 
 function getTasaActiva(state) {
   const t = state.tasas || {};
-  const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
-  return { ...t, bcvActiva: Number(bcv || 0) };
+  const usaProxima = state.modoTasaBCV === "manana" && Boolean(t.bcvManana);
+  const bcv = usaProxima ? t.bcvManana : t.bcvHoy;
+  const etiquetaBcv = usaProxima ? (t.etiquetaProxima || "BCV Mañana") : "BCV Hoy";
+  return {
+    ...t,
+    bcvActiva: Number(bcv || 0),
+    modoTasaBCV: usaProxima ? "manana" : "hoy",
+    etiquetaBcv
+  };
 }
 
 function formatearEntradaMoneda(inputEl) {
@@ -211,7 +218,7 @@ export async function mount(root, state) {
           </div>
         </div>
         <button id="btnVerDeudaCliente" type="button" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer">
-          Ver deuda →
+          Ver cuenta →
         </button>
       </div>
 
@@ -343,7 +350,7 @@ export async function mount(root, state) {
                 <span id="posNetoPagar" class="font-mono-ve">$0.00</span>
               </div>
               <div class="flex justify-between text-xs font-bold text-slate-500">
-                <span>Total Bs. (BCV)</span>
+                <span>Total Bs. (<span id="lblTasaBcvPos">BCV Hoy</span>)</span>
                 <span id="posTotalBs" class="font-mono-ve">Bs. 0.00</span>
               </div>
               <div class="flex justify-between text-[11px] font-bold text-slate-400">
@@ -681,6 +688,7 @@ export async function mount(root, state) {
         const gastoId = `GAS-${now}`;
         const fechaIso = obtenerFechaLocalIso(now);
         const fechaHoraTxt = new Intl.DateTimeFormat("es-VE", {
+          timeZone: "America/Caracas",
           day: "2-digit", month: "2-digit", year: "numeric",
           hour: "2-digit", minute: "2-digit", hour12: true
         }).format(new Date(now));
@@ -1188,6 +1196,9 @@ export async function mount(root, state) {
       filaEnvio.classList.add("hidden");
     }
 
+    const lblBcv = root.querySelector("#lblTasaBcvPos");
+    if (lblBcv) lblBcv.textContent = tasas.etiquetaBcv || "BCV Hoy";
+
     root.querySelector("#posTotalUsd").textContent = `$${total.toFixed(2)}`;
     root.querySelector("#posTotalBs").textContent = tasas.bcvActiva ? `Bs. ${(total * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
     const convUsdt = convertirUsdAMoneda(total, "USDT", tasas);
@@ -1220,7 +1231,7 @@ export async function mount(root, state) {
       panelVuelto.classList.remove("hidden");
       root.querySelector("#posVueltoUsd").textContent = `$${excedente.toFixed(2)}`;
       root.querySelector("#posVueltoBs").textContent = tasas.bcvActiva
-        ? `Bs. ${(excedente * tasas.bcvActiva).toFixed(2)} (BCV)`
+        ? `Bs. ${(excedente * tasas.bcvActiva).toFixed(2)} (${tasas.etiquetaBcv})`
         : "Bs. --";
       actualizarBotonesExcedente();
     } else {
@@ -2118,7 +2129,11 @@ export async function mount(root, state) {
           costoTotalUsd,
           utilidadUsd,
           multiplicador: factorActual,
+          modoTasaBCV: tasas.modoTasaBCV,
+          etiquetaTasaBcv: tasas.etiquetaBcv,
           tasaBcvUsada: tasas.bcvActiva,
+          tasaUsdtUsada: Number(tasas.usdt || 0),
+          tasaEurUsada: Number(tasas.eur || 0),
           monedas,
           usuario: state.sesion.usuario || "Administrador",
           creadoEn: serverTimestamp()
@@ -2193,7 +2208,7 @@ export async function mount(root, state) {
       actualizarFolioUI();
 
       if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") {
-        await window.NEXUS_VE_REFRESH_ALERTAS();
+        window.NEXUS_VE_REFRESH_ALERTAS();
       }
 
       limpiarCaja();
@@ -2246,20 +2261,43 @@ export async function mount(root, state) {
     renderBusqueda();
   });
 
+  function aplicarEstadoLive(clave) {
+    if (!root.isConnected) return;
+    if (clave === "empresa") {
+      ultimoFolio = Number(state.empresa?.correlativos?.notaEntregaActual || ultimoFolio);
+      actualizarFolioUI();
+    }
+    if (clave === "catalogo") {
+      catalogo = state.live?.catalogo || catalogo;
+      refrescarAvisoExcesoAlmacen();
+      if (busqAbierta || busqEl.value.trim()) renderBusqueda();
+    }
+    if (clave === "clientes" || clave === "notasEntrega") {
+      clientes = state.live?.clientes || clientes;
+      const todas = state.live?.notasEntrega || [];
+      deudasActivas = todas.filter((n) => !n.anulada && Number(n.saldoPendienteUsd || 0) > 0.01);
+      refrescarEstadoClienteActual();
+    }
+  }
+
   actualizarFolioUI();
-  const [listaCat, snapCli, snapDeudas] = await Promise.all([
+  const [listaCat, listaCli, listaNotas] = await Promise.all([
     typeof state.obtenerCatalogo === "function"
       ? state.obtenerCatalogo()
       : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    getDocs(refs.clientes()),
-    getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0)))
+    typeof state.obtenerClientes === "function"
+      ? state.obtenerClientes()
+      : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    typeof state.obtenerNotas === "function"
+      ? state.obtenerNotas()
+      : getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
   ]);
 
   if (!root.isConnected) return;
 
   catalogo = listaCat;
-  clientes = snapCli.docs.map((d) => ({ id: d.id, ...d.data() }));
-  deudasActivas = snapDeudas.docs.map((d) => ({ id: d.id, ...d.data() }));
+  clientes = listaCli;
+  deudasActivas = listaNotas.filter((n) => !n.anulada && Number(n.saldoPendienteUsd || 0) > 0.01);
 
   resEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Escribe o toca "Disponibles" para agregar productos con stock...</div>`;
 
@@ -2316,4 +2354,22 @@ export async function mount(root, state) {
   }
 
   renderCarrito();
+
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["catalogo", "clientes", "notasEntrega", "empresa"], (clave) => {
+        aplicarEstadoLive(clave);
+      })
+    : null;
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+    if (window.__vePosKeyHandler) {
+      window.removeEventListener("keydown", window.__vePosKeyHandler);
+      window.__vePosKeyHandler = null;
+    }
+    if (window.__vePosTasaHandler) {
+      window.removeEventListener("ve-tasa-changed", window.__vePosTasaHandler);
+      window.__vePosTasaHandler = null;
+    }
+  };
 }
