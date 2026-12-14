@@ -1,9 +1,9 @@
-/* venezuela/css/ve-theme.css — Estilo limpio corporativo (PC estructurado / Móvil ágil) */
+/* venezuela/css/ve-theme.css — Estilo limpio de escritorio moderno (PC & Móvil) */
 :root {
   --ve-primario: #0f172a;
   --ve-acento: #059669;
-  --ve-fondo: #f8fafc;
-  --ve-borde: #e2e8f0;
+  --ve-fondo: #f4f5f7;
+  --ve-borde: #dce1e8;
 
   --bg-app: var(--ve-fondo);
   --bg-card: #ffffff;
@@ -16,7 +16,7 @@
 
   --sidebar-w: 248px;
   --topbar-h: 64px;
-  --bottom-nav-h: 64px;
+  --bottom-nav-h: 66px;
 }
 
 * {
@@ -45,7 +45,8 @@ input[type="button"],
 input[type="submit"],
 .ve-nav-btn,
 .ve-mob-btn,
-.ve-rate-pill {
+.ve-rate-pill,
+.ve-drawer-tile {
   touch-action: manipulation;
 }
 
@@ -54,6 +55,17 @@ select,
 textarea {
   min-width: 0;
   max-width: 100%;
+}
+
+/* Estilización limpia de selectores en móvil y PC */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%23475569' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.8' d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 1rem 1rem;
+  padding-right: 2rem !important;
 }
 
 .font-mono-ve {
@@ -70,12 +82,11 @@ textarea {
   overflow-x: clip;
 }
 
-/* Barra lateral PC */
+/* Barra lateral oscura estilo escritorio moderno (PC) */
 .ve-sidebar {
   width: var(--sidebar-w);
-  background: var(--bg-card);
-  border-right: 1px solid var(--border-soft);
-  border-top: 3px solid var(--accent-navy);
+  background: #090b0e;
+  border-right: 1px solid #161b22;
   display: flex;
   flex-direction: column;
   position: fixed;
@@ -84,34 +95,35 @@ textarea {
 }
 
 .ve-brand {
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--border-soft);
+  padding: 18px 18px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
-/* Cuando la empresa tiene logo cargado en PC: encabezado corporativo protagonista */
 .ve-brand.has-logo {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 16px 16px 14px;
+  padding: 18px 16px 14px;
   gap: 8px;
 }
 
 .ve-brand-logo-banner {
   width: 100%;
-  height: 56px;
+  height: 54px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 4px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
 }
 
 .ve-brand-logo-img {
-  max-height: 52px;
-  max-width: 184px;
+  max-height: 46px;
+  max-width: 176px;
   width: auto;
   height: auto;
   object-fit: contain;
@@ -119,18 +131,17 @@ textarea {
 }
 
 .ve-brand-badge {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   background: var(--accent-navy);
   color: #ffffff;
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 6px rgba(15, 23, 42, 0.16);
 }
 
 .ve-nav {
@@ -139,16 +150,16 @@ textarea {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .ve-nav-group {
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #94a3b8;
-  padding: 10px 10px 4px;
+  color: #64748b;
+  padding: 12px 12px 4px;
 }
 
 .ve-nav-btn {
@@ -156,28 +167,30 @@ textarea {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: 12px;
   border: none;
   background: transparent;
-  color: #334155;
+  color: #94a3b8;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+  transition: background 0.15s, color 0.15s;
 }
 
 .ve-nav-btn:hover {
-  background: #f1f5f9;
-  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
 }
 
+/* Pestaña activa en tarjeta clara elevada (referencia ST Autos) */
 .ve-nav-btn.active,
 .ve-nav-btn.active:hover {
-  background: var(--accent-navy);
-  color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 6px rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  color: var(--accent-navy);
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
 
 /* Área derecha */
@@ -197,25 +210,23 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-top: 3px solid var(--accent-navy);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-soft);
-  padding: 10px 20px;
+  padding: 10px 22px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-width: 100%;
 }
 
-/* Franja de identidad corporativa (solo móvil; en PC ya va en el sidebar) */
 .ve-mob-brand {
   display: none;
 }
 
 .ve-mob-logo-slot {
-  height: 38px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -231,11 +242,10 @@ textarea {
   font-weight: 800;
   font-size: 12px;
   justify-content: center;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .ve-mob-logo-img {
-  max-height: 36px;
+  max-height: 34px;
   max-width: 118px;
   width: auto;
   height: auto;
@@ -273,8 +283,8 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
   border: 1px solid var(--border-soft);
   background: #ffffff;
   font-size: 12px;
@@ -305,7 +315,6 @@ button.ve-rate-pill {
   border-color: var(--accent-navy);
   background: var(--accent-navy);
   color: #ffffff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .ve-rate-pill.active-bcv .ve-rate-label {
@@ -334,7 +343,7 @@ button.ve-rate-pill {
 
 /* Contenido dinámico */
 .ve-content {
-  padding: 20px;
+  padding: 22px;
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -351,14 +360,17 @@ button.ve-rate-pill {
 .ve-card {
   background: var(--bg-card);
   border: 1px solid var(--border-soft);
-  border-radius: 16px;
+  border-radius: 18px;
   padding: 18px;
   max-width: 100%;
   min-width: 0;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
-/* Barra inferior móvil (oculta en PC) */
+.ve-hub-card {
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+}
+
 .ve-bottom-nav {
   display: none;
 }
@@ -371,7 +383,7 @@ button.ve-rate-pill {
 
   .ve-main-wrap {
     margin-left: 0;
-    padding-bottom: calc(var(--bottom-nav-h) + 12px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--bottom-nav-h) + 14px + env(safe-area-inset-bottom, 0px));
   }
 
   .ve-topbar {
@@ -413,16 +425,17 @@ button.ve-rate-pill {
   }
 
   .ve-rate-pill {
-    padding: 5px 8px;
+    padding: 5px 10px;
     font-size: 11px;
   }
 
   .ve-content {
-    padding: 12px;
+    padding: 14px 12px;
   }
 
   .ve-card {
     padding: 14px;
+    border-radius: 16px;
   }
 
   .ve-bottom-nav {
@@ -433,10 +446,12 @@ button.ve-rate-pill {
     right: 0;
     bottom: 0;
     min-height: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px));
-    background: var(--bg-card);
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border-top: 1px solid var(--border-soft);
     z-index: 50;
-    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px));
   }
 
   .ve-mob-btn {
@@ -450,23 +465,24 @@ button.ve-rate-pill {
     font-size: 10px;
     font-weight: 700;
     color: var(--text-muted);
-    border-radius: 10px;
+    border-radius: 12px;
     cursor: pointer;
     min-width: 0;
   }
 
   .ve-mob-btn.active {
     color: var(--accent-navy);
-    background: #f1f5f9;
+    background: #eef2f6;
     font-weight: 800;
   }
 }
 
-/* Menú "Más" en móvil */
+/* Hoja inferior "Menú" en móvil */
 .ve-drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(9, 11, 14, 0.55);
+  backdrop-filter: blur(2px);
   z-index: 60;
   display: none;
   align-items: flex-end;
@@ -480,11 +496,33 @@ button.ve-rate-pill {
   width: 100%;
   max-width: 100%;
   background: var(--bg-card);
-  border-top: 3px solid var(--accent-navy);
-  border-radius: 20px 20px 0 0;
-  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
-  max-height: 78vh;
-  max-height: 78dvh;
+  border-radius: 24px 24px 0 0;
+  padding: 18px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  max-height: 82dvh;
   overflow-y: auto;
   overflow-x: hidden;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.18);
+}
+
+.ve-drawer-tile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-soft);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.ve-drawer-tile:hover,
+.ve-drawer-tile.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
 }
