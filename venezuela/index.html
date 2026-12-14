@@ -114,7 +114,7 @@
             </button>
 
             <button type="button" id="pillBcvNext" class="ve-rate-pill next-bcv hidden">
-              <span class="ve-rate-label">BCV Mañana</span>
+              <span id="lblBcvNext" class="ve-rate-label">BCV Mañana</span>
               <span id="valBcvNext" class="font-mono-ve">--.--</span>
             </button>
 
@@ -340,7 +340,15 @@
       empresa: null,
       rutaActual: "caja-pos",
       modoTasaBCV: "hoy",
-      tasas: { bcvHoy: 0, bcvManana: 0, eur: 0, usdt: 0, actualizado: "" },
+      tasas: {
+        bcvHoy: 0,
+        bcvManana: 0,
+        eur: 0,
+        usdt: 0,
+        actualizado: "",
+        fechaProxima: "",
+        etiquetaProxima: "BCV Mañana"
+      },
       vencidos30Count: 0,
 
       invalidarCacheCatalogo() {
@@ -427,6 +435,49 @@
     let navSeq = 0;
     let cleanupModuloActual = null;
     let temaActivoId = "ejecutivo-oscuro";
+    let ultimoDiaCaracas = "";
+
+    function obtenerIsoCaracas(dateObj = new Date()) {
+      try {
+        const partes = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "America/Caracas",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).formatToParts(dateObj);
+        const get = (t) => partes.find((p) => p.type === t)?.value || "";
+        return `${get("year")}-${get("month")}-${get("day")}`;
+      } catch {
+        return new Date().toISOString().slice(0, 10);
+      }
+    }
+
+    function calcularEtiquetaBcvProxima(fechaValorApi = "") {
+      const DIAS_ES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+      const hoyIsoVE = obtenerIsoCaracas();
+      const raw = String(fechaValorApi || "").trim();
+
+      if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+        const targetIso = raw.slice(0, 10);
+        const dHoy = new Date(`${hoyIsoVE}T12:00:00Z`);
+        const dTarget = new Date(`${targetIso}T12:00:00Z`);
+        const diffDias = Math.round((dTarget.getTime() - dHoy.getTime()) / 86400000);
+        if (diffDias === 1) return "BCV Mañana";
+        if (diffDias > 1 && diffDias <= 7) {
+          return `BCV ${DIAS_ES[dTarget.getUTCDay()] || "Próximo"}`;
+        }
+      }
+
+      try {
+        const diaVE = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/Caracas",
+          weekday: "short"
+        }).format(new Date());
+        if (diaVE === "Fri" || diaVE === "Sat") return "BCV Lunes";
+      } catch {}
+
+      return "BCV Mañana";
+    }
 
     function obtenerTemaPorDefectoEmpresa(emp = state.empresa) {
       const esModa = Boolean(emp?.modoCalzadoAccesorios || emp?.modulos?.modoCalzadoAccesorios);
@@ -627,12 +678,22 @@
 
     function actualizarRelojCaracas() {
       const el = document.getElementById("relojCaracas");
-      if (!el) return;
-      try {
-        el.textContent = `${new Intl.DateTimeFormat("es-VE", {
-          timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: true
-        }).format(new Date())} VE`;
-      } catch { el.textContent = ""; }
+      if (el) {
+        try {
+          el.textContent = `${new Intl.DateTimeFormat("es-VE", {
+            timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: true
+          }).format(new Date())} VE`;
+        } catch { el.textContent = ""; }
+      }
+
+      const hoyVE = obtenerIsoCaracas();
+      if (ultimoDiaCaracas && hoyVE !== ultimoDiaCaracas) {
+        ultimoDiaCaracas = hoyVE;
+        pintarTasas();
+        emitirCambioTasas();
+      } else if (!ultimoDiaCaracas) {
+        ultimoDiaCaracas = hoyVE;
+      }
     }
 
     function emitirCambioTasas() {
@@ -646,9 +707,15 @@
 
     function pintarTasas() {
       const t = state.tasas;
+      const etiquetaProxima = calcularEtiquetaBcvProxima(t.fechaProxima);
+      t.etiquetaProxima = etiquetaProxima;
+
       document.getElementById("valBcvHoy").textContent = t.bcvHoy ? `${Number(t.bcvHoy).toFixed(2)} Bs` : "--.--";
       document.getElementById("valEur").textContent = t.eur ? `${Number(t.eur).toFixed(2)} Bs` : "--.--";
       document.getElementById("valUsdt").textContent = t.usdt ? `${Number(t.usdt).toFixed(2)} Bs` : "--.--";
+
+      const lblNext = document.getElementById("lblBcvNext");
+      if (lblNext) lblNext.textContent = etiquetaProxima;
 
       const pillNext = document.getElementById("pillBcvNext");
       const hayManana = Boolean(t.bcvManana && Number(t.bcvManana) !== Number(t.bcvHoy));
@@ -674,12 +741,15 @@
         const resp = await fetch(url, { cache: "no-store" });
         if (!resp.ok) return;
         const data = await resp.json();
+        const fechaProxima = data.fechaManana || data.fechaProximo || data.fechaValor || data.fechaBcvManana || "";
         state.tasas = {
           bcvHoy: Number(data.bcvHoy ?? data.bcv ?? data.usd ?? 0),
           bcvManana: Number(data.bcvManana ?? data.bcvProximo ?? 0),
           eur: Number(data.eur ?? data.euro ?? 0),
           usdt: Number(data.usdt ?? data.paralelo ?? 0),
-          actualizado: data.actualizado || ""
+          actualizado: data.actualizado || "",
+          fechaProxima,
+          etiquetaProxima: calcularEtiquetaBcvProxima(fechaProxima)
         };
         pintarTasas();
         emitirCambioTasas();
