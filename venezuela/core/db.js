@@ -44,9 +44,21 @@ export async function asegurarAuthVE() {
 asegurarAuthVE();
 
 /**
- * Retorna la fecha local en formato YYYY-MM-DD (evita el salto de día por UTC en la noche).
+ * Retorna la fecha oficial de Venezuela (America/Caracas) en formato YYYY-MM-DD.
+ * Evita saltos de día si el sistema se abre desde otro país o zona horaria.
  */
 export function obtenerFechaLocalIso(ts = Date.now()) {
+  try {
+    const partes = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Caracas",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(new Date(ts));
+    const get = (t) => partes.find((p) => p.type === t)?.value || "";
+    const iso = `${get("year")}-${get("month")}-${get("day")}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  } catch {}
   const d = new Date(ts);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -55,7 +67,7 @@ export function obtenerFechaLocalIso(ts = Date.now()) {
 }
 
 /**
- * Suma días sobre una fecha y retorna YYYY-MM-DD en horario local.
+ * Suma días sobre una fecha y retorna YYYY-MM-DD en horario oficial de Venezuela.
  */
 export function sumarDiasLocalIso(dias = 0, baseTs = Date.now()) {
   return obtenerFechaLocalIso(baseTs + Number(dias || 0) * 86400000);
@@ -89,7 +101,7 @@ export async function procesarArchivoComprobante(file) {
 
   if (esPdf) {
     if (file.size > 550 * 1024) {
-      throw new Error("El PDF supera los 550 KB. Sube un PDF más ligero o una captura en JPG/PNG.");
+      throw new Error("El PDF supera los 550 KB. Sube un PDF más ligero o una imagen JPG/PNG.");
     }
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -98,7 +110,7 @@ export async function procesarArchivoComprobante(file) {
       reader.readAsDataURL(file);
     });
     if (!dataUrl || dataUrl.length > 780000) {
-      throw new Error("El PDF es demasiado pesado para guardarse. Usa una captura en JPG/PNG.");
+      throw new Error("El PDF es demasiado pesado para guardarse. Usa una imagen JPG/PNG.");
     }
     return {
       dataUrl,
@@ -189,7 +201,7 @@ export async function obtenerConfigEmpresa(tenantId) {
   const snap = await getDoc(empresaRef);
   if (!snap.exists()) return null;
   const data = snap.data();
-  if (data.pais !== "VE") return null; // Bloqueo de seguridad: no permite abrir empresas de Chile aquí
+  if (data.pais !== "VE") return null;
   return { id: snap.id, ...data };
 }
 
