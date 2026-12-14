@@ -478,11 +478,11 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal Vista Previa de Capture en Caja -->
+    <!-- Modal Vista Previa de Comprobante en Caja -->
     <div id="modalPreviewCapturePos" class="hidden fixed inset-0 z-[75] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div id="titPreviewCapturePos" class="text-xs font-extrabold text-slate-900 truncate">Soporte de Pago</div>
+          <div id="titPreviewCapturePos" class="text-xs font-extrabold text-slate-900 truncate">Comprobante de Pago</div>
           <button type="button" id="btnCerrarPreviewCapPos" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
         </div>
         <div id="bodyPreviewCapturePos" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
@@ -524,7 +524,7 @@ export async function mount(root, state) {
             <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina moto delivery / Publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold" />
           </div>
           <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Capture / Comprobante (JPG, PNG o PDF opcional)</label>
+            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Comprobante (JPG, PNG o PDF opcional)</label>
             <input id="posGastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="w-full text-[11px] bg-slate-50 border border-slate-300 rounded-xl p-1.5" />
             <div id="posGastoFileInfo" class="text-[10px] font-bold text-emerald-700 mt-1"></div>
           </div>
@@ -590,15 +590,14 @@ export async function mount(root, state) {
     return Number((costo * factor).toFixed(2));
   }
 
-  /* ===== Modal Preview Capture ===== */
-  function abrirPreviewCapture(capObj, titulo = "Soporte de Pago") {
+  function abrirPreviewCapture(capObj, titulo = "Comprobante de Pago") {
     if (!capObj?.dataUrl) return;
     root.querySelector("#titPreviewCapturePos").textContent = `${titulo} (${capObj.nombreArchivo || ""})`;
     const body = root.querySelector("#bodyPreviewCapturePos");
     if (capObj.tipo === "pdf") {
       body.innerHTML = `<iframe src="${capObj.dataUrl}" class="w-full h-[65vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
     } else {
-      body.innerHTML = `<img src="${capObj.dataUrl}" alt="Capture" class="max-h-[68vh] w-auto object-contain rounded-xl shadow" />`;
+      body.innerHTML = `<img src="${capObj.dataUrl}" alt="Comprobante" class="max-h-[68vh] w-auto object-contain rounded-xl shadow" />`;
     }
     modalPreviewCap.classList.remove("hidden");
   }
@@ -610,7 +609,6 @@ export async function mount(root, state) {
     if (e.target === modalPreviewCap) modalPreviewCap.classList.add("hidden");
   });
 
-  /* ===== Modal Gasto Rápido desde Caja ===== */
   if (esCapturesActivos) {
     const posGastoMontoEl = root.querySelector("#posGastoMonto");
     const posGastoFileEl = root.querySelector("#posGastoFile");
@@ -1329,7 +1327,7 @@ export async function mount(root, state) {
               ? `
                 <div class="flex items-center gap-1.5 min-w-0 flex-1">
                   <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 truncate">
-                    ✓ ${cap.tipo === "pdf" ? "PDF" : "Capture"} (${cap.kb} KB)
+                    ✓ ${cap.tipo === "pdf" ? "PDF" : "Comprobante"} (${cap.kb} KB)
                   </span>
                   <button type="button" class="btn-ver-cap px-2 py-0.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer">
                     👁 Ver
@@ -1341,7 +1339,7 @@ export async function mount(root, state) {
               `
               : `
                 <button type="button" class="btn-trig-cap inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-extrabold cursor-pointer">
-                  📎 Adjuntar Capture (JPG/PNG/PDF)
+                  📎 Adjuntar comprobante (JPG/PNG/PDF)
                 </button>
               `}
           </div>
@@ -1646,7 +1644,7 @@ export async function mount(root, state) {
     }
     if (e.target.closest(".btn-ver-cap")) {
       const cap = pagos[idx]?.capture;
-      if (cap) abrirPreviewCapture(cap, `Capture Pago #${idx + 1} (${pagos[idx].metodo})`);
+      if (cap) abrirPreviewCapture(cap, `Comprobante Pago #${idx + 1} (${pagos[idx].metodo})`);
       return;
     }
     if (e.target.closest(".btn-rm-cap")) {
