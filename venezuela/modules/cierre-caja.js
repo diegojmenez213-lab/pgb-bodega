@@ -77,6 +77,7 @@ function formatearFechaHora(ts, fechaIso = "") {
   if (!ts) return fechaIso || "---";
   try {
     return new Intl.DateTimeFormat("es-VE", {
+      timeZone: "America/Caracas",
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
@@ -90,14 +91,20 @@ function formatearFechaHora(ts, fechaIso = "") {
 }
 
 function inicioRangoTs(filtro, ahora = Date.now()) {
-  const d = new Date(ahora);
+  const hoyIso = obtenerFechaLocalIso(ahora); // YYYY-MM-DD en America/Caracas
+  const [y, m, d] = hoyIso.split("-").map(Number);
+
   if (filtro === "semana") {
-    const diaSemana = d.getDay();
-    const diffLunes = (diaSemana + 6) % 7;
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffLunes).getTime();
+    const dtMediodia = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    const diaSem = dtMediodia.getUTCDay(); // 0=Dom, 1=Lun...
+    const diffLunes = diaSem === 0 ? -6 : 1 - diaSem;
+    const lunesDate = new Date(dtMediodia.getTime() + diffLunes * 86400000);
+    const lunesIso = lunesDate.toISOString().slice(0, 10);
+    return new Date(`${lunesIso}T00:00:00-04:00`).getTime();
   }
   if (filtro === "mes") {
-    return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    const mesIso = `${y}-${String(m).padStart(2, "0")}-01`;
+    return new Date(`${mesIso}T00:00:00-04:00`).getTime();
   }
   if (filtro === "3meses") {
     return ahora - DIAS_90_MS;
@@ -130,9 +137,9 @@ export async function mount(root, state) {
     <div id="cierreCajaWrap" class="space-y-4 max-w-6xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-lg font-extrabold text-slate-900">Cierre de Caja</h1>
+          <h1 class="text-lg font-extrabold text-slate-900">Arqueo y Cierre</h1>
           <p class="text-xs text-slate-500">
-            Arqueo diario de gavetas y cuentas (Ventas + Abonos − Salidas) con archivo de cierres anteriores.
+            Arqueo diario en vivo de gavetas y cuentas (Ventas + Abonos − Salidas) con archivo de cierres anteriores.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -166,7 +173,7 @@ export async function mount(root, state) {
             ${esCapturesActivos ? `
               <input id="gastoFileCap" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
               <button type="button" id="btnAdjuntarCapGasto" class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold cursor-pointer">
-                📎 Adjuntar Capture (JPG/PNG/PDF)
+                📎 Adjuntar comprobante (JPG/PNG/PDF)
               </button>
               <span id="lblCapGastoInfo" class="text-[11px] font-bold text-emerald-800"></span>
             ` : ""}
@@ -272,11 +279,11 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal Visor de Capture de Gasto -->
+    <!-- Modal Visor de Comprobante de Gasto -->
     <div id="modalVisorCapGasto" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div id="titVisorCapGasto" class="text-xs font-extrabold text-slate-900 truncate">Soporte de Gasto</div>
+          <div id="titVisorCapGasto" class="text-xs font-extrabold text-slate-900 truncate">Comprobante de Gasto</div>
           <div class="flex items-center gap-2 shrink-0">
             <a id="btnDescargarCapGasto" href="#" download="comprobante_gasto" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
             <button type="button" id="btnCerrarVisorCapGasto" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
@@ -310,7 +317,7 @@ export async function mount(root, state) {
     if (e.target === modalVisorCap) modalVisorCap.classList.add("hidden");
   });
 
-  async function abrirVisorComprobanteGasto(compId, titulo = "Soporte de Gasto") {
+  async function abrirVisorComprobanteGasto(compId, titulo = "Comprobante de Gasto") {
     const body = root.querySelector("#bodyVisorCapGasto");
     const btnDesc = root.querySelector("#btnDescargarCapGasto");
     root.querySelector("#titVisorCapGasto").textContent = titulo;
@@ -333,7 +340,7 @@ export async function mount(root, state) {
       if (data.tipoArchivo === "pdf") {
         body.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
       } else {
-        body.innerHTML = `<img src="${data.dataUrl}" alt="Capture" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
+        body.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
       }
     } catch (err) {
       body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">${escaparHtml(err.message)}</div>`;
@@ -448,12 +455,13 @@ export async function mount(root, state) {
       if (infoLbl) infoLbl.textContent = "";
 
       root.querySelector("#panelNuevoGasto").classList.add("hidden");
-      await cargarDatos(archivoCompletoCargado);
     } catch (err) {
       alert("Error al guardar la salida: " + err.message);
     } finally {
-      btnGuardarGasto.disabled = false;
-      btnGuardarGasto.textContent = "✓ Guardar Salida";
+      if (root.isConnected) {
+        btnGuardarGasto.disabled = false;
+        btnGuardarGasto.textContent = "✓ Guardar Salida";
+      }
     }
   });
 
@@ -610,7 +618,7 @@ export async function mount(root, state) {
           ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>`
           : "";
         const btnCap = g.tieneCapture && g.comprobanteId
-          ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-gasto px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Capture</button>`
+          ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-gasto px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>`
           : "";
         return `
           <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -676,7 +684,7 @@ export async function mount(root, state) {
     if (!btn) return;
     abrirVisorComprobanteGasto(
       decodeURIComponent(btn.dataset.compid || ""),
-      decodeURIComponent(btn.dataset.title || "Soporte de Gasto")
+      decodeURIComponent(btn.dataset.title || "Comprobante de Gasto")
     );
   });
 
@@ -812,23 +820,49 @@ export async function mount(root, state) {
       await commitOperacionesEnLotes(operaciones);
       if (state.empresa) state.empresa.jornadaActivaId = nuevaJornadaId;
 
-      await cargarDatos(archivoCompletoCargado);
       alert(`Caja cerrada (${cierreId}). Ventas, abonos y salidas quedaron archivados.`);
     } catch (err) {
       alert("Error al cerrar caja: " + err.message);
     } finally {
-      btn.disabled = false;
+      if (root.isConnected) btn.disabled = false;
     }
   });
 
   const onTasaChanged = () => {
-    if (!wrapEl.isConnected) {
-      window.removeEventListener("ve-tasa-changed", onTasaChanged);
-      return;
-    }
+    if (!wrapEl.isConnected) return;
     pintarCierre();
   };
   window.addEventListener("ve-tasa-changed", onTasaChanged);
+
+  function sincronizarDesdeLive() {
+    if (!wrapEl.isConnected) return;
+    const liveNotas = state.live?.notasEntrega || [];
+    const liveGastos = state.live?.gastosCaja || [];
+    const liveCierres = state.live?.cierresCaja || [];
+
+    if (archivoCompletoCargado) {
+      todasNotas = liveNotas;
+      todosGastos = liveGastos;
+    } else {
+      const mapaN = new Map(todasNotas.map((n) => [n.id, n]));
+      for (const n of liveNotas) mapaN.set(n.id, n);
+      todasNotas = Array.from(mapaN.values());
+
+      const mapaG = new Map(todosGastos.map((g) => [g.id, g]));
+      for (const g of liveGastos) mapaG.set(g.id, g);
+      todosGastos = Array.from(mapaG.values()).sort((a, b) => (b.creadoTs || 0) - (a.creadoTs || 0));
+    }
+
+    if (liveCierres.length) {
+      cierres = [...liveCierres].sort((a, b) => (b.cerradoTs || 0) - (a.cerradoTs || 0));
+    }
+
+    pintarCierre();
+  }
+
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["notasEntrega", "gastosCaja", "cierresCaja"], sincronizarDesdeLive)
+    : null;
 
   async function cargarDatos(cargarTodo = false) {
     const hace90Dias = Date.now() - DIAS_90_MS;
@@ -874,4 +908,9 @@ export async function mount(root, state) {
   }
 
   await cargarDatos(false);
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
+  };
 }
