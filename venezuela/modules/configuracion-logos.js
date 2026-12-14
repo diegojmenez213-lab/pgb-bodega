@@ -290,6 +290,7 @@ export async function mount(root, state) {
   let logoPlataforma =
     state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
   let logoDocumento = state.empresa?.logoDocumentoBase64 || "";
+  let edicionLocalPendiente = false;
 
   aplicarTemaVisual(temaGuardado);
 
@@ -302,7 +303,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Configuración y Personalización</h1>
           <p class="text-xs text-slate-500">
-            Elige el tema visual de tu tienda y carga los logos PNG para la plataforma y los documentos PDF.
+            Elige el tema visual de tu tienda y carga los logos PNG en vivo para la plataforma y los documentos PDF.
           </p>
         </div>
         <button id="btnRestablecerTema" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -433,6 +434,7 @@ export async function mount(root, state) {
   root.querySelectorAll(".tema-card").forEach((card) => {
     card.addEventListener("click", () => {
       temaSeleccionado = card.dataset.tema;
+      edicionLocalPendiente = true;
       marcarTemaUI();
       aplicarTemaVisual(temaSeleccionado);
     });
@@ -440,17 +442,20 @@ export async function mount(root, state) {
 
   root.querySelector("#btnRestablecerTema").addEventListener("click", () => {
     temaSeleccionado = temaDefaultEmpresa;
+    edicionLocalPendiente = true;
     marcarTemaUI();
     aplicarTemaVisual(temaSeleccionado);
   });
 
   root.querySelector("#btnQuitarLogoPlat").addEventListener("click", () => {
     logoPlataforma = "";
+    edicionLocalPendiente = true;
     renderVistasLogos();
   });
 
   root.querySelector("#btnQuitarLogoDoc").addEventListener("click", () => {
     logoDocumento = "";
+    edicionLocalPendiente = true;
     renderVistasLogos();
   });
 
@@ -466,6 +471,7 @@ export async function mount(root, state) {
     if (!file) return;
     try {
       logoPlataforma = await leerPngComoBase64(file);
+      edicionLocalPendiente = true;
       renderVistasLogos();
     } catch (err) {
       alert(err.message);
@@ -478,6 +484,7 @@ export async function mount(root, state) {
     if (!file) return;
     try {
       logoDocumento = await leerPngComoBase64(file);
+      edicionLocalPendiente = true;
       renderVistasLogos();
     } catch (err) {
       alert(err.message);
@@ -492,6 +499,7 @@ export async function mount(root, state) {
     try {
       guardarTemaDispositivo(state.sesion.tenantId, temaSeleccionado);
       temaGuardado = temaSeleccionado;
+      edicionLocalPendiente = false;
 
       await setDoc(
         refs.empresaRef,
@@ -528,4 +536,22 @@ export async function mount(root, state) {
       }
     }
   });
+
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["empresa"], () => {
+        if (!root.isConnected || edicionLocalPendiente) return;
+        temaGuardado = leerTemaActual(state.sesion.tenantId, state.empresa);
+        temaSeleccionado = temaGuardado;
+        logoPlataforma =
+          state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
+        logoDocumento = state.empresa?.logoDocumentoBase64 || "";
+        aplicarTemaVisual(temaGuardado);
+        marcarTemaUI();
+        renderVistasLogos();
+      })
+    : null;
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+  };
 }
