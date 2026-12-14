@@ -28,6 +28,44 @@ function formatearFechaVE(fechaInput = "", fallbackTs = 0) {
   return `${d}/${m}/${y}`;
 }
 
+function obtenerIsoCaracasHoy() {
+  try {
+    const partes = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Caracas",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(new Date());
+    const get = (t) => partes.find((p) => p.type === t)?.value || "";
+    return `${get("year")}-${get("month")}-${get("day")}`;
+  } catch {
+    return obtenerFechaLocalIso();
+  }
+}
+
+function resolverEtiquetaBcvDocumento(registro = {}, state = {}) {
+  const guardada = String(registro.etiquetaTasaBcv || "").trim();
+  if (guardada) return guardada;
+
+  const modo = registro.modoTasaBCV || state?.modoTasaBCV || "hoy";
+  if (modo !== "manana") return "BCV";
+
+  const hoyVE = obtenerIsoCaracasHoy();
+  const fechaIso = String(registro.fechaIso || "").trim();
+
+  if ((!fechaIso || fechaIso === hoyVE) && state?.tasas?.etiquetaProxima) {
+    return state.tasas.etiquetaProxima;
+  }
+
+  const refIso = /^\d{4}-\d{2}-\d{2}$/.test(fechaIso)
+    ? fechaIso
+    : (registro.creadoTs ? obtenerFechaLocalIso(registro.creadoTs) : hoyVE);
+
+  const diaSem = new Date(`${refIso}T12:00:00Z`).getUTCDay();
+  if (diaSem === 5 || diaSem === 6) return "BCV Lunes";
+  return "BCV Mañana";
+}
+
 function obtenerLogoDocumento(empresa = {}) {
   return (
     empresa.logoDocumentoBase64 ||
@@ -85,7 +123,10 @@ function construirFilasTotales(
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eur || 0);
   const usdt = Number(tasas.usdt || 0);
-  const etiquetaBcv = tasas.modoTasaBCV === "manana" ? "BCV Mañana" : "BCV";
+  const etiquetaBcv = escaparHtml(
+    tasas.etiquetaBcv ||
+    (tasas.modoTasaBCV === "manana" ? (tasas.etiquetaProxima || "BCV Mañana") : "BCV")
+  );
   const listaMonedas = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
   const monedaBase = obtenerMonedaBaseTabla(listaMonedas);
   const filas = [];
@@ -751,6 +792,7 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
   const bcvDoc = Number(registro.tasaBcvUsada || 0) > 0 ? Number(registro.tasaBcvUsada) : bcvActual;
   const usdtDoc = Number(registro.tasaUsdtUsada || 0) > 0 ? Number(registro.tasaUsdtUsada) : Number(tasasBase.usdt || 0);
   const eurDoc = Number(registro.tasaEurUsada || 0) > 0 ? Number(registro.tasaEurUsada) : Number(tasasBase.eur || 0);
+  const etiquetaBcvDoc = resolverEtiquetaBcvDocumento(registro, state);
 
   const tasasDoc = {
     ...tasasBase,
@@ -758,7 +800,8 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     bcvHoy: bcvDoc,
     usdt: usdtDoc,
     eur: eurDoc,
-    modoTasaBCV: registro.modoTasaBCV || state?.modoTasaBCV || "hoy"
+    modoTasaBCV: registro.modoTasaBCV || state?.modoTasaBCV || "hoy",
+    etiquetaBcv: etiquetaBcvDoc
   };
 
   const monedasDoc = Array.isArray(registro.monedas) && registro.monedas.length
