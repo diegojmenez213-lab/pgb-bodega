@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
-  <meta id="veThemeColorMeta" name="theme-color" content="#142c4c" />
+  <meta id="veThemeColorMeta" name="theme-color" content="#0f172a" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest-ve.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="/api/pwa-icon?size=192" />
   <link rel="apple-touch-icon" href="/api/pwa-icon?size=192" />
-  <title>NEXUS ERP • Venezuela</title>
+  <title>NEXUS ERP • Central</title>
   <script>
     (function () {
       var KEY = "nexus_ve_session";
@@ -52,51 +52,56 @@
 </head>
 <body>
   <div class="ve-shell">
-    <!-- Barra lateral (PC) -->
+    <!-- Barra lateral oscura estilo escritorio moderno (PC) -->
     <aside class="ve-sidebar">
       <div id="pcBrandHeader" class="ve-brand">
         <div id="brandLogoWrap" class="ve-brand-badge">VE</div>
         <div class="min-w-0 w-full">
-          <div id="brandName" class="text-sm font-extrabold text-slate-900 truncate">Cargando...</div>
-          <div id="brandRif" class="text-[11px] font-mono-ve text-slate-500 truncate">---</div>
+          <div id="brandName" class="text-sm font-extrabold text-white truncate">Cargando...</div>
+          <div id="brandRif" class="text-[11px] font-mono-ve text-slate-400 truncate">---</div>
         </div>
       </div>
 
       <nav class="ve-nav" id="pcNav">
+        <button class="ve-nav-btn active" data-route="inicio"><span>⌂</span> Inicio</button>
+
         <div class="ve-nav-group">Operación</div>
-        <button class="ve-nav-btn active" data-route="caja-pos"><span>🧾</span> Caja / Nota de Entrega</button>
+        <button class="ve-nav-btn" data-route="caja-pos"><span>🧾</span> Caja / Nota de Entrega</button>
         <button class="ve-nav-btn" data-route="cotizaciones"><span>📄</span> Cotizaciones (PDF)</button>
         <button class="ve-nav-btn" data-route="deudores">
           <span>💳</span>
-          <span class="flex-1 text-left">Deudores Activos</span>
+          <span class="flex-1 text-left">Cuentas por Cobrar</span>
           <span id="badgeDeudaVencida" class="hidden px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-rose-600 text-white">0</span>
         </button>
         <button class="ve-nav-btn" data-route="clientes"><span>👥</span> Clientes</button>
 
         <div class="ve-nav-group">Inventario</div>
-        <button id="pcNavCatalogo" class="ve-nav-btn" data-route="catalogo"><span>📦</span> Almacén / Planta</button>
-        <button id="pcNavConteo" class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Almacén</button>
+        <button id="pcNavCatalogo" class="ve-nav-btn" data-route="catalogo"><span>📦</span> Inventario y Bodega</button>
+        <button id="pcNavConteo" class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Auditoría de Stock</button>
         <button class="ve-nav-btn" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
 
-        <div class="ve-nav-group">Gerencia</div>
-        <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Cierre de Caja</button>
+        <div class="ve-nav-group">Administración</div>
+        <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Arqueo y Cierre</button>
         <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica</button>
         <button class="ve-nav-btn" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
-        <button class="ve-nav-btn" data-route="configuracion-logos"><span>🎨</span> Personalización</button>
+        <button class="ve-nav-btn" data-route="configuracion-logos"><span>⚙️</span> Configuración</button>
       </nav>
 
       <div id="wrapInstalarPwaPC" class="hidden px-3 pb-2">
-        <button id="btnInstalarPwaPC" type="button" class="w-full py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer">
+        <button id="btnInstalarPwaPC" type="button" class="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer">
           <span>⬇</span> Instalar App en PC
         </button>
       </div>
 
-      <div class="p-3 border-t border-slate-200 flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div id="userLabel" class="text-xs font-bold text-slate-800 truncate">Administrador</div>
-          <div class="text-[10px] font-semibold text-emerald-600">Entorno Aislado VE</div>
+      <div class="p-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-full bg-white/15 text-white font-extrabold text-xs flex items-center justify-center shrink-0">AD</div>
+          <div class="min-w-0">
+            <div id="userLabel" class="text-xs font-bold text-white truncate">Administrador</div>
+            <div class="text-[10px] font-medium text-slate-400">Dirección general</div>
+          </div>
         </div>
-        <button id="btnLogoutPC" class="text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg cursor-pointer">
+        <button id="btnLogoutPC" class="text-xs font-bold text-rose-400 hover:bg-white/10 px-2.5 py-1.5 rounded-lg cursor-pointer">
           Salir
         </button>
       </div>
@@ -115,10 +120,10 @@
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" id="btnInstalarPwaMobTop" class="hidden text-[11px] font-extrabold px-2.5 py-1.5 rounded-lg bg-slate-950 text-white cursor-pointer">
+            <button type="button" id="btnInstalarPwaMobTop" class="hidden text-[11px] font-extrabold px-2.5 py-1.5 rounded-full bg-slate-950 text-white cursor-pointer">
               ⬇ App
             </button>
-            <button type="button" id="btnRefrescarTasasMob" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer shrink-0">
+            <button type="button" id="btnRefrescarTasasMob" class="text-[11px] font-bold px-2.5 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer shrink-0">
               ↻ Tasas
             </button>
           </div>
@@ -149,12 +154,12 @@
           </div>
 
           <div class="ve-topbar-actions">
-            <button type="button" id="btnAlertaVencidos" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-extrabold cursor-pointer">
+            <button type="button" id="btnAlertaVencidos" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-extrabold cursor-pointer">
               <span>⚠️</span>
-              <span id="txtAlertaVencidos">+30d sin pagar</span>
+              <span id="txtAlertaVencidos">+30d vencidos</span>
             </button>
             <span id="relojCaracas" class="text-[11px] font-mono-ve font-bold text-slate-500 hidden sm:inline">--:-- VE</span>
-            <button type="button" id="btnRefrescarTasas" class="ve-btn-tasas-pc text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer">
+            <button type="button" id="btnRefrescarTasas" class="ve-btn-tasas-pc text-xs font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer">
               ↻ Tasas
             </button>
           </div>
@@ -163,25 +168,25 @@
 
       <main id="veModuleRoot" class="ve-content">
         <div class="ve-card text-center py-12 text-slate-500 text-sm font-semibold">
-          Inicializando entorno seguro de Venezuela...
+          Inicializando Central...
         </div>
       </main>
     </div>
   </div>
 
-  <!-- Barra inferior fija (Móvil) -->
+  <!-- Barra inferior fija (Móvil con Inicio como base) -->
   <nav class="ve-bottom-nav" id="mobNav">
-    <button class="ve-mob-btn active" data-route="caja-pos"><span class="text-base">🧾</span>Caja</button>
-    <button class="ve-mob-btn" data-route="catalogo"><span class="text-base">📦</span>Inventario</button>
+    <button class="ve-mob-btn active" data-route="inicio"><span class="text-base">⌂</span>Inicio</button>
+    <button class="ve-mob-btn" data-route="caja-pos"><span class="text-base">🧾</span>Caja</button>
+    <button class="ve-mob-btn" data-route="catalogo"><span class="text-base">📦</span>Stock</button>
     <button class="ve-mob-btn relative" data-route="deudores">
-      <span class="text-base">💳</span>Deudores
-      <span id="mobDotVencidos" class="hidden absolute top-1 right-3 w-2 h-2 rounded-full bg-rose-600"></span>
+      <span class="text-base">💳</span>Cobros
+      <span id="mobDotVencidos" class="hidden absolute top-1.5 right-3.5 w-2 h-2 rounded-full bg-rose-600"></span>
     </button>
-    <button class="ve-mob-btn" data-route="cotizaciones"><span class="text-base">📄</span>Cotizar</button>
-    <button class="ve-mob-btn" id="btnMobMore"><span class="text-base">☰</span>Más</button>
+    <button class="ve-mob-btn" id="btnMobMore"><span class="text-base">☰</span>Menú</button>
   </nav>
 
-  <!-- Menú desplegable "Más" en móvil -->
+  <!-- Hoja inferior desplegable "Menú" en móvil -->
   <div class="ve-drawer-backdrop" id="mobDrawer">
     <div class="ve-drawer-sheet space-y-2">
       <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
@@ -192,15 +197,18 @@
             <div id="mobBrandRif" class="text-[11px] font-mono-ve text-slate-500 truncate">---</div>
           </div>
         </div>
-        <button id="btnCloseDrawer" class="text-xs font-bold text-slate-500 px-2 py-1 shrink-0">Cerrar ✕</button>
+        <button id="btnCloseDrawer" class="text-xs font-bold text-slate-500 px-2.5 py-1 rounded-full bg-slate-100 shrink-0">Cerrar ✕</button>
       </div>
-      <button id="mobDrawerConteo" class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Digital Almacén</button>
-      <button class="ve-nav-btn" data-route="clientes"><span>👥</span> Clientes</button>
-      <button class="ve-nav-btn" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
-      <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Cierre de Caja</button>
-      <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica</button>
-      <button class="ve-nav-btn" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
-      <button class="ve-nav-btn" data-route="configuracion-logos"><span>🎨</span> Personalización</button>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button class="ve-drawer-tile" data-route="cotizaciones"><span>📄</span> Cotizaciones</button>
+        <button id="mobDrawerConteo" class="ve-drawer-tile" data-route="conteo-bodega"><span>✅</span> Auditoría Stock</button>
+        <button class="ve-drawer-tile" data-route="clientes"><span>👥</span> Clientes</button>
+        <button class="ve-drawer-tile" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
+        <button class="ve-drawer-tile" data-route="cierre-caja"><span>🔒</span> Arqueo y Cierre</button>
+        <button class="ve-drawer-tile" data-route="analitica"><span>📈</span> Analítica</button>
+        <button class="ve-drawer-tile" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
+        <button class="ve-drawer-tile" data-route="configuracion-logos"><span>⚙️</span> Configuración</button>
+      </div>
       <div id="wrapInstalarPwaMob" class="hidden pt-1">
         <button id="btnInstalarPwaMob" type="button" class="w-full py-2.5 rounded-xl bg-slate-950 text-white font-extrabold text-xs cursor-pointer">
           ⬇ Instalar App (sin barra del navegador)
@@ -226,9 +234,9 @@
         ps: "#1f4270",
         grad: "linear-gradient(135deg, #0d1e36 0%, #1b3d69 52%, #2a5a94 100%)",
         a: "#1d4ed8",
-        f: "#eef3f8",
+        f: "#f2f4f7",
         s: "#ffffff",
-        b: "#bccce0"
+        b: "#d5dde8"
       },
       "zafiro-oro": {
         nombre: "Zafiro & Oro",
@@ -237,9 +245,9 @@
         ps: "#16325f",
         grad: "linear-gradient(135deg, #08152b 0%, #132d58 55%, #1e427a 100%)",
         a: "#b48323",
-        f: "#f4f6fa",
+        f: "#f4f5f8",
         s: "#ffffff",
-        b: "#cfd8e6"
+        b: "#d8dfe9"
       },
       "titanio-cromo": {
         nombre: "Titanio & Cromo",
@@ -248,9 +256,9 @@
         ps: "#3b4a5e",
         grad: "linear-gradient(135deg, #1b242e 0%, #364557 52%, #50637a 100%)",
         a: "#0f766e",
-        f: "#f1f4f8",
+        f: "#f3f5f8",
         s: "#ffffff",
-        b: "#c5d0dc"
+        b: "#d2dbe4"
       },
       "esmeralda-relojero": {
         nombre: "Esmeralda & Oro",
@@ -259,9 +267,9 @@
         ps: "#125442",
         grad: "linear-gradient(135deg, #072920 0%, #0f4a3a 52%, #196852 100%)",
         a: "#b48323",
-        f: "#f0f7f4",
+        f: "#f2f6f4",
         s: "#ffffff",
-        b: "#b9d8cc"
+        b: "#cbe0d7"
       },
       "bronce-champana": {
         nombre: "Bronce & Champaña",
@@ -270,9 +278,9 @@
         ps: "#543c2b",
         grad: "linear-gradient(135deg, #2b1e15 0%, #4d3626 52%, #6e4f38 100%)",
         a: "#b45309",
-        f: "#faf7f3",
+        f: "#f8f6f3",
         s: "#ffffff",
-        b: "#dfd2c3"
+        b: "#e4dad0"
       },
       "obsidiana-plata": {
         nombre: "Obsidiana & Plata",
@@ -281,9 +289,9 @@
         ps: "#242a35",
         grad: "linear-gradient(135deg, #0a0c10 0%, #1e242e 52%, #353e4d 100%)",
         a: "#475569",
-        f: "#f3f4f6",
+        f: "#f4f4f6",
         s: "#ffffff",
-        b: "#cfd4dc"
+        b: "#d8dce2"
       },
       "ejecutivo-oscuro": {
         nombre: "Ejecutivo Oscuro",
@@ -291,9 +299,9 @@
         p: "#0f172a",
         ps: "#1e293b",
         a: "#059669",
-        f: "#f8fafc",
+        f: "#f5f6f8",
         s: "#ffffff",
-        b: "#cbd5e1"
+        b: "#dce1e8"
       },
       "azul-industrial": {
         nombre: "Azul Industrial",
@@ -301,9 +309,9 @@
         p: "#0c4a6e",
         ps: "#0369a1",
         a: "#0284c7",
-        f: "#f0f9ff",
+        f: "#f2f8fc",
         s: "#ffffff",
-        b: "#bae6fd"
+        b: "#cbe3f5"
       },
       "bosque-gerencial": {
         nombre: "Bosque Gerencial",
@@ -311,9 +319,9 @@
         p: "#14532d",
         ps: "#166534",
         a: "#16a34a",
-        f: "#f7fee7",
+        f: "#f5f9f2",
         s: "#ffffff",
-        b: "#bbf7d0"
+        b: "#cce8c5"
       },
       "carbon-ambar": {
         nombre: "Carbón & Ámbar",
@@ -321,9 +329,9 @@
         p: "#18181b",
         ps: "#27272a",
         a: "#d97706",
-        f: "#fafafa",
+        f: "#f6f6f7",
         s: "#ffffff",
-        b: "#e4e4e7"
+        b: "#e2e2e6"
       },
       "rojo-acero": {
         nombre: "Rojo Acero",
@@ -331,9 +339,9 @@
         p: "#c81e1e",
         ps: "#991b1b",
         a: "#374151",
-        f: "#f3f4f6",
+        f: "#f4f4f5",
         s: "#ffffff",
-        b: "#d1d5db"
+        b: "#dcdce0"
       },
       "grafito-rojo": {
         nombre: "Grafito & Rojo",
@@ -343,7 +351,7 @@
         a: "#dc2626",
         f: "#f4f4f5",
         s: "#ffffff",
-        b: "#d4d4d8"
+        b: "#dcdce0"
       }
     };
 
@@ -383,11 +391,11 @@
       }
 
       if (esDispositivoIOS()) {
-        alert("Para instalar en iPhone/iPad:\n\n1. Toca el botón Compartir (⬆) abajo en Safari.\n2. Selecciona \"Agregar a pantalla de inicio\".\n3. Abre NEXUS ERP desde tu pantalla de inicio (sin barra del navegador).");
+        alert("Para instalar en iPhone/iPad:\n\n1. Toca Compartir (⬆) abajo en Safari.\n2. Selecciona \"Agregar a pantalla de inicio\".\n3. Abre NEXUS ERP desde tu pantalla de inicio.");
         return;
       }
 
-      alert("Abre el menú del navegador (⋮) y selecciona \"Instalar aplicación\" o \"Agregar a pantalla principal\".");
+      alert("Abre el menú del navegador (⋮) y selecciona \"Instalar aplicación\".");
     }
 
     window.addEventListener("beforeinstallprompt", (e) => {
@@ -403,9 +411,7 @@
 
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((err) => {
-          console.warn("SW PWA:", err);
-        });
+        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
       });
     }
 
@@ -422,7 +428,7 @@
     const state = {
       sesion: null,
       empresa: null,
-      rutaActual: "caja-pos",
+      rutaActual: "inicio",
       modoTasaBCV: "hoy",
       tasas: {
         bcvHoy: 0,
@@ -503,17 +509,18 @@
     window.NEXUS_VE_STATE = state;
 
     const NOMBRES_RUTAS = {
+      "inicio": "Inicio",
       "caja-pos": "Caja / Nota de Entrega",
       "cotizaciones": "Cotizaciones (PDF)",
-      "deudores": "Deudores Activos",
+      "deudores": "Cuentas por Cobrar",
       "clientes": "Clientes",
       "catalogo": "Inventario",
-      "conteo-bodega": "Conteo Digital de Inventario",
+      "conteo-bodega": "Auditoría de Stock",
       "inventario-planta": "Ventas Realizadas",
-      "cierre-caja": "Cierre de Caja",
+      "cierre-caja": "Arqueo y Cierre",
       "analitica": "Analítica de Negocio",
       "pedido-sugerido": "Pedido Sugerido",
-      "configuracion-logos": "Configuración y Personalización"
+      "configuracion-logos": "Configuración"
     };
 
     let navSeq = 0;
@@ -595,9 +602,9 @@
       const pcCon = document.getElementById("pcNavConteo");
       const mobCon = document.getElementById("mobDrawerConteo");
 
-      if (pcCat) pcCat.innerHTML = usaDoble ? `<span>📦</span> Almacén / Planta` : `<span>📦</span> Inventario`;
-      if (pcCon) pcCon.innerHTML = usaDoble ? `<span>✅</span> Conteo Almacén` : `<span>✅</span> Conteo Inventario`;
-      if (mobCon) mobCon.innerHTML = usaDoble ? `<span>✅</span> Conteo Digital Almacén` : `<span>✅</span> Conteo Digital Inventario`;
+      if (pcCat) pcCat.innerHTML = usaDoble ? `<span>📦</span> Inventario y Bodega` : `<span>📦</span> Inventario`;
+      if (pcCon) pcCon.innerHTML = `<span>✅</span> Auditoría de Stock`;
+      if (mobCon) mobCon.innerHTML = `<span>✅</span> Auditoría Stock`;
     }
 
     function pintarMarcaEmpresa() {
@@ -672,12 +679,18 @@
         body, .ve-shell, .ve-main-wrap, .ve-content {
           background-color: ${t.f} !important;
         }
-        .ve-topbar, .ve-sidebar, .ve-bottom-nav, .ve-card {
+        .ve-topbar, .ve-bottom-nav, .ve-card {
           background-color: ${t.s} !important;
           border-color: ${t.b} !important;
         }
-        .ve-topbar, .ve-sidebar, .ve-drawer-sheet {
-          border-top-color: ${t.p} !important;
+        .ve-sidebar {
+          background-color: #090b0e !important;
+          border-right-color: #161b22 !important;
+        }
+        .ve-nav-btn.active {
+          background-color: ${t.s} !important;
+          color: ${t.p} !important;
+          font-weight: 800 !important;
         }
         .ve-brand-badge, .ve-mob-logo-slot.is-fallback {
           ${bgPrimario}
@@ -686,10 +699,6 @@
         .ve-rate-pill.active-bcv {
           ${bgPrimario}
           border-color: ${t.p} !important;
-          color: #ffffff !important;
-        }
-        .ve-nav-btn.active {
-          ${bgPrimario}
           color: #ffffff !important;
         }
         .ve-mob-btn.active {
@@ -747,7 +756,7 @@
           badge.classList.remove("hidden");
           topBtn.classList.remove("hidden");
           topBtn.classList.add("inline-flex");
-          topTxt.textContent = `${vencidos} deuda(s) +30d`;
+          topTxt.textContent = `${vencidos} vencido(s) +30d`;
           mobDot.classList.remove("hidden");
         } else {
           badge.classList.add("hidden");
@@ -756,7 +765,7 @@
           mobDot.classList.add("hidden");
         }
       } catch (e) {
-        console.warn("Revisión de deudores:", e);
+        console.warn("Revisión de cuentas:", e);
       }
     }
 
@@ -847,15 +856,9 @@
     }
 
     function marcarBotonActivo(route) {
-      const tema = TEMAS_GUARDADOS[temaActivoId] || TEMAS_GUARDADOS[obtenerTemaPreferidoActual()];
       document.querySelectorAll("[data-route]").forEach((btn) => {
         const activa = btn.dataset.route === route;
         btn.classList.toggle("active", activa);
-        if (btn.classList.contains("ve-nav-btn")) {
-          btn.style.backgroundColor = activa ? tema.p : "";
-          btn.style.backgroundImage = activa && tema.grad ? tema.grad : "";
-          btn.style.color = activa ? "#ffffff" : "";
-        }
       });
     }
 
@@ -967,10 +970,10 @@
       const rutaDestino = e.state?.veRoute;
       if (rutaDestino && NOMBRES_RUTAS[rutaDestino]) {
         abrirModulo(rutaDestino, { pushHistory: false });
-      } else if (state.rutaActual !== "caja-pos") {
-        abrirModulo("caja-pos", { pushHistory: false });
+      } else if (state.rutaActual !== "inicio") {
+        abrirModulo("inicio", { pushHistory: false });
       } else {
-        try { history.pushState({ veRoute: "caja-pos" }, "", "#caja-pos"); } catch {}
+        try { history.pushState({ veRoute: "inicio" }, "", "#inicio"); } catch {}
       }
     });
 
@@ -1021,14 +1024,14 @@
       document.getElementById("mobDrawer").addEventListener("click", (e) => { if (e.target.id === "mobDrawer") e.currentTarget.classList.remove("open"); });
 
       try {
-        history.replaceState({ veRoute: "caja-pos" }, "", "#caja-pos");
+        history.replaceState({ veRoute: "inicio" }, "", "#inicio");
       } catch {}
 
       actualizarRelojCaracas();
       setInterval(actualizarRelojCaracas, 30000);
       await Promise.all([cargarTasas(), revisarAlertasDeudores()]);
       setInterval(() => cargarTasas(true), 60 * 60 * 1000);
-      await abrirModulo("caja-pos", { pushHistory: false });
+      await abrirModulo("inicio", { pushHistory: false });
     }
 
     iniciar();
