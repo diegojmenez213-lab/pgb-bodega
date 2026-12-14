@@ -37,14 +37,20 @@ function diasEntre(inicioTs, finTs) {
 }
 
 function inicioRangoPreset(preset, ahora = Date.now()) {
-  const d = new Date(ahora);
+  const hoyIso = obtenerFechaLocalIso(ahora);
+  const [y, m, d] = hoyIso.split("-").map(Number);
+
   if (preset === "semana") {
-    const diaSemana = d.getDay();
-    const diffLunes = (diaSemana + 6) % 7;
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffLunes).getTime();
+    const dtMediodia = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    const diaSem = dtMediodia.getUTCDay();
+    const diffLunes = diaSem === 0 ? -6 : 1 - diaSem;
+    const lunesDate = new Date(dtMediodia.getTime() + diffLunes * 86400000);
+    const lunesIso = lunesDate.toISOString().slice(0, 10);
+    return new Date(`${lunesIso}T00:00:00-04:00`).getTime();
   }
   if (preset === "mes") {
-    return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    const mesIso = `${y}-${String(m).padStart(2, "0")}-01`;
+    return new Date(`${mesIso}T00:00:00-04:00`).getTime();
   }
   if (preset === "3meses") {
     return ahora - DIAS_90_MS;
@@ -54,14 +60,12 @@ function inicioRangoPreset(preset, ahora = Date.now()) {
 
 function parseFechaLocalInicioTs(isoStr) {
   if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return 0;
-  const [y, m, d] = isoStr.split("-").map(Number);
-  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+  return new Date(`${isoStr}T00:00:00-04:00`).getTime();
 }
 
 function parseFechaLocalFinTs(isoStr) {
   if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return 0;
-  const [y, m, d] = isoStr.split("-").map(Number);
-  return new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+  return new Date(`${isoStr}T23:59:59.999-04:00`).getTime();
 }
 
 function formatearFechaCorta(isoStr) {
@@ -78,10 +82,9 @@ function formatearMesCorto(ymStr) {
 }
 
 function obtenerClaveBucket(ts, fechaIsoFallback, granularidad) {
-  const d = ts ? new Date(Number(ts)) : null;
   const iso = fechaIsoFallback && /^\d{4}-\d{2}-\d{2}$/.test(fechaIsoFallback)
     ? fechaIsoFallback
-    : (d ? obtenerFechaLocalIso(d.getTime()) : "0000-00-00");
+    : (ts ? obtenerFechaLocalIso(Number(ts)) : "0000-00-00");
 
   if (granularidad === "mes") {
     const ym = iso.slice(0, 7);
@@ -89,10 +92,11 @@ function obtenerClaveBucket(ts, fechaIsoFallback, granularidad) {
   }
   if (granularidad === "semana") {
     const [y, m, day] = iso.split("-").map(Number);
-    const dt = new Date(y, (m || 1) - 1, day || 1);
-    const diffLunes = (dt.getDay() + 6) % 7;
-    dt.setDate(dt.getDate() - diffLunes);
-    const lunesIso = obtenerFechaLocalIso(dt.getTime());
+    const dtMediodia = new Date(Date.UTC(y || 2026, (m || 1) - 1, day || 1, 12, 0, 0));
+    const diaSem = dtMediodia.getUTCDay();
+    const diffLunes = diaSem === 0 ? -6 : 1 - diaSem;
+    const lunesDate = new Date(dtMediodia.getTime() + diffLunes * 86400000);
+    const lunesIso = lunesDate.toISOString().slice(0, 10);
     return { key: lunesIso, label: `Sem ${formatearFechaCorta(lunesIso)}` };
   }
   return { key: iso, label: formatearFechaCorta(iso) };
@@ -157,11 +161,11 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Comparativa de ventas, inversión (costo), gastos operativos y ganancia neta real.
+            Comparativa en vivo de ventas, inversión (costo), gastos operativos y ganancia neta real.
           </p>
         </div>
         <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
-          🔒 Ir a Cierre de Caja →
+          🔒 Ir a Arqueo y Cierre →
         </button>
       </div>
 
@@ -219,7 +223,7 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Desglose de Gastos Operativos del Período (Gasolina, Publicidad, Empaque, etc.) -->
+      <!-- Desglose de Gastos Operativos del Período -->
       <div id="panelGastosOperativosAnalitica" class="hidden ve-card p-4 border-amber-200 bg-amber-50/35 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -236,7 +240,6 @@ export async function mount(root, state) {
       <!-- Constructor de Gráfica Comparativa -->
       <div class="ve-card p-4 space-y-3.5 border-slate-300">
         <div class="space-y-2.5">
-          <!-- Fila 1: Qué comparar -->
           <div>
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">1. ¿Qué quieres comparar?</div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5" id="grupoModoComp">
@@ -244,13 +247,11 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <!-- Sub-filtros dinámicos -->
           <div id="panelSubFiltrosComp" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div id="tituloSubFiltro" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500"></div>
             <div id="chipsSubFiltro" class="flex flex-wrap gap-1.5"></div>
           </div>
 
-          <!-- Fila 2 y 3: Métrica + Tipo de Gráfica -->
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 pt-1">
             <div id="wrapSelectorMetrica" class="lg:col-span-8">
               <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">2. ¿Qué número quieres medir?</div>
@@ -272,12 +273,10 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- Resumen / Lectura Automática -->
         <div id="insightComparativa" class="p-3 rounded-xl bg-sky-50/80 border border-sky-200 text-xs text-sky-950 font-semibold leading-relaxed">
           Analizando movimientos...
         </div>
 
-        <!-- Lienzo de Gráfica -->
         <div class="relative w-full h-64 sm:h-80 bg-white rounded-xl border border-slate-200 p-2.5">
           <canvas id="canvasAnaliticaPrincipal"></canvas>
           <div id="msgSinDatosChart" class="hidden absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-400 bg-white/90 rounded-xl">
@@ -351,7 +350,6 @@ export async function mount(root, state) {
   let listaProveedoresDisponibles = [];
   let archivoCompletoCargado = false;
 
-  // Estado de controles
   let presetActivo = "mes";
   let fechaDesdeIso = "";
   let fechaHastaIso = "";
@@ -359,12 +357,10 @@ export async function mount(root, state) {
   let metricaActiva = "ventas";
   let tipoChart = "line";
 
-  // Sub-filtros modo doble inventario
   let provFiltroEnOrigen = "";
   let proveedoresSeleccionados = new Set();
   let origenFiltroEnProv = "todos";
 
-  // Sub-filtros modo inventario único
   let catFiltroEnEvol = "";
   let categoriasSeleccionadas = new Set();
   let marcasSeleccionadas = new Set();
@@ -379,6 +375,24 @@ export async function mount(root, state) {
       window.NEXUS_VE_NAV("cierre-caja");
     }
   });
+
+  function indexarCatalogoMeta(listaCat = [], listaProv = []) {
+    mapaMetaPorProdId = new Map();
+    mapaMetaPorCodigo = new Map();
+    for (const p of listaCat) {
+      const meta = {
+        proveedor: String(p.proveedor || "").trim().toUpperCase(),
+        categoria: String(p.categoria || "").trim().toUpperCase(),
+        marca: String(p.marca || "").trim().toUpperCase(),
+        talla: String(p.talla || "").trim(),
+        colorProducto: String(p.colorProducto || "").trim()
+      };
+      if (p.id) mapaMetaPorProdId.set(p.id, meta);
+      const cod = String(p.codigo || "").trim().toUpperCase();
+      if (cod && !mapaMetaPorCodigo.has(cod)) mapaMetaPorCodigo.set(cod, meta);
+    }
+    listaProveedoresDisponibles = listaProv;
+  }
 
   function resolverMetaProducto(it) {
     const pid = it?.prodId || it?.id || "";
@@ -598,7 +612,6 @@ export async function mount(root, state) {
       return;
     }
 
-    // MODO INVENTARIO ÚNICO (Calzado, Carteras y Relojes)
     const cats = detectarValoresUnicos("categoria");
     const marcas = detectarValoresUnicos("marca");
 
@@ -639,7 +652,6 @@ export async function mount(root, state) {
       return;
     }
 
-    // modoComparacion === "marcas"
     panel.classList.remove("hidden");
     titulo.textContent = "Toca las marcas que quieres comparar (o deja Todas):";
     const todasMarcas = marcasSeleccionadas.size === 0;
@@ -699,7 +711,6 @@ export async function mount(root, state) {
     const gastosRango = filtrarGastosEnRango();
     const lineasTodas = extraerLineasVendidas(notasRango);
 
-    // KPIs globales del rango seleccionado
     const totalVendido = Number(notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
     const totalEnviosCobrados = Number(notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0).toFixed(2));
     const totalInversion = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
@@ -746,7 +757,6 @@ export async function mount(root, state) {
     root.querySelector("#kpiMargenPct").textContent = `${margenNetoPct.toFixed(1)}%`;
     root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: $${carteraActivaUsd.toFixed(2)}`;
 
-    // Panel de Desglose de Gastos Operativos del Período
     const panelGastosOp = root.querySelector("#panelGastosOperativosAnalitica");
     if (gastosRango.length > 0) {
       panelGastosOp.classList.remove("hidden");
@@ -793,7 +803,6 @@ export async function mount(root, state) {
       panelGastosOp.classList.add("hidden");
     }
 
-    // Filtrar líneas según el comparador activo
     let lineasFiltradas = lineasTodas;
     if (usaDobleInventario) {
       if (modoComparacion === "origen" && provFiltroEnOrigen) {
@@ -973,7 +982,6 @@ export async function mount(root, state) {
           });
         }
       } else {
-        // Evolución del negocio: Ventas (incl. envíos) vs Inversión vs Gastos Operativos vs Ganancia Neta Real
         const sVentas = new Map();
         const sCosto = new Map();
         const sGastos = new Map();
@@ -1083,7 +1091,6 @@ export async function mount(root, state) {
       }
     }
 
-    // Dibujar Chart.js
     try {
       const ChartLib = await cargarChartJS();
       if (!wrapEl.isConnected) return;
@@ -1141,7 +1148,6 @@ export async function mount(root, state) {
       console.warn("Chart.js:", err);
     }
 
-    // Ranking Top Productos de la selección actual
     const mapaProds = new Map();
     for (const l of lineasFiltradas) {
       const key = `${l.proveedor}__${l.codigo}__${l.talla}`;
@@ -1309,6 +1315,13 @@ export async function mount(root, state) {
         </div>
       `).join("")
       : `<div class="text-xs text-slate-400 py-6 text-center">Aún no hay clientes con historial puntual a crédito.</div>`;
+  }
+
+  async function refrescarTodo() {
+    if (!wrapEl.isConnected) return;
+    renderSubFiltros();
+    await pintarGraficaYRanking();
+    pintarRankingCartera();
   }
 
   function actualizarBotonesPresetUI() {
@@ -1479,6 +1492,31 @@ export async function mount(root, state) {
     await pintarGraficaYRanking();
   });
 
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["notasEntrega", "gastosCaja", "catalogo", "proveedores"], async () => {
+        if (!wrapEl.isConnected) return;
+        indexarCatalogoMeta(state.live?.catalogo || [], state.live?.proveedores || []);
+
+        const liveNotas = state.live?.notasEntrega || [];
+        const liveGastos = state.live?.gastosCaja || [];
+
+        if (archivoCompletoCargado) {
+          todasNotas = liveNotas;
+          todosGastos = liveGastos;
+        } else {
+          const mapaN = new Map(todasNotas.map((n) => [n.id, n]));
+          for (const n of liveNotas) mapaN.set(n.id, n);
+          todasNotas = Array.from(mapaN.values());
+
+          const mapaG = new Map(todosGastos.map((g) => [g.id, g]));
+          for (const g of liveGastos) mapaG.set(g.id, g);
+          todosGastos = Array.from(mapaG.values());
+        }
+
+        await refrescarTodo();
+      })
+    : null;
+
   async function cargarDatos(cargarTodo = false) {
     const hace90Dias = Date.now() - DIAS_90_MS;
 
@@ -1491,21 +1529,7 @@ export async function mount(root, state) {
         : getDocs(refs.proveedores()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
     ]);
 
-    mapaMetaPorProdId = new Map();
-    mapaMetaPorCodigo = new Map();
-    for (const p of listaCat) {
-      const meta = {
-        proveedor: String(p.proveedor || "").trim().toUpperCase(),
-        categoria: String(p.categoria || "").trim().toUpperCase(),
-        marca: String(p.marca || "").trim().toUpperCase(),
-        talla: String(p.talla || "").trim(),
-        colorProducto: String(p.colorProducto || "").trim()
-      };
-      if (p.id) mapaMetaPorProdId.set(p.id, meta);
-      const cod = String(p.codigo || "").trim().toUpperCase();
-      if (cod && !mapaMetaPorCodigo.has(cod)) mapaMetaPorCodigo.set(cod, meta);
-    }
-    listaProveedoresDisponibles = listaProv;
+    indexarCatalogoMeta(listaCat, listaProv);
 
     if (cargarTodo) {
       const [snapNotas, snapGastos] = await Promise.all([
@@ -1529,14 +1553,13 @@ export async function mount(root, state) {
       todosGastos = snapGastosRec.docs.map((d) => ({ id: d.id, ...d.data() }));
     }
 
-    renderSubFiltros();
-    await pintarGraficaYRanking();
-    pintarRankingCartera();
+    await refrescarTodo();
   }
 
   await cargarDatos(false);
 
   return () => {
+    if (typeof unsubLive === "function") unsubLive();
     if (chartInstance) {
       try { chartInstance.destroy(); } catch {}
       chartInstance = null;
