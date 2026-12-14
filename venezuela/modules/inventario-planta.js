@@ -29,10 +29,7 @@ const AGENCIAS_ENVIO = [
   "MRW",
   "Zoom",
   "Tealca",
-  "Domesa",
-  "Liberty Express",
-  "Delivery Local",
-  "Otra Agencia"
+  "Delivery Local"
 ];
 
 function escaparHtml(str = "") {
@@ -1075,7 +1072,10 @@ export async function mount(root, state) {
     const env = n.envio || {};
     root.querySelector("#titModalEnvio").textContent = `Envío Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`;
     root.querySelector("#envTipo").value = env.tipo === "delivery" ? "delivery" : "nacional";
-    root.querySelector("#envAgencia").value = env.agencia || (env.tipo === "delivery" ? "Delivery Local" : "MRW");
+    const agenciaVal = env.agencia && AGENCIAS_ENVIO.includes(env.agencia)
+      ? env.agencia
+      : (env.tipo === "delivery" ? "Delivery Local" : "MRW");
+    root.querySelector("#envAgencia").value = agenciaVal;
     root.querySelector("#envDestino").value = env.destino || "";
     root.querySelector("#envDestinatario").value = env.destinatario || n.cliente?.nombre || "";
     root.querySelector("#envCedula").value = env.cedulaDestinatario || (n.cliente?.documento !== "V-00000000" ? n.cliente?.documento || "" : "");
