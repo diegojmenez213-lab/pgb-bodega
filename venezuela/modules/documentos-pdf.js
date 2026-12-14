@@ -71,19 +71,47 @@ function formatearMontoEnMoneda(montoUsd, moneda, tasas = {}) {
   return `$${fmtNum(usd)}`;
 }
 
-function construirFilasTotales(totalUsd, monedas = ["USD", "BS"], tasas = {}) {
+function construirFilasTotales(
+  totalUsd,
+  monedas = ["USD", "BS"],
+  tasas = {},
+  { subtotalProductosUsd = 0, montoEnvioUsd = 0, envio = null } = {}
+) {
   const usd = Number(totalUsd || 0);
+  const envioVal = Math.max(0, Number(montoEnvioUsd || envio?.montoEnvioUsd || 0));
+  const subProd = Number(subtotalProductosUsd || 0) > 0
+    ? Number(subtotalProductosUsd)
+    : Math.max(0, Number((usd - envioVal).toFixed(2)));
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eur || 0);
   const usdt = Number(tasas.usdt || 0);
   const etiquetaBcv = tasas.modoTasaBCV === "manana" ? "BCV Mañana" : "BCV";
   const listaMonedas = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
+  const monedaBase = obtenerMonedaBaseTabla(listaMonedas);
   const filas = [];
 
+  if (envioVal > 0.005) {
+    const lblEnvio = envio?.tipo === "delivery"
+      ? "Delivery Local"
+      : `Flete ${escaparHtml(envio?.agencia || "Envío")}`;
+    filas.push(`
+      <tr class="tot-sub">
+        <td>Subtotal Productos</td>
+        <td class="num">${formatearMontoEnMoneda(subProd, monedaBase, tasas)}</td>
+      </tr>
+      <tr class="tot-sub">
+        <td>${lblEnvio}</td>
+        <td class="num">+${formatearMontoEnMoneda(envioVal, monedaBase, tasas)}</td>
+      </tr>
+    `);
+  }
+
+  let primeraPrincipal = true;
   listaMonedas.forEach((mon) => {
-    const clase = filas.length === 0 ? "tot-row tot-main" : "tot-row";
+    const clase = primeraPrincipal ? "tot-row tot-main" : "tot-row";
 
     if (mon === "USD") {
+      primeraPrincipal = false;
       filas.push(`
         <tr class="${clase}">
           <td>TOTAL USD</td>
@@ -91,6 +119,7 @@ function construirFilasTotales(totalUsd, monedas = ["USD", "BS"], tasas = {}) {
         </tr>
       `);
     } else if (mon === "BS") {
+      primeraPrincipal = false;
       filas.push(`
         <tr class="${clase}">
           <td>TOTAL Bs. (${bcv > 0 ? `${etiquetaBcv} ${bcv.toFixed(2)}` : etiquetaBcv})</td>
@@ -98,6 +127,7 @@ function construirFilasTotales(totalUsd, monedas = ["USD", "BS"], tasas = {}) {
         </tr>
       `);
     } else if (mon === "USDT") {
+      primeraPrincipal = false;
       const valUsdt = bcv > 0 && usdt > 0 ? (usd * bcv) / usdt : usd;
       filas.push(`
         <tr class="${clase}">
@@ -106,6 +136,7 @@ function construirFilasTotales(totalUsd, monedas = ["USD", "BS"], tasas = {}) {
         </tr>
       `);
     } else if (mon === "EUR") {
+      primeraPrincipal = false;
       filas.push(`
         <tr class="${clase}">
           <td>TOTAL EUR ${eur > 0 ? `(BCV ${eur.toFixed(2)} Bs)` : ""}</td>
@@ -116,6 +147,56 @@ function construirFilasTotales(totalUsd, monedas = ["USD", "BS"], tasas = {}) {
   });
 
   return filas.join("");
+}
+
+function construirTextoVarianteItem(it = {}) {
+  const partes = [];
+  if (it.talla) partes.push(`Talla: ${it.talla}`);
+  if (it.colorProducto) partes.push(it.colorProducto);
+  return partes.join(" • ");
+}
+
+function etiquetaModalidadFlete(envio = {}) {
+  const mod = envio.modalidadPagoEnvio || "cod";
+  if (mod === "cod") return "Cobro a Destino (COD)";
+  if (mod === "prepagado") {
+    const m = Number(envio.montoEnvioUsd || 0);
+    return m > 0 ? `Flete Prepagado ($${fmtNum(m)})` : "Flete Prepagado";
+  }
+  return "Incluido / Cortesía";
+}
+
+function etiquetaEstadoEnvio(envio = {}) {
+  if (envio.estadoEnvio === "entregado") return "Entregado";
+  if (envio.estadoEnvio === "enviado" || envio.guia) return "Enviado";
+  return "Por despachar";
+}
+
+function construirBloqueEnvioCarta(envio) {
+  if (!envio) return "";
+  const esNac = envio.tipo === "nacional";
+  const titulo = esNac
+    ? `Envío Nacional • ${escaparHtml(envio.agencia || "Agencia")}`
+    : "Delivery Local";
+  const recibe = [
+    envio.destinatario || "",
+    envio.cedulaDestinatario ? `(${envio.cedulaDestinatario})` : ""
+  ].filter(Boolean).join(" ");
+
+  return `
+    <div class="envio-box">
+      <div class="envio-header">
+        <span>${titulo}</span>
+        <span class="envio-estado">${escaparHtml(etiquetaEstadoEnvio(envio))}</span>
+      </div>
+      ${envio.destino ? `<div class="envio-line"><strong>Destino:</strong> ${escaparHtml(envio.destino)}</div>` : ""}
+      ${recibe ? `<div class="envio-line"><strong>Recibe:</strong> ${escaparHtml(recibe)}${envio.telefono ? ` • <strong>Telf:</strong> ${escaparHtml(envio.telefono)}` : ""}</div>` : ""}
+      <div class="envio-line">
+        <strong>Flete:</strong> ${escaparHtml(etiquetaModalidadFlete(envio))}
+        ${esNac ? ` • <strong>N° Guía:</strong> <span class="envio-guia">${envio.guia ? escaparHtml(envio.guia) : "Pendiente por asignar"}</span>` : ""}
+      </div>
+    </div>
+  `;
 }
 
 function abrirVentanaImpresion(html, titulo) {
@@ -161,20 +242,24 @@ export function imprimirDocumentoCarta({
   empresa = {},
   cliente = {},
   items = [],
+  subtotalProductosUsd = 0,
+  montoEnvioUsd = 0,
   totalUsd = 0,
   monedas = ["USD", "BS"],
   tasas = {},
   pagos = [],
+  envio = null,
   fecha = "",
   observaciones = "",
   anulada = false
 } = {}) {
   const logo = obtenerLogoDocumento(empresa);
   const fechaTxt = formatearFechaVE(fecha);
+  const usaDobleInventario = empresa?.modulos?.dobleInventario !== false;
   const nombreEmp = escaparHtml(empresa.nombre || "MI EMPRESA");
   const rifEmp = escaparHtml(empresa.rif || "");
   const dirEmp = escaparHtml(empresa.direccion || "");
-  const telEmp = escaparHtml(empresa.telefono || "");
+  const telEmp = escaparHtml(empresa.telefonos || empresa.telefono || "");
   const emailEmp = escaparHtml(empresa.correo || empresa.email || "");
 
   const nomCli = escaparHtml(cliente.nombre || "Consumidor Final");
@@ -187,17 +272,26 @@ export function imprimirDocumentoCarta({
     const cant = Number(it.cantidad || 1);
     const pUnit = Number(it.precioUsd || 0);
     const sub = cant * pUnit;
-    const origenTag = it.origen === "planta" ? ` <span class="tag-origen">(Planta)</span>` : "";
+    const origenTag = usaDobleInventario && it.origen === "planta"
+      ? ` <span class="tag-origen">(Planta)</span>`
+      : "";
+    const varianteTxt = construirTextoVarianteItem(it);
+    const varianteHtml = varianteTxt
+      ? `<div class="item-var">${escaparHtml(varianteTxt)}</div>`
+      : "";
+
     return `
       <tr>
         <td class="col-cod">${escaparHtml(it.codigo || "")}</td>
-        <td class="col-desc">${escaparHtml(it.descripcion || "")}${origenTag}</td>
+        <td class="col-desc">${escaparHtml(it.descripcion || "")}${origenTag}${varianteHtml}</td>
         <td class="num col-cant">${cant}</td>
         <td class="num col-punit">${formatearMontoEnMoneda(pUnit, monedaBase, tasas)}</td>
         <td class="num col-tot">${formatearMontoEnMoneda(sub, monedaBase, tasas)}</td>
       </tr>
     `;
   }).join("");
+
+  const envioHtml = construirBloqueEnvioCarta(envio);
 
   const pagosHtml = Array.isArray(pagos) && pagos.length
     ? `
@@ -356,6 +450,12 @@ export function imprimirDocumentoCarta({
         .col-desc {
           word-break: break-word;
         }
+        .item-var {
+          font-size: 10px;
+          font-weight: 700;
+          color: #475569;
+          margin-top: 2px;
+        }
         .col-cant { width: 55px; }
         .col-punit { width: 110px; }
         .col-tot { width: 115px; font-weight: 700; }
@@ -375,6 +475,43 @@ export function imprimirDocumentoCarta({
           flex: 1;
           font-size: 11px;
           color: #334155;
+        }
+        .envio-box {
+          margin-top: 8px;
+          padding: 9px 11px;
+          border: 1px solid #c7d2fe;
+          border-radius: 7px;
+          background: #eef2ff;
+        }
+        .envio-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 8px;
+          font-size: 10.5px;
+          font-weight: 800;
+          text-transform: uppercase;
+          color: #312e81;
+          margin-bottom: 4px;
+        }
+        .envio-estado {
+          background: #ffffff;
+          border: 1px solid #c7d2fe;
+          border-radius: 4px;
+          padding: 1px 6px;
+          font-size: 9.5px;
+          font-weight: 800;
+          color: #3730a3;
+        }
+        .envio-line {
+          font-size: 11px;
+          color: #1e293b;
+          padding: 1px 0;
+        }
+        .envio-guia {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          font-weight: 800;
+          color: #0f172a;
         }
         .pagos-box {
           margin-top: 8px;
@@ -409,6 +546,12 @@ export function imprimirDocumentoCarta({
           border-bottom: 1px solid #e2e8f0;
           font-size: 11.5px;
           font-weight: 700;
+        }
+        table.totales tr.tot-sub td {
+          font-size: 11px;
+          font-weight: 600;
+          color: #475569;
+          padding: 4px 8px;
         }
         table.totales td.num {
           text-align: right;
@@ -467,11 +610,12 @@ export function imprimirDocumentoCarta({
         <div class="footer-grid">
           <div class="obs-col">
             ${observaciones ? `<div><strong>Observaciones:</strong> ${escaparHtml(observaciones)}</div>` : ""}
+            ${envioHtml}
             ${pagosHtml}
           </div>
           <div class="totales-col">
             <table class="totales">
-              ${construirFilasTotales(totalUsd, monedas, tasas)}
+              ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio })}
             </table>
           </div>
         </div>
@@ -489,10 +633,13 @@ export function imprimirTicket80mm({
   empresa = {},
   cliente = {},
   items = [],
+  subtotalProductosUsd = 0,
+  montoEnvioUsd = 0,
   totalUsd = 0,
   monedas = ["USD", "BS"],
   tasas = {},
   pagos = [],
+  envio = null,
   fecha = "",
   observaciones = "",
   anulada = false
@@ -500,6 +647,18 @@ export function imprimirTicket80mm({
   const logo = obtenerLogoDocumento(empresa);
   const fechaTxt = formatearFechaVE(fecha);
   const monedaBase = obtenerMonedaBaseTabla(monedas);
+  const telEmp = empresa.telefonos || empresa.telefono || "";
+
+  const envioTicketHtml = envio
+    ? `
+      <hr />
+      <div class="bold">${envio.tipo === "nacional" ? `ENVÍO: ${escaparHtml(envio.agencia || "Nacional")}` : "DELIVERY LOCAL"}</div>
+      ${envio.destino ? `<div>Dest: ${escaparHtml(envio.destino)}</div>` : ""}
+      ${envio.destinatario ? `<div>Recibe: ${escaparHtml(envio.destinatario)}${envio.telefono ? ` (${escaparHtml(envio.telefono)})` : ""}</div>` : ""}
+      <div>Flete: ${escaparHtml(etiquetaModalidadFlete(envio))}</div>
+      ${envio.guia ? `<div class="bold">Guía: ${escaparHtml(envio.guia)}</div>` : ""}
+    `
+    : "";
 
   const html = `
     <!DOCTYPE html>
@@ -530,6 +689,7 @@ export function imprimirTicket80mm({
         .row { display: flex; justify-content: space-between; gap: 6px; }
         .bold { font-weight: 700; }
         .item { margin-bottom: 5px; }
+        .var-tkt { font-size: 10px; }
         td.num { text-align: right; white-space: nowrap; }
         tr.tot-main td { font-weight: 700; }
       </style>
@@ -539,7 +699,7 @@ export function imprimirTicket80mm({
         ${logo ? `<img src="${logo}" alt="Logo" class="logo-tkt" />` : ""}
         <div class="bold">${escaparHtml(empresa.nombre || "MI EMPRESA")}</div>
         ${empresa.rif ? `<div>RIF: ${escaparHtml(empresa.rif)}</div>` : ""}
-        ${empresa.telefono ? `<div>Telf: ${escaparHtml(empresa.telefono)}</div>` : ""}
+        ${telEmp ? `<div>Telf: ${escaparHtml(telEmp)}</div>` : ""}
       </div>
       <hr />
       <div class="row"><span class="bold">${escaparHtml(tipo)}</span><span class="bold">#${escaparHtml(folio)}</span></div>
@@ -548,19 +708,24 @@ export function imprimirTicket80mm({
       <div>Cliente: ${escaparHtml(cliente.nombre || "Consumidor Final")}</div>
       <div>Doc: ${escaparHtml(cliente.documento || "V-00000000")}</div>
       <hr />
-      ${(items || []).map((it) => `
-        <div class="item">
-          <div class="bold">${escaparHtml(it.codigo || "")} - ${escaparHtml(it.descripcion || "")}</div>
-          <div class="row">
-            <span>${it.cantidad} × ${formatearMontoEnMoneda(it.precioUsd, monedaBase, tasas)}</span>
-            <span class="bold">${formatearMontoEnMoneda(Number(it.cantidad || 1) * Number(it.precioUsd || 0), monedaBase, tasas)}</span>
+      ${(items || []).map((it) => {
+        const varTxt = construirTextoVarianteItem(it);
+        return `
+          <div class="item">
+            <div class="bold">${escaparHtml(it.codigo || "")} - ${escaparHtml(it.descripcion || "")}</div>
+            ${varTxt ? `<div class="var-tkt">${escaparHtml(varTxt)}</div>` : ""}
+            <div class="row">
+              <span>${it.cantidad} × ${formatearMontoEnMoneda(it.precioUsd, monedaBase, tasas)}</span>
+              <span class="bold">${formatearMontoEnMoneda(Number(it.cantidad || 1) * Number(it.precioUsd || 0), monedaBase, tasas)}</span>
+            </div>
           </div>
-        </div>
-      `).join("")}
+        `;
+      }).join("")}
       <hr />
       <table style="width:100%; border-collapse:collapse;">
-        ${construirFilasTotales(totalUsd, monedas, tasas)}
+        ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio })}
       </table>
+      ${envioTicketHtml}
       ${Array.isArray(pagos) && pagos.length ? `
         <hr />
         <div class="bold">PAGOS:</div>
@@ -638,10 +803,13 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     empresa: state?.empresa || {},
     cliente: registro.cliente || { documento: "V-00000000", nombre: "Consumidor Final" },
     items: registro.items || [],
+    subtotalProductosUsd: Number(registro.subtotalProductosUsd || 0),
+    montoEnvioUsd: Number(registro.montoEnvioUsd || registro.envio?.montoEnvioUsd || 0),
     totalUsd: Number(registro.totalUsd || 0),
     monedas: monedasDoc,
     tasas: tasasDoc,
     pagos: esCotizacion ? [] : (registro.pagos || []),
+    envio: esCotizacion ? null : (registro.envio || null),
     fecha: fechaDoc,
     observaciones: obsPartes.join(" "),
     anulada: Boolean(registro.anulada)
