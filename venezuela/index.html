@@ -66,8 +66,8 @@
         <button class="ve-nav-btn" data-route="clientes"><span>👥</span> Clientes</button>
 
         <div class="ve-nav-group">Inventario</div>
-        <button class="ve-nav-btn" data-route="catalogo"><span>📦</span> Almacén / Planta</button>
-        <button class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Almacén</button>
+        <button id="pcNavCatalogo" class="ve-nav-btn" data-route="catalogo"><span>📦</span> Almacén / Planta</button>
+        <button id="pcNavConteo" class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Almacén</button>
         <button class="ve-nav-btn" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
 
         <div class="ve-nav-group">Gerencia</div>
@@ -175,7 +175,7 @@
         </div>
         <button id="btnCloseDrawer" class="text-xs font-bold text-slate-500 px-2 py-1 shrink-0">Cerrar ✕</button>
       </div>
-      <button class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Digital Almacén</button>
+      <button id="mobDrawerConteo" class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Conteo Digital Almacén</button>
       <button class="ve-nav-btn" data-route="clientes"><span>👥</span> Clientes</button>
       <button class="ve-nav-btn" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
       <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Cierre de Caja</button>
@@ -195,13 +195,135 @@
     import { getTenantRefs, getDocs, query, where } from "./core/db.js";
 
     const TEMAS_GUARDADOS = {
-      "ejecutivo-oscuro": { p: "#0f172a", ps: "#1e293b", a: "#059669", f: "#f8fafc", s: "#ffffff", b: "#cbd5e1" },
-      "azul-industrial": { p: "#0c4a6e", ps: "#0369a1", a: "#0284c7", f: "#f0f9ff", s: "#ffffff", b: "#bae6fd" },
-      "bosque-gerencial": { p: "#14532d", ps: "#166534", a: "#16a34a", f: "#f7fee7", s: "#ffffff", b: "#bbf7d0" },
-      "carbon-ambar": { p: "#18181b", ps: "#27272a", a: "#d97706", f: "#fafafa", s: "#ffffff", b: "#e4e4e7" },
-      "rojo-acero": { p: "#c81e1e", ps: "#991b1b", a: "#374151", f: "#f3f4f6", s: "#ffffff", b: "#d1d5db" },
-      "grafito-rojo": { p: "#27272a", ps: "#18181b", a: "#dc2626", f: "#f4f4f5", s: "#ffffff", b: "#d4d4d8" }
+      "azul-metalico": {
+        nombre: "Azul Metálico (Relojería)",
+        grupo: "lujo",
+        p: "#142c4c",
+        ps: "#1f4270",
+        grad: "linear-gradient(135deg, #0d1e36 0%, #1b3d69 52%, #2a5a94 100%)",
+        a: "#1d4ed8",
+        f: "#eef3f8",
+        s: "#ffffff",
+        b: "#bccce0"
+      },
+      "zafiro-oro": {
+        nombre: "Zafiro & Oro",
+        grupo: "lujo",
+        p: "#0b1d3a",
+        ps: "#16325f",
+        grad: "linear-gradient(135deg, #08152b 0%, #132d58 55%, #1e427a 100%)",
+        a: "#b48323",
+        f: "#f4f6fa",
+        s: "#ffffff",
+        b: "#cfd8e6"
+      },
+      "titanio-cromo": {
+        nombre: "Titanio & Cromo",
+        grupo: "lujo",
+        p: "#273240",
+        ps: "#3b4a5e",
+        grad: "linear-gradient(135deg, #1b242e 0%, #364557 52%, #50637a 100%)",
+        a: "#0f766e",
+        f: "#f1f4f8",
+        s: "#ffffff",
+        b: "#c5d0dc"
+      },
+      "esmeralda-relojero": {
+        nombre: "Esmeralda & Oro",
+        grupo: "lujo",
+        p: "#0b3b2e",
+        ps: "#125442",
+        grad: "linear-gradient(135deg, #072920 0%, #0f4a3a 52%, #196852 100%)",
+        a: "#b48323",
+        f: "#f0f7f4",
+        s: "#ffffff",
+        b: "#b9d8cc"
+      },
+      "bronce-champana": {
+        nombre: "Bronce & Champaña",
+        grupo: "lujo",
+        p: "#3b2a1e",
+        ps: "#543c2b",
+        grad: "linear-gradient(135deg, #2b1e15 0%, #4d3626 52%, #6e4f38 100%)",
+        a: "#b45309",
+        f: "#faf7f3",
+        s: "#ffffff",
+        b: "#dfd2c3"
+      },
+      "obsidiana-plata": {
+        nombre: "Obsidiana & Plata",
+        grupo: "lujo",
+        p: "#111318",
+        ps: "#242a35",
+        grad: "linear-gradient(135deg, #0a0c10 0%, #1e242e 52%, #353e4d 100%)",
+        a: "#475569",
+        f: "#f3f4f6",
+        s: "#ffffff",
+        b: "#cfd4dc"
+      },
+      "ejecutivo-oscuro": {
+        nombre: "Ejecutivo Oscuro",
+        grupo: "general",
+        p: "#0f172a",
+        ps: "#1e293b",
+        a: "#059669",
+        f: "#f8fafc",
+        s: "#ffffff",
+        b: "#cbd5e1"
+      },
+      "azul-industrial": {
+        nombre: "Azul Industrial",
+        grupo: "general",
+        p: "#0c4a6e",
+        ps: "#0369a1",
+        a: "#0284c7",
+        f: "#f0f9ff",
+        s: "#ffffff",
+        b: "#bae6fd"
+      },
+      "bosque-gerencial": {
+        nombre: "Bosque Gerencial",
+        grupo: "general",
+        p: "#14532d",
+        ps: "#166534",
+        a: "#16a34a",
+        f: "#f7fee7",
+        s: "#ffffff",
+        b: "#bbf7d0"
+      },
+      "carbon-ambar": {
+        nombre: "Carbón & Ámbar",
+        grupo: "general",
+        p: "#18181b",
+        ps: "#27272a",
+        a: "#d97706",
+        f: "#fafafa",
+        s: "#ffffff",
+        b: "#e4e4e7"
+      },
+      "rojo-acero": {
+        nombre: "Rojo Acero",
+        grupo: "general",
+        p: "#c81e1e",
+        ps: "#991b1b",
+        a: "#374151",
+        f: "#f3f4f6",
+        s: "#ffffff",
+        b: "#d1d5db"
+      },
+      "grafito-rojo": {
+        nombre: "Grafito & Rojo",
+        grupo: "general",
+        p: "#27272a",
+        ps: "#18181b",
+        a: "#dc2626",
+        f: "#f4f4f5",
+        s: "#ffffff",
+        b: "#d4d4d8"
+      }
     };
+
+    window.NEXUS_VE_TEMAS = TEMAS_GUARDADOS;
 
     const CACHE_TTL_MS = 3 * 60 * 1000;
     const cacheMem = {
@@ -293,8 +415,8 @@
       "cotizaciones": "Cotizaciones (PDF)",
       "deudores": "Deudores Activos",
       "clientes": "Clientes",
-      "catalogo": "Inventario (Almacén / Planta)",
-      "conteo-bodega": "Conteo Digital de Almacén",
+      "catalogo": "Inventario",
+      "conteo-bodega": "Conteo Digital de Inventario",
       "inventario-planta": "Ventas Realizadas",
       "cierre-caja": "Cierre de Caja",
       "analitica": "Analítica de Negocio",
@@ -304,6 +426,25 @@
 
     let navSeq = 0;
     let cleanupModuloActual = null;
+    let temaActivoId = "ejecutivo-oscuro";
+
+    function obtenerTemaPorDefectoEmpresa(emp = state.empresa) {
+      const esModa = Boolean(emp?.modoCalzadoAccesorios || emp?.modulos?.modoCalzadoAccesorios);
+      return esModa ? "azul-metalico" : "ejecutivo-oscuro";
+    }
+
+    function obtenerTemaPreferidoActual() {
+      const tenantId = state.sesion?.tenantId || "default";
+      const temaLocal = (() => {
+        try {
+          return localStorage.getItem(`nexus_ve_tema_${tenantId}`);
+        } catch {
+          return null;
+        }
+      })();
+      const candidato = temaLocal || state.empresa?.temaVisual || obtenerTemaPorDefectoEmpresa();
+      return TEMAS_GUARDADOS[candidato] ? candidato : obtenerTemaPorDefectoEmpresa();
+    }
 
     function escaparHtml(str = "") {
       return String(str)
@@ -311,6 +452,17 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    }
+
+    function actualizarEtiquetasMenuTenant() {
+      const usaDoble = state.empresa?.modulos?.dobleInventario !== false;
+      const pcCat = document.getElementById("pcNavCatalogo");
+      const pcCon = document.getElementById("pcNavConteo");
+      const mobCon = document.getElementById("mobDrawerConteo");
+
+      if (pcCat) pcCat.innerHTML = usaDoble ? `<span>📦</span> Almacén / Planta` : `<span>📦</span> Inventario`;
+      if (pcCon) pcCon.innerHTML = usaDoble ? `<span>✅</span> Conteo Almacén` : `<span>✅</span> Conteo Inventario`;
+      if (mobCon) mobCon.innerHTML = usaDoble ? `<span>✅</span> Conteo Digital Almacén` : `<span>✅</span> Conteo Digital Inventario`;
     }
 
     function pintarMarcaEmpresa() {
@@ -358,7 +510,10 @@
     window.NEXUS_VE_REFRESH_BRAND = pintarMarcaEmpresa;
 
     function aplicarTemaEmpresa(temaId) {
-      const t = TEMAS_GUARDADOS[temaId] || TEMAS_GUARDADOS["ejecutivo-oscuro"];
+      const idValido = TEMAS_GUARDADOS[temaId] ? temaId : obtenerTemaPorDefectoEmpresa();
+      temaActivoId = idValido;
+      const t = TEMAS_GUARDADOS[idValido];
+      const bgPrimario = t.grad ? `background-color: ${t.p} !important; background-image: ${t.grad} !important;` : `background-color: ${t.p} !important; background-image: none !important;`;
       const rootEl = document.documentElement;
       rootEl.style.setProperty("--ve-primario", t.p);
       rootEl.style.setProperty("--ve-acento", t.a);
@@ -373,6 +528,10 @@
       }
 
       styleTag.textContent = `
+        html, body, .ve-shell, .ve-main-wrap, .ve-content {
+          max-width: 100%;
+          overflow-x: clip;
+        }
         body, .ve-shell, .ve-main-wrap, .ve-content {
           background-color: ${t.f} !important;
         }
@@ -383,13 +542,17 @@
         .ve-topbar, .ve-sidebar, .ve-drawer-sheet {
           border-top-color: ${t.p} !important;
         }
+        .ve-brand-badge, .ve-mob-logo-slot.is-fallback {
+          ${bgPrimario}
+          color: #ffffff !important;
+        }
         .ve-rate-pill.active-bcv {
-          background-color: ${t.p} !important;
+          ${bgPrimario}
           border-color: ${t.p} !important;
           color: #ffffff !important;
         }
         .ve-nav-btn.active {
-          background-color: ${t.p} !important;
+          ${bgPrimario}
           color: #ffffff !important;
         }
         .ve-mob-btn.active {
@@ -397,10 +560,11 @@
           font-weight: 800 !important;
         }
         .bg-slate-950 {
-          background-color: ${t.p} !important;
+          ${bgPrimario}
         }
         .hover\\:bg-slate-800:hover {
           background-color: ${t.ps} !important;
+          background-image: none !important;
         }
         .bg-emerald-600 {
           background-color: ${t.a} !important;
@@ -409,6 +573,7 @@
           color: ${t.a} !important;
         }
       `;
+      marcarBotonActivo(state.rutaActual);
     }
 
     window.NEXUS_VE_APLICAR_TEMA = aplicarTemaEmpresa;
@@ -526,19 +691,13 @@
     }
 
     function marcarBotonActivo(route) {
-      const temaLocal = (() => {
-        try {
-          return localStorage.getItem(`nexus_ve_tema_${state.sesion?.tenantId || "default"}`);
-        } catch {
-          return null;
-        }
-      })();
-      const tema = TEMAS_GUARDADOS[temaLocal] || TEMAS_GUARDADOS["ejecutivo-oscuro"];
+      const tema = TEMAS_GUARDADOS[temaActivoId] || TEMAS_GUARDADOS[obtenerTemaPreferidoActual()];
       document.querySelectorAll("[data-route]").forEach((btn) => {
         const activa = btn.dataset.route === route;
         btn.classList.toggle("active", activa);
         if (btn.classList.contains("ve-nav-btn")) {
           btn.style.backgroundColor = activa ? tema.p : "";
+          btn.style.backgroundImage = activa && tema.grad ? tema.grad : "";
           btn.style.color = activa ? "#ffffff" : "";
         }
       });
@@ -569,14 +728,7 @@
       }
 
       if (rutaAnterior === "configuracion-logos" && route !== "configuracion-logos") {
-        const temaGuardado = (() => {
-          try {
-            return localStorage.getItem(`nexus_ve_tema_${state.sesion?.tenantId || "default"}`);
-          } catch {
-            return null;
-          }
-        })();
-        aplicarTemaEmpresa(temaGuardado || "ejecutivo-oscuro");
+        aplicarTemaEmpresa(obtenerTemaPreferidoActual());
         pintarMarcaEmpresa();
       }
 
@@ -673,14 +825,8 @@
       state.sesion = acceso.sesion;
       state.empresa = acceso.empresa;
 
-      const temaLocal = (() => {
-        try {
-          return localStorage.getItem(`nexus_ve_tema_${acceso.sesion.tenantId}`);
-        } catch {
-          return null;
-        }
-      })();
-      aplicarTemaEmpresa(temaLocal || acceso.empresa?.temaVisual || "ejecutivo-oscuro");
+      actualizarEtiquetasMenuTenant();
+      aplicarTemaEmpresa(obtenerTemaPreferidoActual());
 
       document.getElementById("userLabel").textContent = acceso.sesion.usuario || "Administrador";
       pintarMarcaEmpresa();
