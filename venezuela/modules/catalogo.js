@@ -114,7 +114,7 @@ function resumenItemsAlerta(lista = [], max = 5) {
   return "\n" + lineas.join("\n");
 }
 
-/* ===== Inferencia inteligente de Marca y Color para Calzado/Accesorios ===== */
+/* ===== Inferencia inteligente de Marca y Color para Calzado/Accesorios/Relojería ===== */
 const MARCAS_CALZADO_CONOCIDAS = [
   "LOUIS VUITTON", "MICHAEL KORS", "NEW BALANCE", "UNDER ARMOUR", "RALPH LAUREN",
   "TOMMY HILFIGER", "CALVIN KLEIN", "DOLCE GABBANA", "CHRISTIAN DIOR",
@@ -660,7 +660,7 @@ export async function mount(root, state) {
             ${esModoCalzado ? `<button id="btnEditarFiltros" type="button" class="px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-extrabold cursor-pointer">⚙ Editar Filtros</button>` : ""}
             <button id="btnNuevoProductoManual" type="button" class="px-3.5 py-2 rounded-xl ${esModoCalzado ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-900"} text-xs font-extrabold cursor-pointer">+ Nuevo Producto</button>
             <button id="btnNuevaUbicacion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">+ Añadir ubicación</button>
-            <button id="btnModoSeleccion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">☑ Seleccionar</button>
+            <button id="btnModoSeleccion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">☑ Seleccionar</button>
             <input id="fileExcelCat" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
             <button id="btnAbrirPanelExcel" type="button" class="${(!usaDobleInventario || esModoCalzado) ? "" : "hidden "}px-4 py-2 rounded-xl bg-sky-900 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">↑ Subir / Actualizar Excel</button>
             <button id="btnRecargarCat" type="button" class="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer" title="Sincronizar con servidor">↻</button>
@@ -886,22 +886,22 @@ export async function mount(root, state) {
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Código / SKU</label>
-              <input id="pmCodigo" type="text" placeholder="Ej: DIOR-B22-T40" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
+              <input id="pmCodigo" type="text" placeholder="Ej: RELOJ-01-42MM" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
             </div>
             <div class="sm:col-span-2">
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modelo / Descripción *</label>
-              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Dior B22 / Jordan Retro 1 / Cartera MK" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
+              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Cronógrafo Acero / Jordan Retro 1 / Cartera MK" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Categoría</label>
-              <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="${esModoCalzado ? "CASUAL / DEPORTIVO / CARTERAS / RELOJES" : "CATEGORÍA"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="${esModoCalzado ? "RELOJES / CASUAL / DEPORTIVO / CARTERAS" : "CATEGORÍA"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaCategoriasSug"></datalist>
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Marca</label>
-              <input id="pmMarca" type="text" placeholder="${esModoCalzado ? "Ej: Dior, Nike, Jordan, Casio..." : "Ej: GENÉRICO"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmMarca" type="text" placeholder="${esModoCalzado ? "Ej: Casio, Tissot, Nike, Jordan..." : "Ej: GENÉRICO"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
@@ -911,7 +911,7 @@ export async function mount(root, state) {
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Color</label>
-              <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Negro, Blanco, Rojo" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Azul Metálico, Negro, Plata" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="${usaDobleInventario ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5" : "hidden"}">
@@ -1636,7 +1636,7 @@ export async function mount(root, state) {
 
     root.querySelector("#pmCodigo").value = prodEditar?.codigo || "";
     root.querySelector("#pmDescripcion").value = prodEditar?.descripcion || "";
-    root.querySelector("#pmCategoria").value = prodEditar?.categoria && prodEditar.categoria !== "SIN CATEGORÍA" ? prodEditar.categoria : (esModoCalzado ? "CASUAL" : "");
+    root.querySelector("#pmCategoria").value = prodEditar?.categoria && prodEditar.categoria !== "SIN CATEGORÍA" ? prodEditar.categoria : (esModoCalzado ? "RELOJES" : "");
     root.querySelector("#pmMarca").value = prodEditar?.marca && prodEditar.marca !== "GENÉRICO" ? prodEditar.marca : "";
     root.querySelector("#pmTalla").value = prodEditar?.talla || "";
     root.querySelector("#pmColor").value = prodEditar?.colorProducto || "";
@@ -1677,6 +1677,12 @@ export async function mount(root, state) {
     const stockPlanta = usaDobleInventario ? Math.max(0, parseInt(root.querySelector("#pmStockPla").value || "0", 10) || 0) : 0;
     const targetId = productoEditandoId || limpiarDocId(`${provId}__${limpiarDocId(codigoFinal)}`);
 
+    const prevProd = productos.find((x) => x.id === targetId);
+    const stockAnterior = Number(prevProd?.stockAlmacen || 0);
+    const baseCiclo = stockAlmacen > stockAnterior
+      ? stockAlmacen
+      : Math.max(Number(prevProd?.stockInicialCiclo || 0), stockAlmacen);
+
     btn.disabled = true;
     btn.textContent = "Guardando...";
     try {
@@ -1689,7 +1695,7 @@ export async function mount(root, state) {
       const payload = {
         codigo: codigoFinal, descripcion, categoria, marca, talla, colorProducto,
         proveedor: provNombre, proveedorId: provId, ubicacion, costoUsd, precioVentaFijoUsd,
-        stockAlmacen, stockPlanta, actualizadoEn: serverTimestamp()
+        stockAlmacen, stockPlanta, stockInicialCiclo: baseCiclo, actualizadoEn: serverTimestamp()
       };
       if (!productoEditandoId) { payload.plantaSinStock = false; payload.contado = false; }
 
@@ -2409,8 +2415,8 @@ export async function mount(root, state) {
       const items = grupos.get(clave);
       const esGrupoUbicReal = usaDobleInventario && esAlmacen && ubicSet.has(clave);
       const tituloGrupo = !usaDobleInventario
-        ? (esModoCalzado ? `👟 ${escaparHtml(clave)}` : `📦 ${escaparHtml(clave)}`)
-        : (esAlmacen ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : (esModoCalzado ? `👟 ${escaparHtml(clave)}` : escaparHtml(clave))) : `🏭 ${escaparHtml(clave)}`);
+        ? (esModoCalzado ? `⌚ ${escaparHtml(clave)}` : `📦 ${escaparHtml(clave)}`)
+        : (esAlmacen ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : (esModoCalzado ? `⌚ ${escaparHtml(clave)}` : escaparHtml(clave))) : `🏭 ${escaparHtml(clave)}`);
       return `
         <details class="ve-card p-3" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
@@ -2535,6 +2541,12 @@ export async function mount(root, state) {
           if (it.talla) payload.talla = it.talla;
           if (it.colorProducto) payload.colorProducto = it.colorProducto;
           if (it.precioVentaFijoUsd > 0) payload.precioVentaFijoUsd = it.precioVentaFijoUsd;
+
+          if (esDestinoAlmacen && nuevoStock > 0) {
+            const prevAlm = Number(prev?.stockAlmacen || 0);
+            const prevBase = Number(prev?.stockInicialCiclo || 0);
+            payload.stockInicialCiclo = nuevoStock > prevAlm ? nuevoStock : Math.max(prevBase, nuevoStock);
+          }
 
           if (!esDestinoAlmacen) {
             payload.plantaSinStock = nuevoPlantaSinStock;
