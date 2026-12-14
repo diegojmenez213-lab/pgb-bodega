@@ -67,8 +67,8 @@ export async function mount(root, state) {
       <div class="ve-card p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 class="text-base font-extrabold text-slate-900">${usaDobleInventario ? "Conteo Digital de Almacén" : "Conteo Digital de Inventario"}</h1>
-            <p id="subConteo" class="text-xs text-slate-500">Cargando inventario...</p>
+            <h1 class="text-base font-extrabold text-slate-900">Auditoría de Stock</h1>
+            <p id="subConteo" class="text-xs text-slate-500">Cargando inventario en vivo...</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button id="btnReiniciarMarcas" type="button" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold cursor-pointer">
@@ -141,7 +141,7 @@ export async function mount(root, state) {
 
       <!-- Lista de conteo -->
       <div id="listaConteo" class="space-y-2.5">
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando productos para conteo...</div>
+        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando productos para auditoría...</div>
       </div>
     </div>
 
@@ -889,9 +889,13 @@ export async function mount(root, state) {
     try {
       const now = Date.now();
       const fechaIso = obtenerFechaLocalIso(now);
+      const prevAlm = Math.max(0, Number(prod.stockAlmacen || 0));
+      const prevCiclo = Math.max(0, Number(prod.stockInicialCiclo || 0));
+      const baseCiclo = cant > prevAlm ? cant : Math.max(prevCiclo, cant);
 
       await setDoc(doc(refs.catalogo(), prod.id), {
         stockAlmacen: cant,
+        stockInicialCiclo: baseCiclo,
         contado: true,
         ultimoConteoTs: now,
         ultimoConteoFechaIso: fechaIso,
@@ -900,6 +904,7 @@ export async function mount(root, state) {
       }, { merge: true });
 
       prod.stockAlmacen = cant;
+      prod.stockInicialCiclo = baseCiclo;
       prod.contado = true;
       prod.ultimoConteoTs = now;
       prod.ultimoConteoFechaIso = fechaIso;
@@ -1139,13 +1144,14 @@ export async function mount(root, state) {
       root.querySelector("#subConteo").textContent = "Error al cargar inventario";
       listaEl.innerHTML = `
         <div class="ve-card text-center py-10 space-y-3">
-          <div class="text-xs font-extrabold text-rose-700">No se pudo cargar el inventario para conteo.</div>
+          <div class="text-xs font-extrabold text-rose-700">No se pudo cargar el inventario para auditoría.</div>
           <div class="text-[11px] text-slate-500">${escaparHtml(err?.message || "Verifica tu conexión e intenta de nuevo.")}</div>
           <button id="btnReintentarCarga" type="button" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
             Reintentar
           </button>
         </div>
       `;
+      listaEl.querySelector("#btnReintentarCarga")?.addEventListener("click", () => cargarConteo(true, true));
     } finally {
       cargando = false;
       if (root.isConnected) {
@@ -1158,5 +1164,21 @@ export async function mount(root, state) {
   busqEl.addEventListener("input", render);
   btnRecargarEl.addEventListener("click", () => cargarConteo(true, true));
 
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["catalogo", "proveedores", "empresa"], () => {
+        if (!root.isConnected) return;
+        productos = state.live?.catalogo || productos;
+        proveedores = state.live?.proveedores || proveedores;
+        if (Array.isArray(state.empresa?.ubicacionesAlmacen)) {
+          ubicacionesGuardadas = state.empresa.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean);
+        }
+        render();
+      })
+    : null;
+
   await cargarConteo(false, false);
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+  };
 }
