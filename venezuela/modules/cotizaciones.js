@@ -34,7 +34,8 @@ function getTasaActiva(state) {
     ...t,
     bcvActiva: Number(bcv || 0),
     usdtActiva: Number(t.usdt || 0),
-    eurActiva: Number(t.eur || 0)
+    eurActiva: Number(t.eur || 0),
+    etiquetaProxima: t.etiquetaProxima || "BCV Mañana"
   };
 }
 
@@ -474,7 +475,9 @@ export async function mount(root, state) {
     const totalUsd = carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0);
     const tasas = getTasaActiva(state);
     const seleccionadas = obtenerMonedasOrdenadas();
-    const etiquetaBcv = state.modoTasaBCV === "manana" && tasas.bcvManana ? "BCV Mañana" : "BCV";
+    const etiquetaBcv = state.modoTasaBCV === "manana" && tasas.bcvManana
+      ? (tasas.etiquetaProxima || "BCV Mañana")
+      : "BCV";
 
     const filas = seleccionadas.map((mon, idx) => {
       const esPrincipal = idx === 0;
@@ -723,6 +726,9 @@ export async function mount(root, state) {
     const nomCli = nomEl.value.trim() || "Consumidor Final";
     const totalUsd = Number(carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0).toFixed(2));
     const tasas = getTasaActiva(state);
+    const etiquetaTasaBcv = state.modoTasaBCV === "manana" && tasas.bcvManana
+      ? (tasas.etiquetaProxima || "BCV Mañana")
+      : "BCV";
     const monedasElegidas = obtenerMonedasOrdenadas();
     const now = Date.now();
     const fechaLocalHoy = obtenerFechaLocalIso(now);
@@ -753,6 +759,7 @@ export async function mount(root, state) {
           tasaUsdtUsada: tasas.usdtActiva,
           tasaEurUsada: tasas.eurActiva,
           modoTasaBCV: state.modoTasaBCV || "hoy",
+          etiquetaTasaBcv,
           monedas: monedasElegidas,
           usuario: state.sesion.usuario || "Administrador",
           creadoEn: serverTimestamp()
