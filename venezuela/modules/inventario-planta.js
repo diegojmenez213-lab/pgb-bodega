@@ -88,12 +88,12 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Ventas Realizadas / Notas de Entrega</h1>
-          <p class="text-xs text-slate-500">Consulta notas emitidas, revisa comprobantes de pago, genera PDF o gestiona guías de envío.</p>
+          <p class="text-xs text-slate-500">Consulta notas emitidas en vivo, revisa comprobantes de pago, genera PDF o gestiona guías de envío.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <input id="busqNotas" type="text" placeholder="Buscar folio, cliente, RIF, ref. o guía..." class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold" />
           <button id="btnRecargarNotas" type="button" class="px-3 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
-            ↻ Actualizar
+            ↻ Sincronizar
           </button>
         </div>
       </div>
@@ -742,7 +742,7 @@ export async function mount(root, state) {
           throw new Error("La nota ya fue anulada o cerrada.");
         }
         if (tieneAbonosRegistrados(actualData)) {
-          throw new Error("La nota ya tiene abonos registrados en Deudores y no puede editarse.");
+          throw new Error("La nota ya tiene abonos registrados en Cuentas por Cobrar y no puede editarse.");
         }
 
         const anteriores = actualData.items || [];
@@ -855,19 +855,19 @@ export async function mount(root, state) {
         });
       });
 
-      state.invalidarCacheCatalogo?.();
       cerrarEdicionNota();
-      await cargarDatos();
       if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") {
-        await window.NEXUS_VE_REFRESH_ALERTAS();
+        window.NEXUS_VE_REFRESH_ALERTAS();
       }
       alert("✓ Nota actualizada correctamente.");
     } catch (err) {
       alert("No se pudo editar la nota: " + err.message);
     } finally {
       guardandoEdicion = false;
-      btn.disabled = false;
-      btn.textContent = "✓ Guardar Cambios en la Nota";
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "✓ Guardar Cambios en la Nota";
+      }
     }
   });
 
@@ -906,7 +906,7 @@ export async function mount(root, state) {
   }
 
   function renderModalCapturesNota() {
-    if (!notaCapturesActiva) return;
+    if (!notaCapturesActiva || !root.isConnected) return;
     const n = notaCapturesActiva;
     const pagos = Array.isArray(n.pagos) ? n.pagos : [];
     const cont = root.querySelector("#listaPagosCaptures");
@@ -1202,6 +1202,7 @@ export async function mount(root, state) {
   });
 
   function renderLista() {
+    if (!root.isConnected) return;
     const q = root.querySelector("#busqNotas").value.trim().toLowerCase();
     const cont = root.querySelector("#listaNotas");
     const hayAlgunaConEnvio = notas.some((n) => Boolean(n.envio));
@@ -1427,11 +1428,9 @@ export async function mount(root, state) {
           });
         });
 
-        state.invalidarCacheCatalogo?.();
         if (notaEnEdicion?.id === nota.id) cerrarEdicionNota();
-        await cargarDatos();
         if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") {
-          await window.NEXUS_VE_REFRESH_ALERTAS();
+          window.NEXUS_VE_REFRESH_ALERTAS();
         }
       } catch (err) {
         alert("No se pudo anular la nota: " + err.message);
@@ -1439,20 +1438,52 @@ export async function mount(root, state) {
     }
   });
 
-  async function cargarDatos() {
-    const [snapNotas, snapCat] = await Promise.all([
-      getDocs(refs.notasEntrega()),
-      getDocs(refs.catalogo())
+  async function cargarDatos(forzar = false) {
+    const [listaNotas, listaCat] = await Promise.all([
+      typeof state.obtenerNotas === "function"
+        ? state.obtenerNotas({ forzar })
+        : getDocs(refs.notasEntrega()).then((s) =>
+            s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+          ),
+      typeof state.obtenerCatalogo === "function"
+        ? state.obtenerCatalogo({ forzar })
+        : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
     ]);
-    notas = snapNotas.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-    catalogo = snapCat.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (!root.isConnected) return;
+    notas = listaNotas;
+    catalogo = listaCat;
+    if (notaCapturesActiva) {
+      const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
+      if (fresca) {
+        notaCapturesActiva = fresca;
+        renderModalCapturesNota();
+      }
+    }
     renderLista();
   }
 
   root.querySelector("#busqNotas").addEventListener("input", renderLista);
-  root.querySelector("#btnRecargarNotas").addEventListener("click", cargarDatos);
+  root.querySelector("#btnRecargarNotas").addEventListener("click", () => cargarDatos(true));
 
-  await cargarDatos();
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["notasEntrega", "catalogo", "empresa"], () => {
+        if (!root.isConnected) return;
+        notas = state.live?.notasEntrega || notas;
+        catalogo = state.live?.catalogo || catalogo;
+        if (notaCapturesActiva) {
+          const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
+          if (fresca) {
+            notaCapturesActiva = fresca;
+            renderModalCapturesNota();
+          }
+        }
+        renderLista();
+      })
+    : null;
+
+  await cargarDatos(false);
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+  };
 }
