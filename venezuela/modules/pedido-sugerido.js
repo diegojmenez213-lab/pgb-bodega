@@ -43,7 +43,7 @@ function normalizarTexto(txt) {
 function obtenerTsNota(n) {
   if (Number(n?.creadoTs) > 0) return Number(n.creadoTs);
   if (n?.fechaIso && /^\d{4}-\d{2}-\d{2}$/.test(n.fechaIso)) {
-    return new Date(`${n.fechaIso}T12:00:00`).getTime();
+    return new Date(`${n.fechaIso}T12:00:00-04:00`).getTime();
   }
   return 0;
 }
@@ -54,8 +54,8 @@ export async function mount(root, state) {
   const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
 
   const tituloSub = usaDobleInventario
-    ? "Calcula reposición según ventas reales de los últimos 30 días (sin anuladas) y sincroniza Planta real con Caja."
-    : "Optimiza tu capital: te dice exactamente en qué modelos y tallas conviene invertir y dónde tienes dinero estancado (últimos 30 días).";
+    ? "Calcula reposición en vivo según ventas reales de los últimos 30 días (sin anuladas) y sincroniza Planta real con Caja."
+    : "Optimiza tu capital en vivo: te dice exactamente en qué modelos y tallas conviene invertir y dónde tienes dinero estancado (últimos 30 días).";
 
   root.innerHTML = `
     <div class="space-y-4 max-w-6xl mx-auto">
@@ -69,7 +69,7 @@ export async function mount(root, state) {
             ↓ Exportar Pedido a Excel
           </button>
           <button id="btnRecargarSug" type="button" class="px-3 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
-            ↻ Actualizar
+            ↻ Sincronizar
           </button>
         </div>
       </div>
@@ -905,6 +905,17 @@ export async function mount(root, state) {
   soloPlantaEl?.addEventListener("change", recalcularYRenderizar);
   btnRecargarEl.addEventListener("click", () => cargarDatos(true));
 
+  const unsubLive = typeof state.suscribir === "function"
+    ? state.suscribir(["catalogo", "notasEntrega"], () => {
+        if (!root.isConnected) return;
+        catalogo = state.live?.catalogo || catalogo;
+        const hace31Dias = Date.now() - DIAS_31_MS;
+        notas = (state.live?.notasEntrega || []).filter((n) => obtenerTsNota(n) >= hace31Dias);
+        poblarSelectorFiltro();
+        recalcularYRenderizar();
+      })
+    : null;
+
   async function cargarDatos(forzar = false) {
     if (cargando) return;
     cargando = true;
@@ -945,10 +956,14 @@ export async function mount(root, state) {
       cargando = false;
       if (root.isConnected) {
         btnRecargarEl.disabled = false;
-        btnRecargarEl.textContent = "↻ Actualizar";
+        btnRecargarEl.textContent = "↻ Sincronizar";
       }
     }
   }
 
   await cargarDatos(false);
+
+  return () => {
+    if (typeof unsubLive === "function") unsubLive();
+  };
 }
