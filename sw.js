@@ -1,5 +1,5 @@
 // sw.js — Service Worker PWA (Red primero para recibir siempre las actualizaciones)
-const CACHE_NAME = "nexus-ve-shell-v1";
+const CACHE_NAME = "nexus-ve-shell-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
