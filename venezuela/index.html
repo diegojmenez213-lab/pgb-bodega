@@ -2,8 +2,16 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <meta id="veThemeColorMeta" name="theme-color" content="#142c4c" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="NEXUS ERP" />
+  <link rel="manifest" href="/manifest-ve.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/api/pwa-icon?size=192" />
+  <link rel="apple-touch-icon" href="/api/pwa-icon?size=192" />
   <title>NEXUS ERP • Venezuela</title>
   <script>
     (function () {
@@ -77,6 +85,12 @@
         <button class="ve-nav-btn" data-route="configuracion-logos"><span>🎨</span> Personalización</button>
       </nav>
 
+      <div id="wrapInstalarPwaPC" class="hidden px-3 pb-2">
+        <button id="btnInstalarPwaPC" type="button" class="w-full py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer">
+          <span>⬇</span> Instalar App en PC
+        </button>
+      </div>
+
       <div class="p-3 border-t border-slate-200 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div id="userLabel" class="text-xs font-bold text-slate-800 truncate">Administrador</div>
@@ -100,9 +114,14 @@
               <div id="mobTopRif" class="text-[10px] font-mono-ve text-slate-500 truncate">---</div>
             </div>
           </div>
-          <button type="button" id="btnRefrescarTasasMob" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer shrink-0">
-            ↻ Tasas
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btnInstalarPwaMobTop" class="hidden text-[11px] font-extrabold px-2.5 py-1.5 rounded-lg bg-slate-950 text-white cursor-pointer">
+              ⬇ App
+            </button>
+            <button type="button" id="btnRefrescarTasasMob" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer shrink-0">
+              ↻ Tasas
+            </button>
+          </div>
         </div>
 
         <!-- Tira de tasas -->
@@ -182,6 +201,11 @@
       <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica</button>
       <button class="ve-nav-btn" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
       <button class="ve-nav-btn" data-route="configuracion-logos"><span>🎨</span> Personalización</button>
+      <div id="wrapInstalarPwaMob" class="hidden pt-1">
+        <button id="btnInstalarPwaMob" type="button" class="w-full py-2.5 rounded-xl bg-slate-950 text-white font-extrabold text-xs cursor-pointer">
+          ⬇ Instalar App (sin barra del navegador)
+        </button>
+      </div>
       <div class="pt-2 border-t border-slate-200">
         <button id="btnLogoutMob" class="w-full py-2.5 rounded-xl bg-rose-50 text-rose-700 font-bold text-xs">
           Cerrar Sesión
@@ -324,6 +348,66 @@
     };
 
     window.NEXUS_VE_TEMAS = TEMAS_GUARDADOS;
+
+    /* ===== PWA: Service Worker e Instalación Móvil / PC ===== */
+    let deferredInstallPrompt = null;
+
+    function estaEnModoAppInstalada() {
+      return (
+        window.matchMedia("(display-mode: standalone)").matches ||
+        window.navigator.standalone === true
+      );
+    }
+
+    function esDispositivoIOS() {
+      return /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    }
+
+    function actualizarBotonesInstalarPwa() {
+      const yaInstalada = estaEnModoAppInstalada();
+      const mostrar = !yaInstalada && (Boolean(deferredInstallPrompt) || esDispositivoIOS());
+      document.getElementById("wrapInstalarPwaPC")?.classList.toggle("hidden", !mostrar);
+      document.getElementById("wrapInstalarPwaMob")?.classList.toggle("hidden", !mostrar);
+      document.getElementById("btnInstalarPwaMobTop")?.classList.toggle("hidden", !mostrar);
+    }
+
+    async function ejecutarInstalacionPwa() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+        if (choice?.outcome === "accepted") {
+          deferredInstallPrompt = null;
+          actualizarBotonesInstalarPwa();
+        }
+        return;
+      }
+
+      if (esDispositivoIOS()) {
+        alert("Para instalar en iPhone/iPad:\n\n1. Toca el botón Compartir (⬆) abajo en Safari.\n2. Selecciona \"Agregar a pantalla de inicio\".\n3. Abre NEXUS ERP desde tu pantalla de inicio (sin barra del navegador).");
+        return;
+      }
+
+      alert("Abre el menú del navegador (⋮) y selecciona \"Instalar aplicación\" o \"Agregar a pantalla principal\".");
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      actualizarBotonesInstalarPwa();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      actualizarBotonesInstalarPwa();
+    });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((err) => {
+          console.warn("SW PWA:", err);
+        });
+      });
+    }
 
     const CACHE_TTL_MS = 3 * 60 * 1000;
     const cacheMem = {
@@ -570,6 +654,8 @@
       rootEl.style.setProperty("--ve-acento", t.a);
       rootEl.style.setProperty("--ve-fondo", t.f);
       rootEl.style.setProperty("--ve-borde", t.b);
+
+      document.getElementById("veThemeColorMeta")?.setAttribute("content", t.p);
 
       let styleTag = document.getElementById("veTemaDinamico");
       if (!styleTag) {
@@ -897,6 +983,7 @@
 
       actualizarEtiquetasMenuTenant();
       aplicarTemaEmpresa(obtenerTemaPreferidoActual());
+      actualizarBotonesInstalarPwa();
 
       document.getElementById("userLabel").textContent = acceso.sesion.usuario || "Administrador";
       pintarMarcaEmpresa();
@@ -904,6 +991,10 @@
       document.querySelectorAll("[data-route]").forEach((btn) => {
         btn.addEventListener("click", () => abrirModulo(btn.dataset.route, { pushHistory: true }));
       });
+
+      document.getElementById("btnInstalarPwaPC")?.addEventListener("click", ejecutarInstalacionPwa);
+      document.getElementById("btnInstalarPwaMob")?.addEventListener("click", ejecutarInstalacionPwa);
+      document.getElementById("btnInstalarPwaMobTop")?.addEventListener("click", ejecutarInstalacionPwa);
 
       document.getElementById("btnAlertaVencidos").addEventListener("click", () => abrirModulo("deudores", { pushHistory: true }));
       document.getElementById("pillBcvHoy").addEventListener("click", () => {
