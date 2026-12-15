@@ -895,7 +895,12 @@ export async function mount(root, state) {
       return alert("Solo se pueden editar notas de la jornada activa sin cerrar, sin anular y sin abonos registrados.");
     }
     notaEnEdicion = n;
-    itemsEdicion = (n.items || []).map((it) => ({ ...it }));
+    itemsEdicion = (n.items || []).map((it) => {
+      const pid = it.prodId || it.id;
+      const prodCat = catalogo.find((c) => c.id === pid);
+      const costoRef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(prodCat?.costoUsd || 0);
+      return { ...it, costoUsd: costoRef };
+    });
     pagosEdicion = (n.pagos && n.pagos.length)
       ? n.pagos.map((p) => ({ ...p }))
       : [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
@@ -1105,7 +1110,16 @@ export async function mount(root, state) {
           }, { merge: true });
         }
 
-        const costoTotalUsd = Number(itemsFinales.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0).toFixed(2));
+        const itemsEnriquecidos = itemsFinales.map((it) => {
+          const pid = it.prodId || it.id;
+          const pData = prodSnaps.get(pid)?.data() || {};
+          const costoDef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(pData.costoUsd || 0);
+          return { ...it, costoUsd: costoDef };
+        });
+
+        const costoTotalUsd = Number(
+          itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0).toFixed(2)
+        );
         const utilidadUsd = Number((subtotalProdUsd - costoTotalUsd).toFixed(2));
         const saldoPendienteUsd = esCre ? restante : 0;
         const esCreditoFinal = esCre && saldoPendienteUsd > 0.01;
@@ -1114,7 +1128,7 @@ export async function mount(root, state) {
         const capCount = pagosLimpios.filter((p) => Boolean(p.comprobanteId)).length;
 
         tx.update(notaRef, {
-          items: itemsFinales,
+          items: itemsEnriquecidos,
           pagos: pagosLimpios,
           tieneCapturePago: capCount > 0,
           pagosConCaptureCount: capCount,
@@ -1626,7 +1640,9 @@ export async function mount(root, state) {
             if (!txtAb.includes(q)) continue;
           }
 
-          const monto = Number(ab.montoUsd || 0);
+          const monto = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
+            ? Number(ab.montoUsdEquivalente)
+            : Number(ab.montoUsd || 0);
           const sobre = Number(ab.sobrepagoUsd || 0);
           agregarADia(fechaAb, "abono", {
             notaId: n.id,
@@ -1699,7 +1715,7 @@ export async function mount(root, state) {
                 ${mostrarBtnEnvio ? `<button type="button" class="btn-envio-nota px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold cursor-pointer">🚚 Datos de entrega</button>` : ""}
                 ${editable ? `<button type="button" class="btn-editar-nota px-2.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-extrabold cursor-pointer">✎ Editar</button>` : ""}
                 <button type="button" class="btn-pdf-nota px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">PDF</button>
-                ${!n.anulada && !n.cierreId ? `<button type="button" class="btn-anular-nota px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">Anular</button>` : ""}
+                ${!n.anulada && !n.cierreId && !conAbonos ? `<button type="button" class="btn-anular-nota px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">Anular</button>` : ""}
               </div>
             </div>
           </div>
@@ -1801,14 +1817,15 @@ export async function mount(root, state) {
     const porDia = new Map();
 
     for (const g of gastos) {
-      const f = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "Sin fecha");
-      if (!cumpleFiltroFecha(f)) continue;
+      const fIso = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "");
+      if (!cumpleFiltroFecha(fIso)) continue;
       if (q) {
         const txt = `${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""}`.toLowerCase();
         if (!txt.includes(q)) continue;
       }
-      if (!porDia.has(f)) porDia.set(f, { fechaIso: f, items: [], totalUsd: 0 });
-      const grp = porDia.get(f);
+      const fKey = fIso || "Sin fecha";
+      if (!porDia.has(fKey)) porDia.set(fKey, { fechaIso: fKey, items: [], totalUsd: 0 });
+      const grp = porDia.get(fKey);
       grp.items.push(g);
       grp.totalUsd = Number((grp.totalUsd + Number(g.montoUsd || 0)).toFixed(2));
     }
@@ -1906,6 +1923,9 @@ export async function mount(root, state) {
     else if (e.target.closest(".btn-editar-nota")) abrirEdicionNota(nota);
     else if (e.target.closest(".btn-pdf-nota")) abrirDocumentoPDF("nota", nota, state);
     else if (e.target.closest(".btn-anular-nota")) {
+      if (tieneAbonosRegistrados(nota)) {
+        return alert("No se puede anular una nota que ya tiene abonos registrados.");
+      }
       const msgAnular = usaDobleInventario
         ? `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock de ${lblAlm}/${lblPla} y los saldos a favor aplicados.`
         : `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock al inventario y los saldos a favor aplicados.`;
@@ -1918,6 +1938,9 @@ export async function mount(root, state) {
           if (!snap.exists()) return;
           const nData = snap.data();
           if (nData.anulada || nData.cierreId) return;
+          if (tieneAbonosRegistrados(nData)) {
+            throw new Error("La nota ya tiene abonos registrados y no puede anularse.");
+          }
 
           const revertPorProd = new Map();
           for (const it of nData.items || []) {
