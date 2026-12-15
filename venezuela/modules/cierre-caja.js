@@ -385,6 +385,10 @@ export async function mount(root, state) {
       const gastoId = `GAS-${now}`;
       const fechaIso = obtenerFechaLocalIso(now);
       const fechaHoraTxt = formatearFechaHora(now);
+      const tasas = getTasaActiva(state);
+      const montoBsCalc = esMetodoBs(metodo) && tasas.bcvActiva > 0
+        ? Number((monto * tasas.bcvActiva).toFixed(2))
+        : 0;
 
       let comprobanteId = "";
       if (captureGastoDraft?.dataUrl) {
@@ -395,6 +399,7 @@ export async function mount(root, state) {
           gastoId,
           metodo,
           montoUsd: Number(monto.toFixed(2)),
+          montoBs: montoBsCalc,
           tipoArchivo: captureGastoDraft.tipo,
           nombreArchivo: captureGastoDraft.nombreArchivo,
           kb: captureGastoDraft.kb,
@@ -411,6 +416,8 @@ export async function mount(root, state) {
         categoriaId: catObj.id,
         categoriaNombre: catObj.label,
         montoUsd: Number(monto.toFixed(2)),
+        montoBs: montoBsCalc,
+        tasaBcvUsada: tasas.bcvActiva || 0,
         metodo,
         motivo,
         tieneCapture: Boolean(comprobanteId),
@@ -479,7 +486,7 @@ export async function mount(root, state) {
     return lista.sort((a, b) => (b.ts || 0) - (a.ts || 0));
   }
 
-  function calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy) {
+  function calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy, tasas) {
     const mapa = new Map();
     const asegurar = (met) => {
       const m = met || "Efectivo USD";
@@ -529,17 +536,27 @@ export async function mount(root, state) {
       });
     }
 
+    const bcvActiva = Number(tasas?.bcvActiva || 0);
     for (const g of gastosHoy) {
       const val = Number(g.montoUsd || 0);
       if (val <= 0) continue;
       const entry = asegurar(g.metodo);
+      const gastoBs = esMetodoBs(g.metodo)
+        ? (Number(g.montoBs || 0) > 0
+            ? Number(g.montoBs)
+            : (bcvActiva > 0 ? Number((val * bcvActiva).toFixed(2)) : 0))
+        : 0;
+
       entry.totalUsd = Number((entry.totalUsd - val).toFixed(2));
+      if (gastoBs > 0) {
+        entry.totalBs = Number((entry.totalBs - gastoBs).toFixed(2));
+      }
       entry.movimientos.push({
         tipo: "gasto",
         titulo: `Gasto: ${g.motivo || "Salida"}`,
         referencia: g.categoriaNombre || "",
         montoUsd: -val,
-        montoBs: 0,
+        montoBs: gastoBs > 0 ? -gastoBs : 0,
         comprobanteId: g.comprobanteId || "",
         hora: g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso)
       });
@@ -562,7 +579,7 @@ export async function mount(root, state) {
       ? `Último cierre: ${ultimoCierre.fechaHoraTxt || ultimoCierre.fechaIso || ""} (Neto: $${Number(ultimoCierre.netoCajaUsd ?? ultimoCierre.totalVentasUsd ?? 0).toFixed(2)})`
       : "Aún no se ha realizado ningún cierre de caja.";
 
-    const desglose = calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy);
+    const desglose = calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy, tasas);
 
     const ventasUsd = notasHoy.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
     const deliveriesHoyUsd = notasHoy.reduce((acc, n) => acc + Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0), 0);
@@ -605,7 +622,7 @@ export async function mount(root, state) {
                     <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${d.movimientos.length} mov.</span>
                     ${faltanCap > 0 ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900">⚠️ ${faltanCap} sin capture</span>` : ""}
                   </div>
-                  ${d.totalBs > 0 ? `<div class="font-mono-ve text-[11px] font-bold text-slate-600 mt-0.5">Bs. ${d.totalBs.toFixed(2)}</div>` : ""}
+                  ${Math.abs(d.totalBs) >= 0.01 ? `<div class="font-mono-ve text-[11px] font-bold ${d.totalBs >= 0 ? "text-slate-600" : "text-rose-700"} mt-0.5">${d.totalBs < 0 ? "-" : ""}Bs. ${Math.abs(d.totalBs).toFixed(2)}</div>` : ""}
                 </div>
                 <span class="font-mono-ve text-sm font-extrabold ${d.totalUsd >= 0 ? "text-emerald-800" : "text-rose-700"} shrink-0">
                   ${d.totalUsd < 0 ? "-" : ""}$${Math.abs(d.totalUsd).toFixed(2)}
@@ -617,7 +634,7 @@ export async function mount(root, state) {
                     <div class="min-w-0 flex-1">
                       <div class="font-bold text-slate-900 truncate">${escaparHtml(m.titulo)}</div>
                       <div class="text-[10px] text-slate-500 font-mono-ve truncate">
-                        ${escaparHtml(m.hora)}${m.referencia ? ` • Ref: ${escaparHtml(m.referencia)}` : ""}${m.montoBs > 0 ? ` • Bs. ${m.montoBs.toFixed(2)}` : ""}
+                        ${escaparHtml(m.hora)}${m.referencia ? ` • Ref: ${escaparHtml(m.referencia)}` : ""}${Math.abs(m.montoBs) >= 0.01 ? ` • ${m.montoBs < 0 ? "-" : ""}Bs. ${Math.abs(m.montoBs).toFixed(2)}` : ""}
                       </div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
@@ -665,7 +682,7 @@ export async function mount(root, state) {
               ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
             </div>
             <div class="text-[11px] text-slate-600 font-mono-ve">
-              ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong> • por ${escaparHtml(g.usuario || "Admin")}
+              ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong>${Number(g.montoBs || 0) > 0 && esMetodoBs(g.metodo) ? ` • Bs. ${Number(g.montoBs).toFixed(2)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
             </div>
           </div>
           <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
@@ -692,6 +709,7 @@ export async function mount(root, state) {
       return alert("No hay notas, abonos ni salidas abiertas en la jornada actual para cerrar.");
     }
 
+    const tasas = getTasaActiva(state);
     const totalVentas = abiertas.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
     const totalDeliveries = abiertas.reduce((acc, n) => acc + Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0), 0);
     const totalUtilidad = abiertas.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
@@ -706,7 +724,7 @@ export async function mount(root, state) {
     const totalAbonos = abonosAbiertos.filter((a) => !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor").reduce((acc, a) => acc + a.totalFisicoUsd, 0);
     const totalGastos = gastosAbiertos.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
     const netoCaja = Number((pagosVentas + totalAbonos - totalGastos).toFixed(2));
-    const desgloseArr = calcularDesgloseDetallado(abiertas, abonosAbiertos, gastosAbiertos);
+    const desgloseArr = calcularDesgloseDetallado(abiertas, abonosAbiertos, gastosAbiertos, tasas);
     const desglose = Object.fromEntries(desgloseArr.map((d) => [d.metodo, d.totalUsd]));
 
     if (!confirm(`¿Cerrar caja?\n• Notas facturadas: ${abiertas.length} ($${totalVentas.toFixed(2)}, cobros en notas: $${pagosVentas.toFixed(2)}, incl. $${totalDeliveries.toFixed(2)} entregas)\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto real en caja: $${netoCaja.toFixed(2)}`)) {
