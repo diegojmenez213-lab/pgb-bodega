@@ -106,6 +106,26 @@ function formatearTituloDia(fechaIso = "") {
   }
 }
 
+function formatearCortaFecha(fechaIso = "") {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) return fechaIso;
+  const [y, m, d] = fechaIso.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function desplazarFechaIso(baseIso, deltaDias) {
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(baseIso) ? baseIso : obtenerFechaLocalIso();
+  const dt = new Date(`${iso}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + Number(deltaDias || 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+function formatearMesEtiqueta(ym = "") {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return "Todos los meses";
+  const [y, m] = ym.split("-");
+  const meses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+  return `${meses[Number(m) - 1] || m} ${y}`;
+}
+
 function tieneAbonosRegistrados(n) {
   return (Array.isArray(n?.abonos) && n.abonos.length > 0) || Number(n?.totalAbonadoUsd || 0) > 0.01;
 }
@@ -151,18 +171,44 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <!-- Barra de filtros por fecha y buscador -->
+      <!-- Barra de filtros por fecha y buscador (selectores propios limpios) -->
       <div class="ve-card p-3 space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
           <input id="busqArchivo" type="text" placeholder="Buscar folio, cliente, RIF, ref., guía o concepto..." class="sm:col-span-5 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
-          <div class="sm:col-span-3 flex items-center gap-1.5">
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 shrink-0">Día:</label>
-            <input id="filtroDiaArchivo" type="date" class="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-bold" />
+
+          <!-- Selector propio de Día -->
+          <div id="wrapPickerDia" class="sm:col-span-3 relative">
+            <button type="button" id="btnTogglePickerDia" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
+              <span class="truncate">📅 <span id="lblPickerDia">Todos los días</span></span>
+              <span class="text-[10px] text-slate-500 shrink-0">▾</span>
+            </button>
+            <div id="popoverPickerDia" class="hidden absolute left-0 right-0 mt-1.5 p-3 rounded-2xl bg-white border border-slate-200 shadow-2xl z-40 space-y-2.5">
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="btnDiaHoy" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer">Hoy</button>
+                <button type="button" id="btnDiaAyer" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-extrabold cursor-pointer">Ayer</button>
+                <button type="button" id="btnDiaLimpiar" class="py-1.5 px-2 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer">✕</button>
+              </div>
+              <div class="flex items-center justify-between pt-1 border-t border-slate-100">
+                <button type="button" id="btnCalPrevMes" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold cursor-pointer">‹</button>
+                <span id="lblCalMesAnio" class="text-xs font-extrabold text-slate-900">---</span>
+                <button type="button" id="btnCalNextMes" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold cursor-pointer">›</button>
+              </div>
+              <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-extrabold text-slate-400">
+                <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
+              </div>
+              <div id="grillaDiasCalendario" class="grid grid-cols-7 gap-1 text-center"></div>
+            </div>
           </div>
-          <div class="sm:col-span-3 flex items-center gap-1.5">
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 shrink-0">Mes:</label>
-            <input id="filtroMesArchivo" type="month" class="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-bold" />
+
+          <!-- Selector propio de Mes -->
+          <div id="wrapPickerMes" class="sm:col-span-3 relative">
+            <button type="button" id="btnTogglePickerMes" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
+              <span class="truncate">🗓 <span id="lblPickerMes">Todos los meses</span></span>
+              <span class="text-[10px] text-slate-500 shrink-0">▾</span>
+            </button>
+            <div id="popoverPickerMes" class="hidden absolute left-0 right-0 mt-1.5 p-2 rounded-2xl bg-white border border-slate-200 shadow-2xl z-40 max-h-60 overflow-y-auto space-y-1"></div>
           </div>
+
           <button id="btnLimpiarFechasArchivo" type="button" class="sm:col-span-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer">
             Todo
           </button>
@@ -273,31 +319,42 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 1: Gestión de Guía y Envío Nacional / Delivery -->
+    <!-- Modal 1: Ficha / Registro de Datos de Entrega (separada de la Nota de Entrega) -->
     <div id="modalGestionEnvio" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div>
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Logística y Tracking</div>
-            <h3 id="titModalEnvio" class="text-sm font-extrabold text-slate-950">Envío Nota #---</h3>
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div id="logoFichaEntrega" class="w-9 h-9 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0 overflow-hidden">VE</div>
+            <div class="min-w-0">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Datos de Entrega (Registro Interno)</div>
+              <h3 id="titModalEnvio" class="text-sm font-extrabold text-slate-950 truncate">Envío Nota #---</h3>
+            </div>
           </div>
-          <button type="button" id="btnCerrarModalEnvio" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+          <button type="button" id="btnCerrarModalEnvio" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
 
         <form id="formGestionEnvio" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Tipo de Entrega</label>
-              <select id="envTipo" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold">
-                <option value="nacional">🚚 Envío Nacional</option>
-                <option value="delivery">🛵 Delivery Local</option>
-              </select>
+              <div class="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
+                <button type="button" data-envtipo="nacional" class="btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer">Nacional</button>
+                <button type="button" data-envtipo="delivery" class="btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">Delivery</button>
+              </div>
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Agencia / Courier</label>
-              <select id="envAgencia" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-extrabold">
-                ${AGENCIAS_ENVIO.map((ag) => `<option value="${ag}">${ag}</option>`).join("")}
-              </select>
+              <div id="wrapModalEnvAgencia" class="relative">
+                <button type="button" id="btnToggleModalEnvAgencia" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1 cursor-pointer">
+                  <span id="lblModalEnvAgencia">MRW</span>
+                  <span class="text-[10px] text-slate-500">▾</span>
+                </button>
+                <div id="menuModalEnvAgencia" class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 overflow-hidden divide-y divide-slate-100">
+                  ${AGENCIAS_ENVIO.map((ag) => `
+                    <button type="button" data-envag="${ag}" class="btn-pick-modal-envag w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-indigo-50 cursor-pointer">${ag}</button>
+                  `).join("")}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -324,19 +381,19 @@ export async function mount(root, state) {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modalidad Flete</label>
-              <select id="envModalidad" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold">
-                <option value="cod">Cobro a Destino (COD)</option>
-                <option value="prepagado">Flete Prepagado</option>
-                <option value="incluido">Incluido / Cortesía</option>
-              </select>
+              <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+                <button type="button" data-envmod="cod" class="btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold bg-slate-900 text-white cursor-pointer">COD</button>
+                <button type="button" data-envmod="prepagado" class="btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">Prepagado</button>
+                <button type="button" data-envmod="incluido" class="btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">Incluido</button>
+              </div>
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Estado del Despacho</label>
-              <select id="envEstado" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-extrabold">
-                <option value="por_despachar">⏳ Por despachar</option>
-                <option value="enviado">🚚 Enviado / En tránsito</option>
-                <option value="entregado">✅ Entregado al cliente</option>
-              </select>
+              <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+                <button type="button" data-envest="por_despachar" class="btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold bg-amber-600 text-white cursor-pointer">Pendiente</button>
+                <button type="button" data-envest="enviado" class="btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">Enviado</button>
+                <button type="button" data-envest="entregado" class="btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">Entregado</button>
+              </div>
             </div>
           </div>
 
@@ -347,15 +404,20 @@ export async function mount(root, state) {
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
-            <button type="button" id="btnCopiarDatosEnvio" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold cursor-pointer">
-              📋 Copiar para WhatsApp
-            </button>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" id="btnGenerarPdfEntrega" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold cursor-pointer">
+                📄 Generar PDF Entrega
+              </button>
+              <button type="button" id="btnCopiarDatosEnvio" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold cursor-pointer">
+                📋 Copiar
+              </button>
+            </div>
             <div class="flex items-center gap-2">
               <button type="button" id="btnCancelarModalEnvio" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer">
                 Cerrar
               </button>
               <button id="btnGuardarEnvio" type="submit" class="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold cursor-pointer">
-                ✓ Guardar Envío
+                ✓ Guardar
               </button>
             </div>
           </div>
@@ -407,6 +469,10 @@ export async function mount(root, state) {
 
   let tabActual = "ventas";
   let filtroRapido = "todas";
+  let filtroDiaIso = "";
+  let filtroMesYm = "";
+  let calMesActual = obtenerFechaLocalIso().slice(0, 7);
+
   let notas = [];
   let catalogo = [];
   let gastos = [];
@@ -418,16 +484,168 @@ export async function mount(root, state) {
   let modoExcedenteEdit = "vuelto";
   let guardandoEdicion = false;
   let notaEnvioActivo = null;
+  let envTipoDraft = "nacional";
+  let envAgenciaDraft = "MRW";
+  let envModalidadDraft = "cod";
+  let envEstadoDraft = "por_despachar";
   let notaCapturesActiva = null;
   const cacheComprobantes = new Map();
 
   const contEl = root.querySelector("#contenidoArchivo");
   const busqEl = root.querySelector("#busqArchivo");
-  const diaEl = root.querySelector("#filtroDiaArchivo");
-  const mesEl = root.querySelector("#filtroMesArchivo");
+  const popoverDia = root.querySelector("#popoverPickerDia");
+  const popoverMes = root.querySelector("#popoverPickerMes");
   const modalEnvio = root.querySelector("#modalGestionEnvio");
   const modalCaptures = root.querySelector("#modalCapturesNota");
   const modalVisorSimple = root.querySelector("#modalVisorSimple");
+
+  function actualizarEtiquetasFechaUI() {
+    const lblDia = root.querySelector("#lblPickerDia");
+    const lblMes = root.querySelector("#lblPickerMes");
+    if (lblDia) {
+      lblDia.textContent = filtroDiaIso ? formatearCortaFecha(filtroDiaIso) : "Todos los días";
+    }
+    if (lblMes) {
+      lblMes.textContent = filtroMesYm ? formatearMesEtiqueta(filtroMesYm) : "Todos los meses";
+    }
+  }
+
+  function renderCalendarioDias() {
+    const [anioStr, mesStr] = calMesActual.split("-");
+    const anio = Number(anioStr) || 2026;
+    const mesIdx = (Number(mesStr) || 1) - 1;
+    const mesesLargos = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+    const lblMesAnio = root.querySelector("#lblCalMesAnio");
+    if (lblMesAnio) lblMesAnio.textContent = `${mesesLargos[mesIdx]} ${anio}`;
+
+    const primerDia = new Date(Date.UTC(anio, mesIdx, 1));
+    const offsetLunes = (primerDia.getUTCDay() + 6) % 7;
+    const diasEnMes = new Date(Date.UTC(anio, mesIdx + 1, 0)).getUTCDate();
+    const hoyIso = obtenerFechaLocalIso();
+
+    const celdas = [];
+    for (let i = 0; i < offsetLunes; i++) {
+      celdas.push(`<span></span>`);
+    }
+    for (let d = 1; d <= diasEnMes; d++) {
+      const iso = `${anio}-${String(mesIdx + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const esSel = filtroDiaIso === iso;
+      const esHoy = hoyIso === iso;
+      const cls = esSel
+        ? "bg-slate-950 text-white font-extrabold"
+        : (esHoy ? "bg-emerald-50 border border-emerald-400 text-emerald-900 font-extrabold" : "hover:bg-slate-100 text-slate-800 font-bold");
+      celdas.push(`<button type="button" data-caliso="${iso}" class="btn-pick-cal-dia h-7 rounded-lg text-[11px] font-mono-ve cursor-pointer ${cls}">${d}</button>`);
+    }
+    root.querySelector("#grillaDiasCalendario").innerHTML = celdas.join("");
+  }
+
+  function renderListaMeses() {
+    const mesesSet = new Set([obtenerFechaLocalIso().slice(0, 7)]);
+    for (const n of notas) {
+      const f = n.fechaIso || (n.creadoTs ? obtenerFechaLocalIso(n.creadoTs) : "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(f)) mesesSet.add(f.slice(0, 7));
+    }
+    for (const g of gastos) {
+      const f = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(f)) mesesSet.add(f.slice(0, 7));
+    }
+    for (const ci of cierres) {
+      const f = ci.fechaIso || (ci.cerradoTs ? obtenerFechaLocalIso(ci.cerradoTs) : "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(f)) mesesSet.add(f.slice(0, 7));
+    }
+
+    const ordenados = Array.from(mesesSet).sort((a, b) => b.localeCompare(a));
+    popoverMes.innerHTML =
+      `<button type="button" data-pickym="" class="btn-pick-mes w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${!filtroMesYm ? "bg-slate-950 text-white" : "hover:bg-slate-100 text-slate-800"}">Todos los meses</button>` +
+      ordenados.map((ym) => {
+        const act = filtroMesYm === ym;
+        return `<button type="button" data-pickym="${ym}" class="btn-pick-mes w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer flex items-center justify-between ${act ? "bg-slate-950 text-white" : "hover:bg-slate-100 text-slate-800"}"><span>${escaparHtml(formatearMesEtiqueta(ym))}</span><span class="font-mono-ve text-[10px] opacity-70">${ym}</span></button>`;
+      }).join("");
+  }
+
+  root.querySelector("#btnTogglePickerDia").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const vaAAbrir = popoverDia.classList.contains("hidden");
+    popoverMes.classList.add("hidden");
+    popoverDia.classList.toggle("hidden", !vaAAbrir);
+    if (vaAAbrir) {
+      calMesActual = (filtroDiaIso || obtenerFechaLocalIso()).slice(0, 7);
+      renderCalendarioDias();
+    }
+  });
+
+  root.querySelector("#btnTogglePickerMes").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const vaAAbrir = popoverMes.classList.contains("hidden");
+    popoverDia.classList.add("hidden");
+    popoverMes.classList.toggle("hidden", !vaAAbrir);
+    if (vaAAbrir) renderListaMeses();
+  });
+
+  root.querySelector("#btnDiaHoy").addEventListener("click", () => {
+    filtroDiaIso = obtenerFechaLocalIso();
+    filtroMesYm = "";
+    popoverDia.classList.add("hidden");
+    actualizarEtiquetasFechaUI();
+    render();
+  });
+
+  root.querySelector("#btnDiaAyer").addEventListener("click", () => {
+    filtroDiaIso = desplazarFechaIso(obtenerFechaLocalIso(), -1);
+    filtroMesYm = "";
+    popoverDia.classList.add("hidden");
+    actualizarEtiquetasFechaUI();
+    render();
+  });
+
+  root.querySelector("#btnDiaLimpiar").addEventListener("click", () => {
+    filtroDiaIso = "";
+    popoverDia.classList.add("hidden");
+    actualizarEtiquetasFechaUI();
+    render();
+  });
+
+  root.querySelector("#btnCalPrevMes").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const [y, m] = calMesActual.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, (m || 1) - 2, 1));
+    calMesActual = dt.toISOString().slice(0, 7);
+    renderCalendarioDias();
+  });
+
+  root.querySelector("#btnCalNextMes").addEventListener("click", (e) => {
+    e.stopPropagation();
+    const [y, m] = calMesActual.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m || 1, 1));
+    calMesActual = dt.toISOString().slice(0, 7);
+    renderCalendarioDias();
+  });
+
+  root.querySelector("#grillaDiasCalendario").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-pick-cal-dia");
+    if (!btn) return;
+    filtroDiaIso = btn.dataset.caliso || "";
+    filtroMesYm = "";
+    popoverDia.classList.add("hidden");
+    actualizarEtiquetasFechaUI();
+    render();
+  });
+
+  popoverMes.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-pick-mes");
+    if (!btn) return;
+    filtroMesYm = btn.dataset.pickym || "";
+    if (filtroMesYm) filtroDiaIso = "";
+    popoverMes.classList.add("hidden");
+    actualizarEtiquetasFechaUI();
+    render();
+  });
+
+  root.addEventListener("click", (e) => {
+    if (!e.target.closest("#wrapPickerDia")) popoverDia.classList.add("hidden");
+    if (!e.target.closest("#wrapPickerMes")) popoverMes.classList.add("hidden");
+    if (!e.target.closest("#wrapModalEnvAgencia")) root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
+  });
 
   root.querySelector("#btnCerrarVisorSimple").addEventListener("click", () => {
     modalVisorSimple.classList.add("hidden");
@@ -467,10 +685,8 @@ export async function mount(root, state) {
   }
 
   function cumpleFiltroFecha(fechaIso = "") {
-    const dia = diaEl.value;
-    const mes = mesEl.value;
-    if (dia) return fechaIso === dia;
-    if (mes) return String(fechaIso || "").startsWith(mes);
+    if (filtroDiaIso) return fechaIso === filtroDiaIso;
+    if (filtroMesYm) return String(fechaIso || "").startsWith(filtroMesYm);
     return true;
   }
 
@@ -1064,56 +1280,221 @@ export async function mount(root, state) {
     }
   });
 
+  function actualizarControlesModalEnvioUI() {
+    root.querySelectorAll(".btn-pick-envtipo").forEach((b) => {
+      const act = b.dataset.envtipo === envTipoDraft;
+      b.className = act
+        ? "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer"
+        : "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer";
+    });
+    const lblAg = root.querySelector("#lblModalEnvAgencia");
+    if (lblAg) lblAg.textContent = envAgenciaDraft;
+
+    root.querySelectorAll(".btn-pick-envmod").forEach((b) => {
+      const act = b.dataset.envmod === envModalidadDraft;
+      b.className = act
+        ? "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold bg-slate-900 text-white cursor-pointer"
+        : "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer";
+    });
+
+    root.querySelectorAll(".btn-pick-envest").forEach((b) => {
+      const act = b.dataset.envest === envEstadoDraft;
+      const clsAct = envEstadoDraft === "entregado"
+        ? "bg-emerald-700 text-white"
+        : (envEstadoDraft === "enviado" ? "bg-indigo-700 text-white" : "bg-amber-600 text-white");
+      b.className = act
+        ? `btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold ${clsAct} cursor-pointer`
+        : "btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer";
+    });
+  }
+
+  function pintarLogoFichaEntrega() {
+    const emp = state.empresa || {};
+    const nombre = emp.nombre || state.sesion?.nombreEmpresa || "VE";
+    const logo = emp.logoPlataformaBase64 || emp.logoBase64 || emp.logoUrl || "";
+    const slot = root.querySelector("#logoFichaEntrega");
+    if (!slot) return;
+    if (logo) {
+      slot.className = "w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden";
+      slot.innerHTML = `<img src="${logo}" alt="Logo" class="w-full h-full object-contain" />`;
+    } else {
+      slot.className = "w-9 h-9 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0";
+      slot.textContent = String(nombre).trim().slice(0, 2).toUpperCase() || "VE";
+    }
+  }
+
   function abrirModalEnvio(n) {
     notaEnvioActivo = n;
     const env = n.envio || {};
-    root.querySelector("#titModalEnvio").textContent = `Envío Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`;
-    root.querySelector("#envTipo").value = env.tipo === "delivery" ? "delivery" : "nacional";
-    root.querySelector("#envAgencia").value = env.agencia && AGENCIAS_ENVIO.includes(env.agencia) ? env.agencia : (env.tipo === "delivery" ? "Delivery Local" : "MRW");
+    pintarLogoFichaEntrega();
+    root.querySelector("#titModalEnvio").textContent = `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`;
+    envTipoDraft = env.tipo === "delivery" ? "delivery" : "nacional";
+    envAgenciaDraft = env.agencia && AGENCIAS_ENVIO.includes(env.agencia)
+      ? env.agencia
+      : (envTipoDraft === "delivery" ? "Delivery Local" : "MRW");
+    envModalidadDraft = env.modalidadPagoEnvio || "cod";
+    envEstadoDraft = env.estadoEnvio || (env.guia ? "enviado" : "por_despachar");
+
     root.querySelector("#envDestino").value = env.destino || "";
     root.querySelector("#envDestinatario").value = env.destinatario || n.cliente?.nombre || "";
     root.querySelector("#envCedula").value = env.cedulaDestinatario || (n.cliente?.documento !== "V-00000000" ? n.cliente?.documento || "" : "");
     root.querySelector("#envTelefono").value = env.telefono || "";
-    root.querySelector("#envModalidad").value = env.modalidadPagoEnvio || "cod";
-    root.querySelector("#envEstado").value = env.estadoEnvio || (env.guia ? "enviado" : "por_despachar");
     root.querySelector("#envGuia").value = env.guia || "";
+    actualizarControlesModalEnvioUI();
     modalEnvio.classList.remove("hidden");
   }
 
   function cerrarModalEnvio() {
     notaEnvioActivo = null;
+    root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
     modalEnvio.classList.add("hidden");
   }
 
   root.querySelector("#btnCerrarModalEnvio").addEventListener("click", cerrarModalEnvio);
   root.querySelector("#btnCancelarModalEnvio").addEventListener("click", cerrarModalEnvio);
   modalEnvio.addEventListener("click", (e) => { if (e.target === modalEnvio) cerrarModalEnvio(); });
-  root.querySelector("#envTipo").addEventListener("change", (e) => {
-    if (e.target.value === "delivery") root.querySelector("#envAgencia").value = "Delivery Local";
-    else if (root.querySelector("#envAgencia").value === "Delivery Local") root.querySelector("#envAgencia").value = "MRW";
+
+  root.querySelectorAll(".btn-pick-envtipo").forEach((b) => {
+    b.addEventListener("click", () => {
+      envTipoDraft = b.dataset.envtipo || "nacional";
+      if (envTipoDraft === "delivery") envAgenciaDraft = "Delivery Local";
+      else if (envAgenciaDraft === "Delivery Local") envAgenciaDraft = "MRW";
+      actualizarControlesModalEnvioUI();
+    });
+  });
+
+  root.querySelector("#btnToggleModalEnvAgencia").addEventListener("click", (e) => {
+    e.stopPropagation();
+    root.querySelector("#menuModalEnvAgencia")?.classList.toggle("hidden");
+  });
+
+  root.querySelector("#menuModalEnvAgencia").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-pick-modal-envag");
+    if (!btn) return;
+    envAgenciaDraft = btn.dataset.envag || "MRW";
+    if (envAgenciaDraft === "Delivery Local") envTipoDraft = "delivery";
+    else envTipoDraft = "nacional";
+    root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
+    actualizarControlesModalEnvioUI();
+  });
+
+  root.querySelectorAll(".btn-pick-envmod").forEach((b) => {
+    b.addEventListener("click", () => {
+      envModalidadDraft = b.dataset.envmod || "cod";
+      actualizarControlesModalEnvioUI();
+    });
+  });
+
+  root.querySelectorAll(".btn-pick-envest").forEach((b) => {
+    b.addEventListener("click", () => {
+      envEstadoDraft = b.dataset.envest || "por_despachar";
+      actualizarControlesModalEnvioUI();
+    });
+  });
+
+  function construirTextoFichaEntrega() {
+    const empNombre = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Empresa";
+    const empRif = state.empresa?.rif || "";
+    const agencia = envAgenciaDraft;
+    const destino = root.querySelector("#envDestino").value.trim();
+    const dest = root.querySelector("#envDestinatario").value.trim();
+    const ced = root.querySelector("#envCedula").value.trim().toUpperCase();
+    const tel = root.querySelector("#envTelefono").value.trim();
+    const guia = root.querySelector("#envGuia").value.trim().toUpperCase();
+    const modTxt = envModalidadDraft === "cod" ? "Cobro a Destino (COD)" : (envModalidadDraft === "prepagado" ? "Flete Prepagado" : "Incluido");
+    const estTxt = envEstadoDraft === "entregado" ? "Entregado" : (envEstadoDraft === "enviado" ? "Enviado" : "Por despachar");
+    const montoEnv = Number(notaEnvioActivo?.envio?.montoEnvioUsd ?? notaEnvioActivo?.montoEnvioUsd ?? 0);
+
+    return {
+      empNombre,
+      empRif,
+      folio: notaEnvioActivo?.folio || notaEnvioActivo?.id || "---",
+      cliente: notaEnvioActivo?.cliente?.nombre || "Cliente",
+      agencia,
+      destino: destino || "---",
+      destinatario: dest || "---",
+      cedula: ced || "---",
+      telefono: tel || "---",
+      modTxt,
+      estTxt,
+      guia: guia || "Pendiente",
+      montoEnv
+    };
+  }
+
+  root.querySelector("#btnGenerarPdfEntrega").addEventListener("click", () => {
+    if (!notaEnvioActivo) return;
+    const d = construirTextoFichaEntrega();
+    const logo = state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
+    const win = window.open("", "_blank", "width=760,height=640");
+    if (!win) return alert("Permite las ventanas emergentes para generar el PDF de entrega.");
+
+    win.document.write(`
+      <!DOCTYPE html>
+      <html lang="es">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Ficha de Entrega • Nota #${escaparHtml(d.folio)}</title>
+        <style>
+          body { font-family: Arial, sans-serif; color: #0f172a; padding: 28px; max-width: 680px; margin: 0 auto; }
+          .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 20px; }
+          .brand { display: flex; align-items: center; gap: 12px; }
+          .brand img { height: 48px; width: auto; object-fit: contain; }
+          .title { font-size: 18px; font-weight: 800; }
+          .sub { font-size: 12px; color: #475569; }
+          .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+          .box { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; background: #f8fafc; }
+          .lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; margin-bottom: 4px; }
+          .val { font-size: 13px; font-weight: 700; color: #0f172a; }
+          .guia { border: 2px solid #0f172a; border-radius: 10px; padding: 12px; text-align: center; font-family: monospace; font-size: 16px; font-weight: 800; margin-top: 10px; }
+          @media print { .no-print { display: none; } }
+        </style>
+      </head>
+      <body>
+        <div class="no-print" style="margin-bottom:14px;text-align:right;">
+          <button onclick="window.print()" style="padding:8px 14px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;">Imprimir / Guardar PDF</button>
+        </div>
+        <div class="hdr">
+          <div class="brand">
+            ${logo ? `<img src="${logo}" alt="Logo" />` : ""}
+            <div>
+              <div class="title">${escaparHtml(d.empNombre)}</div>
+              <div class="sub">${escaparHtml(d.empRif)}</div>
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11px;font-weight:800;color:#4338ca;text-transform:uppercase;">Registro de Entrega</div>
+            <div style="font-size:16px;font-weight:800;">Nota #${escaparHtml(d.folio)}</div>
+          </div>
+        </div>
+        <div class="grid">
+          <div class="box"><div class="lbl">Agencia / Tipo</div><div class="val">${escaparHtml(d.agencia)} (${escaparHtml(d.estTxt)})</div></div>
+          <div class="box"><div class="lbl">Modalidad Flete</div><div class="val">${escaparHtml(d.modTxt)}${d.montoEnv > 0 ? ` — $${d.montoEnv.toFixed(2)}` : ""}</div></div>
+          <div class="box"><div class="lbl">Quien Recibe</div><div class="val">${escaparHtml(d.destinatario)}</div></div>
+          <div class="box"><div class="lbl">Cédula / RIF y Teléfono</div><div class="val">${escaparHtml(d.cedula)} • ${escaparHtml(d.telefono)}</div></div>
+        </div>
+        <div class="box"><div class="lbl">Destino / Oficina / Dirección</div><div class="val">${escaparHtml(d.destino)}</div></div>
+        <div class="guia">GUÍA / TRACKING: ${escaparHtml(d.guia)}</div>
+      </body>
+      </html>
+    `);
+    win.document.close();
   });
 
   root.querySelector("#btnCopiarDatosEnvio").addEventListener("click", async () => {
     if (!notaEnvioActivo) return;
-    const agencia = root.querySelector("#envAgencia").value;
-    const destino = root.querySelector("#envDestino").value.trim();
-    const dest = root.querySelector("#envDestinatario").value.trim();
-    const ced = root.querySelector("#envCedula").value.trim();
-    const tel = root.querySelector("#envTelefono").value.trim();
-    const guia = root.querySelector("#envGuia").value.trim().toUpperCase();
-    const mod = root.querySelector("#envModalidad").value;
-    const modTxt = mod === "cod" ? "Cobro a Destino (COD)" : (mod === "prepagado" ? "Flete Prepagado" : "Incluido");
+    const d = construirTextoFichaEntrega();
     const texto = [
-      `*Datos de Envío • Nota #${notaEnvioActivo.folio || notaEnvioActivo.id}*`,
-      `• Agencia: ${agencia}`,
-      `• Destino: ${destino || "---"}`,
-      `• Recibe: ${dest || "---"}${ced ? ` (${ced})` : ""}`,
-      tel ? `• Teléfono: ${tel}` : "",
-      `• Modalidad: ${modTxt}`,
-      guia ? `• *N° de Guía:* ${guia}` : "• *N° de Guía:* Pendiente por asignar"
-    ].filter(Boolean).join("\n");
-    try { await navigator.clipboard.writeText(texto); alert("✓ Datos de envío copiados."); }
-    catch { prompt("Copia los datos del envío:", texto); }
+      `*${d.empNombre} • Entrega Nota #${d.folio}*`,
+      `• Agencia: ${d.agencia}`,
+      `• Destino: ${d.destino}`,
+      `• Recibe: ${d.destinatario} (${d.cedula})`,
+      `• Teléfono: ${d.telefono}`,
+      `• Modalidad: ${d.modTxt}`,
+      `• N° de Guía: ${d.guia}`
+    ].join("\n");
+    try { await navigator.clipboard.writeText(texto); alert("✓ Datos de entrega copiados."); }
+    catch { prompt("Copia los datos de entrega:", texto); }
   });
 
   root.querySelector("#formGestionEnvio").addEventListener("submit", async (e) => {
@@ -1121,17 +1502,17 @@ export async function mount(root, state) {
     if (!notaEnvioActivo) return;
     const btn = root.querySelector("#btnGuardarEnvio");
     const guia = root.querySelector("#envGuia").value.trim().toUpperCase();
-    let estadoEnvio = root.querySelector("#envEstado").value;
+    let estadoEnvio = envEstadoDraft;
     if (guia && estadoEnvio === "por_despachar") estadoEnvio = "enviado";
 
     const nuevoEnvio = {
-      tipo: root.querySelector("#envTipo").value,
-      agencia: root.querySelector("#envAgencia").value,
+      tipo: envTipoDraft,
+      agencia: envAgenciaDraft,
       destino: root.querySelector("#envDestino").value.trim(),
       destinatario: root.querySelector("#envDestinatario").value.trim(),
       cedulaDestinatario: root.querySelector("#envCedula").value.trim().toUpperCase(),
       telefono: root.querySelector("#envTelefono").value.trim(),
-      modalidadPagoEnvio: root.querySelector("#envModalidad").value,
+      modalidadPagoEnvio: envModalidadDraft,
       montoEnvioUsd: Number(notaEnvioActivo.envio?.montoEnvioUsd ?? notaEnvioActivo.montoEnvioUsd ?? 0),
       guia,
       estadoEnvio,
@@ -1150,7 +1531,7 @@ export async function mount(root, state) {
       alert("Error guardando envío: " + err.message);
     } finally {
       btn.disabled = false;
-      btn.textContent = "✓ Guardar Envío";
+      btn.textContent = "✓ Guardar";
     }
   });
 
@@ -1235,7 +1616,7 @@ export async function mount(root, state) {
     }
 
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => {
-      const abierto = dIdx < 2 || Boolean(diaEl.value) || Boolean(q);
+      const abierto = dIdx < 2 || Boolean(filtroDiaIso) || Boolean(q);
       const notasHtml = dia.notas.map((n) => {
         const editable = esEditableHoy(n);
         const conAbonos = tieneAbonosRegistrados(n);
@@ -1245,25 +1626,7 @@ export async function mount(root, state) {
         const mostrarBtnEnvio = !n.anulada && (esEnviosActivos || Boolean(env));
         const monCred = n.monedaCredito || "USDT";
         const simMon = simboloMonedaDeuda(monCred);
-
-        let bloqueEnvioHtml = "";
-        if (env) {
-          const badgeEstado = env.estadoEnvio === "entregado"
-            ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">✓ Entregado</span>`
-            : (env.guia || env.estadoEnvio === "enviado"
-                ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900">🚚 Enviado</span>`
-                : `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ Por despachar</span>`);
-          const badgeGuia = env.guia
-            ? `<span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">Guía: ${escaparHtml(env.guia)}</span>`
-            : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700">Sin guía</span>`;
-          bloqueEnvioHtml = `
-            <div class="p-2 rounded-xl bg-indigo-50/60 border border-indigo-200 text-[11px] flex flex-wrap items-center gap-1.5">
-              <span class="font-extrabold text-indigo-950">${env.tipo === "nacional" ? "🚚" : "🛵"} ${escaparHtml(env.agencia || "Envío")}</span>
-              ${badgeEstado}${badgeGuia}
-              <span class="text-slate-700 font-semibold truncate">• ${escaparHtml(env.destino || "---")} (${escaparHtml(env.destinatario || "---")})</span>
-            </div>
-          `;
-        }
+        const montoEnvioNota = Number(env?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0);
 
         return `
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 ${n.anulada ? "opacity-60" : ""}" data-nid="${n.id}">
@@ -1279,6 +1642,7 @@ export async function mount(root, state) {
                   ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01
                     ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Pendiente: ${simMon}${Number(n.saldoPendienteUsd).toFixed(2)} (${escaparHtml(labelMonedaDeuda(monCred))})</span>`
                     : ""}
+                  ${env ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">${env.tipo === "nacional" ? "🚚" : "🛵"} ${escaparHtml(env.agencia || "Entrega")}${env.guia ? ` • Guía ${escaparHtml(env.guia)}` : ""}${montoEnvioNota > 0 ? ` (+$${montoEnvioNota.toFixed(2)})` : ""}</span>` : ""}
                 </div>
                 <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(n.cliente?.nombre || "Consumidor Final")} (${escaparHtml(n.cliente?.documento || "---")})</div>
               </div>
@@ -1293,13 +1657,12 @@ export async function mount(root, state) {
                     ${capInfo.estado === "con_capture" ? "📎 Comprobante" : "+ Comprobante"}
                   </button>
                 ` : ""}
-                ${mostrarBtnEnvio ? `<button type="button" class="btn-envio-nota px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold cursor-pointer">📦 ${env?.guia ? "Guía" : "Envío"}</button>` : ""}
+                ${mostrarBtnEnvio ? `<button type="button" class="btn-envio-nota px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold cursor-pointer">🚚 Datos de entrega</button>` : ""}
                 ${editable ? `<button type="button" class="btn-editar-nota px-2.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-extrabold cursor-pointer">✎ Editar</button>` : ""}
                 <button type="button" class="btn-pdf-nota px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">PDF</button>
                 ${!n.anulada && !n.cierreId ? `<button type="button" class="btn-anular-nota px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">Anular</button>` : ""}
               </div>
             </div>
-            ${bloqueEnvioHtml}
           </div>
         `;
       }).join("");
@@ -1418,7 +1781,7 @@ export async function mount(root, state) {
     }
 
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => `
-      <details class="ve-card p-3.5" ${dIdx < 2 || diaEl.value ? "open" : ""}>
+      <details class="ve-card p-3.5" ${dIdx < 2 || filtroDiaIso ? "open" : ""}>
         <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
           <div>
             <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
@@ -1449,6 +1812,7 @@ export async function mount(root, state) {
 
   function render() {
     if (!root.isConnected) return;
+    actualizarEtiquetasFechaUI();
     root.querySelector("#barraFiltrosRapidos").classList.toggle("hidden", tabActual !== "ventas");
     if (tabActual === "ventas") renderVentasYAbonos();
     else if (tabActual === "cierres") renderCierres();
@@ -1481,12 +1845,12 @@ export async function mount(root, state) {
     render();
   });
 
-  diaEl.addEventListener("change", () => { if (diaEl.value) mesEl.value = ""; render(); });
-  mesEl.addEventListener("change", () => { if (mesEl.value) diaEl.value = ""; render(); });
   root.querySelector("#btnLimpiarFechasArchivo").addEventListener("click", () => {
-    diaEl.value = "";
-    mesEl.value = "";
+    filtroDiaIso = "";
+    filtroMesYm = "";
     busqEl.value = "";
+    popoverDia.classList.add("hidden");
+    popoverMes.classList.add("hidden");
     render();
   });
   busqEl.addEventListener("input", render);
