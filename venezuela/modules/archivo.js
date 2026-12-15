@@ -41,6 +41,16 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function labelMonedaDeuda(mon = "USDT") {
+  if (mon === "USD_BCV") return "USD BCV";
+  if (mon === "EUR_BCV") return "EUR BCV";
+  return "USDT";
+}
+
+function simboloMonedaDeuda(mon = "USDT") {
+  return mon === "EUR_BCV" ? "€" : "$";
+}
+
 function formatearEntradaMoneda(inputEl) {
   const digitos = String(inputEl.value || "").replace(/\D/g, "");
   const centavos = parseInt(digitos || "0", 10);
@@ -419,7 +429,6 @@ export async function mount(root, state) {
   const modalCaptures = root.querySelector("#modalCapturesNota");
   const modalVisorSimple = root.querySelector("#modalVisorSimple");
 
-  /* ===== Visor simple (Abonos y Gastos) ===== */
   root.querySelector("#btnCerrarVisorSimple").addEventListener("click", () => {
     modalVisorSimple.classList.add("hidden");
   });
@@ -457,7 +466,6 @@ export async function mount(root, state) {
     }
   }
 
-  /* ===== Helpers de fecha y estado ===== */
   function cumpleFiltroFecha(fechaIso = "") {
     const dia = diaEl.value;
     const mes = mesEl.value;
@@ -501,7 +509,6 @@ export async function mount(root, state) {
     };
   }
 
-  /* ===== Edición de nota en jornada activa ===== */
   function calcularResumenEdicion() {
     const subtotalProdUsd = Number(
       itemsEdicion.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.precioUsd || 0), 0).toFixed(2)
@@ -700,6 +707,7 @@ export async function mount(root, state) {
     const idx = Number(row.dataset.epidx);
     if (e.target.classList.contains("inp-epmonto")) {
       pagosEdicion[idx].montoUsd = formatearEntradaMoneda(e.target);
+      pagosEdicion[idx].montoBsManual = false;
       calcularResumenEdicion();
     } else if (e.target.classList.contains("inp-epref")) {
       pagosEdicion[idx].referencia = e.target.value.trim();
@@ -741,16 +749,20 @@ export async function mount(root, state) {
 
     let pagosLimpios = pagosEdicion
       .filter((p) => Number(p.montoUsd) > 0 || Boolean(p.comprobanteId))
-      .map((p) => ({
-        metodo: p.metodo,
-        montoUsd: Number(Number(p.montoUsd || 0).toFixed(2)),
-        montoBs: Number(p.montoBs || (tasa ? (Number(p.montoUsd || 0) * tasa) : 0)).toFixed ? Number(Number(p.montoBs || (tasa ? Number(p.montoUsd || 0) * tasa : 0)).toFixed(2)) : 0,
-        referencia: String(p.referencia || "").trim(),
-        tieneCapture: Boolean(p.tieneCapture || p.comprobanteId),
-        comprobanteId: p.comprobanteId || "",
-        captureTipo: p.captureTipo || "",
-        captureNombre: p.captureNombre || ""
-      }));
+      .map((p) => {
+        const usd = Number(Number(p.montoUsd || 0).toFixed(2));
+        const bsCalc = tasa > 0 ? Number((usd * tasa).toFixed(2)) : Number(p.montoBs || 0);
+        return {
+          metodo: p.metodo,
+          montoUsd: usd,
+          montoBs: bsCalc,
+          referencia: String(p.referencia || "").trim(),
+          tieneCapture: Boolean(p.tieneCapture || p.comprobanteId),
+          comprobanteId: p.comprobanteId || "",
+          captureTipo: p.captureTipo || "",
+          captureNombre: p.captureNombre || ""
+        };
+      });
 
     const vueltoEntregadoUsd = excedente > 0.01 && modoExcedenteEdit === "vuelto" ? excedente : 0;
     const sobrepagoNuevo = excedente > 0.01 && modoExcedenteEdit === "favor" && esClienteReal ? excedente : 0;
@@ -767,6 +779,7 @@ export async function mount(root, state) {
         const desc = Math.min(pagosLimpios[i].montoUsd, porRestar);
         pagosLimpios[i].recibidoUsd = pagosLimpios[i].montoUsd;
         pagosLimpios[i].montoUsd = Number((pagosLimpios[i].montoUsd - desc).toFixed(2));
+        if (tasa > 0) pagosLimpios[i].montoBs = Number((pagosLimpios[i].montoUsd * tasa).toFixed(2));
         porRestar = Number((porRestar - desc).toFixed(2));
       }
       pagosLimpios = pagosLimpios.filter((p) => p.montoUsd > 0.005 || Boolean(p.comprobanteId));
@@ -884,7 +897,6 @@ export async function mount(root, state) {
     }
   });
 
-  /* ===== Gestión de Comprobantes de Pago (Notas) ===== */
   async function mostrarArchivoEnVisor(compId, titulo = "Comprobante") {
     const visorBox = root.querySelector("#visorArchivoCapture");
     const contMedia = root.querySelector("#contVisorCaptureMedia");
@@ -1052,7 +1064,6 @@ export async function mount(root, state) {
     }
   });
 
-  /* ===== Gestión de Guías y Envíos ===== */
   function abrirModalEnvio(n) {
     notaEnvioActivo = n;
     const env = n.envio || {};
@@ -1143,7 +1154,6 @@ export async function mount(root, state) {
     }
   });
 
-  /* ===== Renderizado por pestaña ===== */
   function renderVentasYAbonos() {
     const q = busqEl.value.trim().toLowerCase();
     const porDia = new Map();
@@ -1164,7 +1174,6 @@ export async function mount(root, state) {
     for (const n of notas) {
       const fechaNota = n.fechaIso || (n.creadoTs ? obtenerFechaLocalIso(n.creadoTs) : "");
 
-      // 1. Evaluar Nota
       if (filtroRapido !== "solo_abonos" && cumpleFiltroFecha(fechaNota)) {
         let incluir = true;
         if (filtroRapido === "sin_capture") {
@@ -1185,7 +1194,6 @@ export async function mount(root, state) {
         if (incluir) agregarADia(fechaNota, "nota", n);
       }
 
-      // 2. Evaluar Abonos registrados dentro de la nota
       if (!n.anulada && Array.isArray(n.abonos) && filtroRapido !== "con_envio" && filtroRapido !== "sin_guia") {
         for (const ab of n.abonos) {
           const fechaAb = ab.fechaIso || (ab.ts ? obtenerFechaLocalIso(ab.ts) : fechaNota);
@@ -1236,6 +1244,7 @@ export async function mount(root, state) {
         const mostrarSemaforoCap = !n.anulada && (esCapturesActivos || capInfo?.estado === "con_capture");
         const mostrarBtnEnvio = !n.anulada && (esEnviosActivos || Boolean(env));
         const monCred = n.monedaCredito || "USDT";
+        const simMon = simboloMonedaDeuda(monCred);
 
         let bloqueEnvioHtml = "";
         if (env) {
@@ -1268,7 +1277,7 @@ export async function mount(root, state) {
                   ${n.cierreId ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">CERRADA</span>` : ""}
                   ${conAbonos && !n.anulada ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">CON ABONOS</span>` : ""}
                   ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01
-                    ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Pendiente: $${Number(n.saldoPendienteUsd).toFixed(2)} (${escaparHtml(monCred)})</span>`
+                    ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Pendiente: ${simMon}${Number(n.saldoPendienteUsd).toFixed(2)} (${escaparHtml(labelMonedaDeuda(monCred))})</span>`
                     : ""}
                 </div>
                 <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(n.cliente?.nombre || "Consumidor Final")} (${escaparHtml(n.cliente?.documento || "---")})</div>
@@ -1446,7 +1455,6 @@ export async function mount(root, state) {
     else renderGastos();
   }
 
-  /* ===== Eventos de navegación y acciones ===== */
   root.querySelectorAll(".btn-tab-archivo").forEach((btn) => {
     btn.addEventListener("click", () => {
       tabActual = btn.dataset.tab || "ventas";
