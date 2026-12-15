@@ -114,7 +114,6 @@ function resumenItemsAlerta(lista = [], max = 5) {
   return "\n" + lineas.join("\n");
 }
 
-/* ===== Inferencia inteligente de Marca y Color para Calzado/Accesorios/Relojería ===== */
 const MARCAS_CALZADO_CONOCIDAS = [
   "LOUIS VUITTON", "MICHAEL KORS", "NEW BALANCE", "UNDER ARMOUR", "RALPH LAUREN",
   "TOMMY HILFIGER", "CALVIN KLEIN", "DOLCE GABBANA", "CHRISTIAN DIOR",
@@ -171,7 +170,6 @@ function inferirMarcaYColorDesdeNombre(nombreRaw = "") {
   return { marca, color };
 }
 
-/* ===== Configuración predeterminada de Árbol de Filtros ===== */
 const SUBCATEGORIAS_ZAPATOS = new Set([
   "CASUAL", "DEPORTIVO", "DEPORTIVOS", "RUNNING", "BOTA", "BOTAS",
   "SANDALIA", "SANDALIAS", "TACON", "TACONES", "MOCASIN", "MOCASINES", "ESCOLAR"
@@ -209,7 +207,6 @@ function clonarConfigFiltros(cfg) {
   };
 }
 
-/* ===== Lector estricto de Orden de Fábrica (SHIPPING M / SIZE / CTM / QTY) ===== */
 function esColumnaTallaMatricial(headerRaw) {
   const h = String(headerRaw ?? "").trim().toUpperCase();
   if (!h) return false;
@@ -306,7 +303,6 @@ function detectarYExtraerOrdenFabrica(XLSX, wb) {
   return modelos;
 }
 
-/* ===== Lector de colores de celdas Excel ===== */
 const LEYENDA_DEFAULT_COLORES = {
   AMARILLO: { etiqueta: "Mercancía Disponible", disponible: true },
   VERDE: { etiqueta: "Productos Nuevos", disponible: true },
@@ -1465,7 +1461,6 @@ export async function mount(root, state) {
     });
   }
 
-  /* ===== Modal 7: Vista previa y guardado de Orden de Fábrica ===== */
   function actualizarResumenOrdenFabricaUI() {
     if (!ordenFabricaDraft) return;
     const { modelos } = ordenFabricaDraft;
@@ -2375,8 +2370,7 @@ export async function mount(root, state) {
       estadoProv.textContent = proveedores.length ? `Tienes ${proveedores.length} proveedor(es) registrado(s).` : "Escribe el nombre (ej. GENERAL) para crear el primero.";
       estadoProv.className = "text-[11px] font-bold text-slate-500";
     } else if (exacto) {
-      const m = inferirModoProveedor(exacto.nombre, exacto);
-      estadoProv.textContent = `✓ Proveedor registrado: ${exacto.nombre} (${m === "colores" ? "por colores" : (m === "sin_stock" ? "sin stock" : "con stock")}).`;
+      estadoProv.textContent = `✓ Proveedor registrado: ${exacto.nombre} (${modoCargaExcel === "colores" ? "por colores" : (modoCargaExcel === "sin_stock" ? "sin stock" : "con stock")}).`;
       estadoProv.className = "text-[11px] font-extrabold text-emerald-700";
     } else {
       estadoProv.textContent = `✦ Nuevo proveedor: "${raw.toUpperCase()}". Se creará automáticamente al subir el Excel.`;
@@ -2402,6 +2396,7 @@ export async function mount(root, state) {
       root.querySelector("#titPanelExcelProv").textContent = esModoCalzado && origen === "almacen"
         ? `1. Selecciona o crea el Proveedor para cargar en ${lblAlmTitulo}`
         : `1. Selecciona o crea el Proveedor de la lista de ${lblPlaTitulo}`;
+      proveedorActivoSubida = "";
       if (esModoCalzado && !inpProv.value.trim()) inpProv.value = "GENERAL";
       modoCargaEditadoManual = false;
       inpProv.focus();
@@ -2409,13 +2404,18 @@ export async function mount(root, state) {
     }
   });
   root.querySelector("#btnCerrarPanelExcel").addEventListener("click", () => panelProv.classList.add("hidden"));
-  inpProv.addEventListener("input", () => { modoCargaEditadoManual = false; renderSugerenciasProveedor(); });
+  inpProv.addEventListener("input", () => {
+    proveedorActivoSubida = "";
+    modoCargaEditadoManual = false;
+    renderSugerenciasProveedor();
+  });
   inpProv.addEventListener("focus", renderSugerenciasProveedor);
   sugProv.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-pick-prov");
     if (!btn) return;
     const nomSel = decodeURIComponent(btn.dataset.nombre || "");
     inpProv.value = nomSel;
+    proveedorActivoSubida = nomSel;
     modoCargaEditadoManual = false;
     modoCargaExcel = inferirModoProveedor(nomSel, proveedores.find((p) => p.nombre === nomSel) || null);
     renderSelectorModoExcel();
@@ -2538,8 +2538,7 @@ export async function mount(root, state) {
     const hintEl = root.querySelector("#hintReporteBotones");
     const botonesEl = root.querySelector("#botonesReporteCambios");
     const detalleEl = root.querySelector("#detalleReporteActivo");
-    const esColores = Boolean(r.usaColores);
-    const esSinStock = Boolean(r.noIncluyeStock) && !esColores;
+    const esSinStock = Boolean(r.noIncluyeStock) && !Boolean(r.usaColores);
     const cruces = Number(r.crucesInteligentes || 0);
     root.querySelector("#metaUltimaAct").textContent = usaDobleInventario
       ? `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"}${cruces > 0 ? ` • ${cruces} cruce(s)` : ""}`
