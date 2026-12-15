@@ -227,7 +227,6 @@ function detectarYExtraerOrdenFabrica(XLSX, wb) {
     const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
     if (matriz.length < 3) continue;
 
-    // Buscar fila de encabezados de Orden de Fábrica
     let headerIdx = -1;
     let colShipping = -1;
     let colSizeStart = -1;
@@ -259,7 +258,6 @@ function detectarYExtraerOrdenFabrica(XLSX, wb) {
       const txtShip = String(fila[colShipping] ?? "").trim();
       if (!txtShip) continue;
 
-      // Extraer código de modelo (ej: "款号：A1" o texto limpio)
       let codigoModelo = "";
       const matchChino = txtShip.match(/款号[:：\s]*([A-Za-z0-9._-]+)/i);
       if (matchChino) {
@@ -1468,17 +1466,23 @@ export async function mount(root, state) {
   }
 
   /* ===== Modal 7: Vista previa y guardado de Orden de Fábrica ===== */
-  function renderModalOrdenFabrica() {
+  function actualizarResumenOrdenFabricaUI() {
     if (!ordenFabricaDraft) return;
-    const { file, modelos } = ordenFabricaDraft;
+    const { modelos } = ordenFabricaDraft;
     const totalPares = modelos.reduce((acc, m) => acc + m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
     const totalDescuadres = modelos.filter((m) => m.descuadre).length;
 
-    root.querySelector("#titOrdenFabrica").textContent = `${file.name} • ${modelos.length} modelo(s)`;
     root.querySelector("#resumenOrdenFabrica").innerHTML = `
       <span>Total pares a cargar: <strong class="font-mono-ve text-emerald-700">${totalPares} pares</strong></span>
       ${totalDescuadres > 0 ? `<span class="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px]">⚠️ ${totalDescuadres} descuadre(s) vs QTY</span>` : ""}
     `;
+  }
+
+  function renderModalOrdenFabrica() {
+    if (!ordenFabricaDraft) return;
+    const { file, modelos } = ordenFabricaDraft;
+    root.querySelector("#titOrdenFabrica").textContent = `${file.name} • ${modelos.length} modelo(s)`;
+    actualizarResumenOrdenFabricaUI();
 
     const cont = root.querySelector("#listaOrdenFabrica");
     cont.innerHTML = modelos.map((m, mIdx) => {
@@ -1488,7 +1492,7 @@ export async function mount(root, state) {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold px-2 py-0.5 rounded-lg bg-slate-950 text-white">${escaparHtml(m.codigoModelo)}</span>
-              <span class="text-[11px] font-extrabold text-emerald-800">${paresMod} pares</span>
+              <span class="lbl-pares-mod text-[11px] font-extrabold text-emerald-800">${paresMod} pares</span>
               ${m.yaExiste ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">✓ Registrado</span>` : `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">Nuevo</span>`}
               ${m.descuadre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950">⚠️ ${m.sumaPares} pares en tallas vs ${m.qtyReportado} en QTY</span>` : ""}
             </div>
@@ -1542,9 +1546,10 @@ export async function mount(root, state) {
       const tWrap = e.target.closest("[data-otidx]");
       if (tWrap) {
         m.tallas[Number(tWrap.dataset.otidx)].pares = Math.max(0, parseInt(e.target.value, 10) || 0);
-        const totalPares = ordenFabricaDraft.modelos.reduce((acc, x) => acc + x.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
-        const resEl = root.querySelector("#resumenOrdenFabrica strong");
-        if (resEl) resEl.textContent = `${totalPares} pares`;
+        const paresMod = m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0);
+        const lblMod = card.querySelector(".lbl-pares-mod");
+        if (lblMod) lblMod.textContent = `${paresMod} pares`;
+        actualizarResumenOrdenFabricaUI();
       }
     }
   });
@@ -1552,6 +1557,16 @@ export async function mount(root, state) {
   root.querySelector("#btnConfirmarOrdenFabrica").addEventListener("click", async () => {
     if (!ordenFabricaDraft) return;
     const { provNombre, provId, modelos, destinoStockExcel } = ordenFabricaDraft;
+
+    const nuevosSinNombre = modelos.filter((m) => !m.yaExiste && !(m.descripcion || "").trim());
+    if (nuevosSinNombre.length > 0) {
+      const cods = nuevosSinNombre.slice(0, 6).map((x) => x.codigoModelo).join(", ");
+      const ok = confirm(
+        `Hay ${nuevosSinNombre.length} modelo(s) nuevo(s) sin nombre escrito (${cods}).\n\n¿Deseas guardarlos con su código como nombre y completarlos luego?`
+      );
+      if (!ok) return;
+    }
+
     const modoStock = root.querySelector("#selModoStockOrden").value;
     const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
     const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
@@ -2195,7 +2210,7 @@ export async function mount(root, state) {
     if (!grp) return;
     if (e.target.checked) coloresElegidosModal.add(grp);
     else coloresElegidosModal.delete(grp);
-    renderModalColoresExcel();
+    actualizarResumenModalColores();
   });
 
   listaColoresExcel.addEventListener("input", (e) => {
@@ -2948,11 +2963,9 @@ export async function mount(root, state) {
       const XLSX = await cargarSheetJS();
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellStyles: true });
 
-      // 1. Detectar si es formato Orden de Fábrica (SHIPPING M / SIZE / CTM / QTY)
       const modelosFabrica = detectarYExtraerOrdenFabrica(XLSX, wb);
       if (modelosFabrica.length > 0) {
         progWrap.classList.add("hidden");
-        // Pre-cargar datos si el código de modelo ya existía en el catálogo
         const modelosEnriquecidos = modelosFabrica.map((m) => {
           const prefijo = `${m.codigoModelo}-T`;
           const existente = productos.find((p) => String(p.codigo || "").toUpperCase().startsWith(prefijo));
@@ -2971,7 +2984,6 @@ export async function mount(root, state) {
         return;
       }
 
-      // 2. Formato Excel estándar / matriz de tallas
       const mapaExcel = new Map();
       for (const nombreHoja of wb.SheetNames) {
         for (const it of extraerFilasDesdeHoja(XLSX, wb.Sheets[nombreHoja], provNombre, wb, esModoCalzado)) {
