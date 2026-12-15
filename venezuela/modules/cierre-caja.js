@@ -132,7 +132,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cierre de Caja (Jornada Actual)</h1>
           <p class="text-xs text-slate-500">
-            Arqueo en vivo de hoy (Ventas + Abonos − Salidas). Toca cada método para auditar sus movimientos y comprobantes.
+            Arqueo en vivo de hoy (Ventas + Deliveries/Fletes + Abonos − Salidas). Toca cada método para auditar sus movimientos y comprobantes.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -220,7 +220,7 @@ export async function mount(root, state) {
       <div class="ve-card p-4 space-y-2.5 border-emerald-200">
         <div>
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
-            Cuadre Real por Método de Pago (Ventas + Abonos − Salidas)
+            Cuadre Real por Método de Pago (Ventas + Deliveries/Fletes + Abonos − Salidas)
           </h2>
           <p class="text-[11px] text-slate-500">
             Toca cualquier método para desplegar los movimientos de hoy y revisar sus comprobantes.
@@ -493,6 +493,8 @@ export async function mount(root, state) {
 
     for (const n of notasHoy) {
       if (!Array.isArray(n.pagos)) continue;
+      const envioUsd = Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0);
+      const etiquetaEnv = envioUsd > 0.005 ? ` (incl. $${envioUsd.toFixed(2)} ${n.envio?.tipo === "delivery" ? "delivery" : "flete"})` : "";
       for (const p of n.pagos) {
         if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
         const val = Number(p.montoUsd || 0);
@@ -503,7 +505,7 @@ export async function mount(root, state) {
         if (esMetodoBs(p.metodo) && valBs > 0) entry.totalBs = Number((entry.totalBs + valBs).toFixed(2));
         entry.movimientos.push({
           tipo: "venta",
-          titulo: `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`,
+          titulo: `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}${etiquetaEnv}`,
           referencia: p.referencia || "",
           montoUsd: val,
           montoBs: esMetodoBs(p.metodo) ? valBs : 0,
@@ -565,6 +567,7 @@ export async function mount(root, state) {
     const desglose = calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy);
 
     const ventasUsd = notasHoy.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
+    const deliveriesHoyUsd = notasHoy.reduce((acc, n) => acc + Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0), 0);
     const pagosNotasUsd = notasHoy.reduce(
       (acc, n) => acc + (
         Array.isArray(n.pagos)
@@ -578,7 +581,10 @@ export async function mount(root, state) {
     const totalCajaRealUsd = Number((pagosNotasUsd + abonosCajaUsd - gastosUsd).toFixed(2));
 
     root.querySelector("#kpiVentasUsd").textContent = `$${ventasUsd.toFixed(2)}`;
-    root.querySelector("#kpiVentasBs").textContent = tasas.bcvActiva ? `Bs. ${(ventasUsd * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
+    const subVentasTxt = deliveriesHoyUsd > 0.005
+      ? `${tasas.bcvActiva ? `Bs. ${(ventasUsd * tasas.bcvActiva).toFixed(2)} • ` : ""}Incl. $${deliveriesHoyUsd.toFixed(2)} envío`
+      : (tasas.bcvActiva ? `Bs. ${(ventasUsd * tasas.bcvActiva).toFixed(2)}` : "Bs. --");
+    root.querySelector("#kpiVentasBs").textContent = subVentasTxt;
     root.querySelector("#kpiAbonosUsd").textContent = `$${abonosCajaUsd.toFixed(2)}`;
     root.querySelector("#kpiAbonosCount").textContent = `${abonosHoy.length} abono(s)`;
     root.querySelector("#kpiGastosUsd").textContent = `-$${gastosUsd.toFixed(2)}`;
@@ -689,6 +695,7 @@ export async function mount(root, state) {
     }
 
     const totalVentas = abiertas.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
+    const totalDeliveries = abiertas.reduce((acc, n) => acc + Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0), 0);
     const totalUtilidad = abiertas.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
     const pagosVentas = abiertas.reduce(
       (acc, n) => acc + (
@@ -704,7 +711,7 @@ export async function mount(root, state) {
     const desgloseArr = calcularDesgloseDetallado(abiertas, abonosAbiertos, gastosAbiertos);
     const desglose = Object.fromEntries(desgloseArr.map((d) => [d.metodo, d.totalUsd]));
 
-    if (!confirm(`¿Cerrar caja?\n• Notas: ${abiertas.length} ($${totalVentas.toFixed(2)})\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto en caja: $${netoCaja.toFixed(2)}`)) {
+    if (!confirm(`¿Cerrar caja?\n• Notas: ${abiertas.length} ($${totalVentas.toFixed(2)}, incl. $${totalDeliveries.toFixed(2)} entregas)\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto en caja: $${netoCaja.toFixed(2)}`)) {
       return;
     }
 
@@ -754,6 +761,7 @@ export async function mount(root, state) {
           cantidadAbonos: abonosAbiertos.length,
           cantidadGastos: gastosAbiertos.length,
           totalVentasUsd: Number(totalVentas.toFixed(2)),
+          totalDeliveriesUsd: Number(totalDeliveries.toFixed(2)),
           totalAbonosUsd: Number(totalAbonos.toFixed(2)),
           totalGastosUsd: Number(totalGastos.toFixed(2)),
           netoCajaUsd: netoCaja,
