@@ -132,7 +132,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cierre de Caja (Jornada Actual)</h1>
           <p class="text-xs text-slate-500">
-            Arqueo en vivo de hoy (Ventas + Deliveries/Fletes + Abonos − Salidas). Toca cada método para auditar sus movimientos y comprobantes.
+            Arqueo en vivo de hoy (Pagos de Notas + Deliveries/Fletes + Abonos − Salidas). Toca cada método para auditar sus movimientos y comprobantes.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -148,7 +148,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Formulario rápido de Salida / Gasto de Caja -->
       <div id="panelNuevoGasto" class="hidden ve-card border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
         <div class="flex items-center justify-between">
           <div class="text-xs font-extrabold text-amber-950">Registrar Salida / Gasto Operativo</div>
@@ -180,7 +179,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Barra informativa de último cierre -->
       <div class="ve-card p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-2">
           <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
@@ -189,10 +187,9 @@ export async function mount(root, state) {
         <div id="infoCierreReciente" class="text-[11px] font-bold text-slate-500"></div>
       </div>
 
-      <!-- KPIs operativos de Hoy -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas Hoy</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas Hoy (Facturado)</div>
           <div id="kpiVentasUsd" class="font-mono-ve text-lg font-extrabold text-slate-900 mt-1">$0.00</div>
           <div id="kpiVentasBs" class="font-mono-ve text-[11px] font-bold text-slate-500 mt-0.5">Bs. 0.00</div>
         </div>
@@ -216,11 +213,10 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Cuadre Real por Método de Pago (Desplegable con auditoría de comprobantes) -->
       <div class="ve-card p-4 space-y-2.5 border-emerald-200">
         <div>
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
-            Cuadre Real por Método de Pago (Ventas + Deliveries/Fletes + Abonos − Salidas)
+            Cuadre Real por Método de Pago (Pagos de Notas + Deliveries/Fletes + Abonos − Salidas)
           </h2>
           <p class="text-[11px] text-slate-500">
             Toca cualquier método para desplegar los movimientos de hoy y revisar sus comprobantes.
@@ -231,7 +227,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Detalle desplegable de Abonos y Salidas de Hoy -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <details class="ve-card p-4 border-sky-200" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2">
@@ -261,7 +256,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal Visor de Comprobante (Ventas, Abonos y Gastos) -->
     <div id="modalVisorCapCaja" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -458,15 +452,19 @@ export async function mount(root, state) {
         const ts = Number(ab.ts || 0);
         const incluir = ab.cierreId === null || (ab.cierreId === undefined && (!ultimoCierreTs || ts > ultimoCierreTs));
         if (!incluir) continue;
-        const monto = Number(ab.montoUsd || 0);
+        const montoDeuda = Number(ab.montoUsd || 0);
+        const montoUsdEquiv = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
+          ? Number(ab.montoUsdEquivalente)
+          : montoDeuda;
         const sobre = Number(ab.sobrepagoUsd || 0);
         lista.push({
           notaId: n.id,
           folio: n.folio || n.id,
           clienteNombre: n.cliente?.nombre || "Consumidor Final",
-          montoUsd: monto,
+          montoUsd: montoDeuda,
+          montoUsdEquivalente: montoUsdEquiv,
           sobrepagoUsd: sobre,
-          totalFisicoUsd: Number((monto + sobre).toFixed(2)),
+          totalFisicoUsd: Number((montoUsdEquiv + sobre).toFixed(2)),
           montoBs: Number(ab.montoBs || 0),
           metodo: ab.metodo || "Efectivo USD",
           referencia: ab.referencia || "",
@@ -516,7 +514,7 @@ export async function mount(root, state) {
     }
 
     for (const a of abonosHoy) {
-      if (a.usandoSaldoFavor) continue;
+      if (a.usandoSaldoFavor || a.metodo === "Saldo a Favor") continue;
       const entry = asegurar(a.metodo);
       entry.totalUsd = Number((entry.totalUsd + a.totalFisicoUsd).toFixed(2));
       if (esMetodoBs(a.metodo) && a.montoBs > 0) entry.totalBs = Number((entry.totalBs + a.montoBs).toFixed(2));
@@ -576,7 +574,7 @@ export async function mount(root, state) {
       ),
       0
     );
-    const abonosCajaUsd = abonosHoy.filter((a) => !a.usandoSaldoFavor).reduce((acc, a) => acc + a.totalFisicoUsd, 0);
+    const abonosCajaUsd = abonosHoy.filter((a) => !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor").reduce((acc, a) => acc + a.totalFisicoUsd, 0);
     const gastosUsd = gastosHoy.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
     const totalCajaRealUsd = Number((pagosNotasUsd + abonosCajaUsd - gastosUsd).toFixed(2));
 
@@ -590,7 +588,7 @@ export async function mount(root, state) {
     root.querySelector("#kpiGastosUsd").textContent = `-$${gastosUsd.toFixed(2)}`;
     root.querySelector("#kpiGastosCount").textContent = `${gastosHoy.length} salida(s)`;
     root.querySelector("#kpiCajaTotalUsd").textContent = `$${totalCajaRealUsd.toFixed(2)}`;
-    root.querySelector("#kpiNotasSub").textContent = `${notasHoy.length} nota(s) emitida(s)`;
+    root.querySelector("#kpiNotasSub").textContent = `${notasHoy.length} nota(s) • Cobros notas: $${pagosNotasUsd.toFixed(2)}`;
 
     root.querySelector("#gridMetodosCaja").innerHTML = desglose.length
       ? desglose.map((d) => {
@@ -705,13 +703,13 @@ export async function mount(root, state) {
       ),
       0
     );
-    const totalAbonos = abonosAbiertos.filter((a) => !a.usandoSaldoFavor).reduce((acc, a) => acc + a.totalFisicoUsd, 0);
+    const totalAbonos = abonosAbiertos.filter((a) => !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor").reduce((acc, a) => acc + a.totalFisicoUsd, 0);
     const totalGastos = gastosAbiertos.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
     const netoCaja = Number((pagosVentas + totalAbonos - totalGastos).toFixed(2));
     const desgloseArr = calcularDesgloseDetallado(abiertas, abonosAbiertos, gastosAbiertos);
     const desglose = Object.fromEntries(desgloseArr.map((d) => [d.metodo, d.totalUsd]));
 
-    if (!confirm(`¿Cerrar caja?\n• Notas: ${abiertas.length} ($${totalVentas.toFixed(2)}, incl. $${totalDeliveries.toFixed(2)} entregas)\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto en caja: $${netoCaja.toFixed(2)}`)) {
+    if (!confirm(`¿Cerrar caja?\n• Notas facturadas: ${abiertas.length} ($${totalVentas.toFixed(2)}, cobros en notas: $${pagosVentas.toFixed(2)}, incl. $${totalDeliveries.toFixed(2)} entregas)\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto real en caja: $${netoCaja.toFixed(2)}`)) {
       return;
     }
 
@@ -761,6 +759,7 @@ export async function mount(root, state) {
           cantidadAbonos: abonosAbiertos.length,
           cantidadGastos: gastosAbiertos.length,
           totalVentasUsd: Number(totalVentas.toFixed(2)),
+          totalPagosNotasUsd: Number(pagosVentas.toFixed(2)),
           totalDeliveriesUsd: Number(totalDeliveries.toFixed(2)),
           totalAbonosUsd: Number(totalAbonos.toFixed(2)),
           totalGastosUsd: Number(totalGastos.toFixed(2)),
