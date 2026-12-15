@@ -174,9 +174,9 @@ const AGENCIAS_ENVIO = ["MRW", "Zoom", "Tealca"];
 const CATEGORIAS_GASTO = [
   { id: "gasolina_delivery", label: "⛽ Gasolina / Delivery" },
   { id: "publicidad", label: "📣 Publicidad / Ads" },
-  { id: "empaque", label: "📦 Bolsas / Cajas / Empaque" },
-  { id: "personal", label: "👤 Comisiones / Personal" },
-  { id: "alquiler_servicios", label: "🏪 Alquiler / Servicios" },
+  { id: "empaque", label: "📦 Bolsas / Cajas" },
+  { id: "personal", label: "👤 Personal / Comis." },
+  { id: "alquiler_servicios", label: "🏪 Alquiler / Serv." },
   { id: "otros", label: "🔧 Otros Gastos" }
 ];
 
@@ -562,48 +562,75 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal Registro Rápido de Gasto Operativo desde Caja -->
-    <div id="modalGastoRapidoPos" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
-      <div class="bg-white w-full max-w-md max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
-        <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+    <!-- Modal Registro Rápido de Gasto Operativo desde Caja (Diseño limpio con botones táctiles, sin <select> nativo) -->
+    <div id="modalGastoRapidoPos" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2.5 sm:p-4">
+      <div class="bg-white w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div>
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">Salida de Dinero</div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">Salida de Dinero • Movimiento</div>
             <h3 class="text-sm font-extrabold text-slate-950">Registrar Gasto Operativo</h3>
           </div>
-          <button type="button" id="btnCerrarGastoPos" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+          <button type="button" id="btnCerrarGastoPos" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 flex items-center justify-center cursor-pointer">✕</button>
         </div>
 
-        <form id="formGastoRapidoPos" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
-          <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Categoría del Gasto</label>
-            <select id="posGastoCat" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-extrabold">
-              ${CATEGORIAS_GASTO.map((c) => `<option value="${c.id}">${c.label}</option>`).join("")}
-            </select>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cuenta / Gaveta</label>
-              <select id="posGastoMetodo" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold">
-                ${METODOS_PAGO.map((m) => `<option value="${m}">${m}</option>`).join("")}
-              </select>
-            </div>
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Monto USD ($) *</label>
-              <input id="posGastoMonto" type="text" inputmode="numeric" value="0.00" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold text-right" />
+        <form id="formGastoRapidoPos" class="p-4 space-y-3.5 overflow-y-auto flex-1 text-xs">
+          <!-- Categoría en botones táctiles limpios -->
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">1. Categoría del Gasto</label>
+            <div id="gridCatsGastoPos" class="grid grid-cols-2 gap-1.5">
+              ${CATEGORIAS_GASTO.map((c, i) => `
+                <button type="button" data-gcat="${c.id}" class="btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800"}">
+                  ${escaparHtml(c.label)}
+                </button>
+              `).join("")}
             </div>
           </div>
-          <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Concepto / Detalle *</label>
-            <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina moto delivery / Publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold" />
+
+          <!-- Cuenta / Gaveta en botones táctiles limpios -->
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">2. ¿De qué cuenta o gaveta sale?</label>
+            <div id="gridMetodosGastoPos" class="grid grid-cols-2 gap-1.5">
+              ${METODOS_PAGO.map((m, i) => `
+                <button type="button" data-gmet="${escaparHtml(m)}" class="btn-gmet-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-amber-600 border-amber-600 text-white shadow-2xs" : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"}">
+                  ${escaparHtml(m)}
+                </button>
+              `).join("")}
+            </div>
           </div>
+
+          <!-- Monto USD + Equivalente USDT / Bs del momento -->
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[10px] font-extrabold uppercase text-slate-600">3. Monto USD ($) *</label>
+              <input id="posGastoMonto" type="text" inputmode="numeric" value="0.00" class="w-32 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-1.5 text-sm font-mono-ve font-extrabold text-right outline-none" />
+            </div>
+            <div id="posGastoEquivLive" class="text-[11px] font-mono-ve font-bold text-slate-500 text-right">
+              Equiv. USDT: 0.00 USDT
+            </div>
+          </div>
+
+          <!-- Concepto / Detalle -->
           <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Comprobante (JPG, PNG o PDF opcional)</label>
-            <input id="posGastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="w-full text-[11px] bg-slate-50 border border-slate-300 rounded-xl p-1.5" />
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">4. Concepto / Detalle *</label>
+            <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina para delivery / Pago publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 font-bold outline-none" />
+          </div>
+
+          <!-- Comprobante táctil limpio (sin input file feo del navegador) -->
+          <div>
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">5. Comprobante (Opcional)</label>
+            <input id="posGastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
+            <div class="flex items-center gap-2">
+              <button type="button" id="btnPickGastoFile" class="flex-1 py-2.5 px-3 rounded-xl border border-dashed border-slate-300 hover:border-slate-950 bg-slate-50 text-slate-700 text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 transition">
+                <span>📎</span> <span id="lblPickGastoFile">Adjuntar foto o PDF del recibo</span>
+              </button>
+              <button type="button" id="btnClearGastoFile" class="hidden px-2.5 py-2.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs cursor-pointer">✕</button>
+            </div>
             <div id="posGastoFileInfo" class="text-[10px] font-bold text-emerald-700 mt-1"></div>
           </div>
+
           <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-            <button type="button" id="btnCancelarGastoPos" class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Cancelar</button>
-            <button id="btnGuardarGastoPos" type="submit" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold cursor-pointer">✓ Guardar Gasto</button>
+            <button type="button" id="btnCancelarGastoPos" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Cancelar</button>
+            <button id="btnGuardarGastoPos" type="submit" class="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold cursor-pointer shadow-xs">✓ Guardar Movimiento</button>
           </div>
         </form>
       </div>
@@ -638,6 +665,8 @@ export async function mount(root, state) {
   let modalidadPagoEnvio = "cod";
   let costoEnvioUsd = 0;
   let captureGastoDraft = null;
+  let gastoCatSeleccionada = CATEGORIAS_GASTO[0].id;
+  let gastoMetodoSeleccionado = METODOS_PAGO[0];
 
   const docEl = root.querySelector("#posCliDoc");
   const nomEl = root.querySelector("#posCliNom");
@@ -682,7 +711,6 @@ export async function mount(root, state) {
     establecerAgenciaNacional(btn.dataset.agencia || "MRW");
   });
 
-  // Precios de catálogo por canal: USDT base, BCV (+$10), EUR (+$5)
   function obtenerPreciosCatalogoItem(prodOItem) {
     const costo = Number(prodOItem?.costoUsd || 0);
     const baseUsdt = Number(prodOItem?.precioVentaUsdt || prodOItem?.precioVentaFijoUsd || 0);
@@ -715,7 +743,6 @@ export async function mount(root, state) {
     return Number((costo * factor).toFixed(2));
   }
 
-  // Detecta automáticamente la tarifa según los métodos de pago seleccionados
   function detectarTarifaPorMetodosSeleccionados() {
     if (!pagos.length) return "USDT";
     const tieneUsdtODivisa = pagos.some(
@@ -795,17 +822,79 @@ export async function mount(root, state) {
     const posGastoMontoEl = root.querySelector("#posGastoMonto");
     const posGastoFileEl = root.querySelector("#posGastoFile");
     const posGastoFileInfoEl = root.querySelector("#posGastoFileInfo");
+    const posGastoEquivEl = root.querySelector("#posGastoEquivLive");
+    const btnPickGastoFile = root.querySelector("#btnPickGastoFile");
+    const lblPickGastoFile = root.querySelector("#lblPickGastoFile");
+    const btnClearGastoFile = root.querySelector("#btnClearGastoFile");
+
+    function actualizarBotonesModalGastoUI() {
+      root.querySelectorAll(".btn-gcat-pos").forEach((btn) => {
+        const act = btn.dataset.gcat === gastoCatSeleccionada;
+        btn.className = act
+          ? "btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-slate-950 border-slate-950 text-white shadow-2xs"
+          : "btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800";
+      });
+      root.querySelectorAll(".btn-gmet-pos").forEach((btn) => {
+        const act = btn.dataset.gmet === gastoMetodoSeleccionado;
+        btn.className = act
+          ? "btn-gmet-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-amber-600 border-amber-600 text-white shadow-2xs"
+          : "btn-gmet-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-white border-slate-200 hover:border-slate-400 text-slate-800";
+      });
+    }
+
+    function actualizarEquivalenciaGastoLive() {
+      const monto = parseFloat(posGastoMontoEl.value || "0") || 0;
+      const tasas = getTasaActiva(state);
+      const usdtVal = (tasas.bcvActiva > 0 && tasas.usdtActiva > 0 && esMetodoBs(gastoMetodoSeleccionado))
+        ? Number(((monto * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2))
+        : Number(monto.toFixed(2));
+      const bsVal = tasas.bcvActiva > 0 ? Number((monto * tasas.bcvActiva).toFixed(2)) : 0;
+      posGastoEquivEl.textContent = `Equiv.: ${usdtVal.toFixed(2)} USDT${bsVal > 0 ? ` • Bs. ${bsVal.toFixed(2)}` : ""}`;
+    }
+
+    root.querySelector("#gridCatsGastoPos").addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-gcat-pos");
+      if (!btn) return;
+      gastoCatSeleccionada = btn.dataset.gcat || CATEGORIAS_GASTO[0].id;
+      actualizarBotonesModalGastoUI();
+    });
+
+    root.querySelector("#gridMetodosGastoPos").addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-gmet-pos");
+      if (!btn) return;
+      gastoMetodoSeleccionado = btn.dataset.gmet || METODOS_PAGO[0];
+      actualizarBotonesModalGastoUI();
+      actualizarEquivalenciaGastoLive();
+    });
 
     posGastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(posGastoMontoEl));
     posGastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(posGastoMontoEl));
-    posGastoMontoEl.addEventListener("input", () => formatearEntradaMoneda(posGastoMontoEl));
+    posGastoMontoEl.addEventListener("input", () => {
+      formatearEntradaMoneda(posGastoMontoEl);
+      actualizarEquivalenciaGastoLive();
+    });
+
+    btnPickGastoFile.addEventListener("click", () => posGastoFileEl.click());
+    btnClearGastoFile.addEventListener("click", () => {
+      captureGastoDraft = null;
+      posGastoFileEl.value = "";
+      posGastoFileInfoEl.textContent = "";
+      lblPickGastoFile.textContent = "Adjuntar foto o PDF del recibo";
+      btnClearGastoFile.classList.add("hidden");
+    });
 
     root.querySelector("#btnAbrirGastoRapidoPos").addEventListener("click", () => {
       captureGastoDraft = null;
+      gastoCatSeleccionada = CATEGORIAS_GASTO[0].id;
+      gastoMetodoSeleccionado = METODOS_PAGO[0];
       posGastoMontoEl.value = "0.00";
       root.querySelector("#posGastoMotivo").value = "";
       posGastoFileEl.value = "";
       posGastoFileInfoEl.textContent = "";
+      lblPickGastoFile.textContent = "Adjuntar foto o PDF del recibo";
+      btnClearGastoFile.classList.add("hidden");
+      actualizarBotonesModalGastoUI();
+      actualizarEquivalenciaGastoLive();
       modalGastoPos.classList.remove("hidden");
       setTimeout(() => {
         posGastoMontoEl.focus();
@@ -828,17 +917,23 @@ export async function mount(root, state) {
       if (!f) {
         captureGastoDraft = null;
         posGastoFileInfoEl.textContent = "";
+        lblPickGastoFile.textContent = "Adjuntar foto o PDF del recibo";
+        btnClearGastoFile.classList.add("hidden");
         return;
       }
       try {
         posGastoFileInfoEl.textContent = "Procesando archivo...";
         const res = await procesarArchivoComprobante(f);
         captureGastoDraft = res;
+        lblPickGastoFile.textContent = res.nombreArchivo;
         posGastoFileInfoEl.textContent = `✓ Listo: ${res.nombreArchivo} (${res.kb} KB)`;
+        btnClearGastoFile.classList.remove("hidden");
       } catch (err) {
         captureGastoDraft = null;
         posGastoFileEl.value = "";
         posGastoFileInfoEl.textContent = "";
+        lblPickGastoFile.textContent = "Adjuntar foto o PDF del recibo";
+        btnClearGastoFile.classList.add("hidden");
         alert(err.message);
       }
     });
@@ -847,8 +942,8 @@ export async function mount(root, state) {
       e.preventDefault();
       const monto = parseFloat(posGastoMontoEl.value || "0");
       const motivo = root.querySelector("#posGastoMotivo").value.trim();
-      const metodo = root.querySelector("#posGastoMetodo").value;
-      const categoriaId = root.querySelector("#posGastoCat").value;
+      const metodo = gastoMetodoSeleccionado;
+      const categoriaId = gastoCatSeleccionada;
       const catObj = CATEGORIAS_GASTO.find((c) => c.id === categoriaId) || CATEGORIAS_GASTO[5];
 
       if (monto <= 0) return alert("Ingresa un monto mayor a $0.00.");
@@ -860,6 +955,7 @@ export async function mount(root, state) {
 
       try {
         const now = Date.now();
+        const tasas = getTasaActiva(state);
         const gastoId = `GAS-${now}`;
         const fechaIso = obtenerFechaLocalIso(now);
         const fechaHoraTxt = new Intl.DateTimeFormat("es-VE", {
@@ -867,6 +963,11 @@ export async function mount(root, state) {
           day: "2-digit", month: "2-digit", year: "numeric",
           hour: "2-digit", minute: "2-digit", hour12: true
         }).format(new Date(now));
+
+        const montoUsdt = (tasas.bcvActiva > 0 && tasas.usdtActiva > 0 && esMetodoBs(metodo))
+          ? Number(((monto * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2))
+          : Number(monto.toFixed(2));
+        const montoBs = tasas.bcvActiva > 0 ? Number((monto * tasas.bcvActiva).toFixed(2)) : 0;
 
         let comprobanteId = "";
         if (captureGastoDraft?.dataUrl) {
@@ -877,12 +978,15 @@ export async function mount(root, state) {
             gastoId,
             metodo,
             montoUsd: Number(monto.toFixed(2)),
+            montoUsdt,
+            montoBs,
             tipoArchivo: captureGastoDraft.tipo,
             nombreArchivo: captureGastoDraft.nombreArchivo,
             kb: captureGastoDraft.kb,
             dataUrl: captureGastoDraft.dataUrl,
             creadoTs: now,
             fechaIso,
+            fechaHoraTxt,
             usuario: state.sesion?.usuario || "Administrador",
             creadoEn: serverTimestamp()
           });
@@ -893,6 +997,10 @@ export async function mount(root, state) {
           categoriaId: catObj.id,
           categoriaNombre: catObj.label,
           montoUsd: Number(monto.toFixed(2)),
+          montoUsdt,
+          montoBs,
+          tasaBcvUsada: Number(tasas.bcvActiva || 0),
+          tasaUsdtUsada: Number(tasas.usdtActiva || 0),
           metodo,
           motivo,
           tieneCapture: Boolean(comprobanteId),
@@ -907,12 +1015,19 @@ export async function mount(root, state) {
         });
 
         cerrarModalGasto();
-        alert(`✓ Gasto registrado (${catObj.label}: -$${monto.toFixed(2)} en ${metodo}).`);
+        alert(
+          `✓ Movimiento de Gasto Registrado\n\n` +
+          `• Categoría: ${catObj.label}\n` +
+          `• Concepto: ${motivo}\n` +
+          `• Cuenta descontada: ${metodo}\n` +
+          `• Monto: -$${monto.toFixed(2)} (${montoUsdt.toFixed(2)} USDT)\n` +
+          `• Fecha y hora: ${fechaHoraTxt}`
+        );
       } catch (err) {
         alert("Error guardando gasto: " + err.message);
       } finally {
         btn.disabled = false;
-        btn.textContent = "✓ Guardar Gasto";
+        btn.textContent = "✓ Guardar Movimiento";
       }
     });
   }
@@ -1750,10 +1865,14 @@ export async function mount(root, state) {
             </div>
             <div class="flex items-center gap-1">
               <span class="text-[9px] font-extrabold uppercase text-slate-400">Tasa:</span>
-              <select class="sel-tasa-bs bg-white border border-slate-300 rounded-lg px-1.5 py-1 text-[10px] font-extrabold">
-                <option value="BCV" ${(p.tasaBsModo || "BCV") === "BCV" ? "selected" : ""}>BCV (${tasas.bcvActiva ? tasas.bcvActiva.toFixed(2) : "--"})</option>
-                <option value="USDT" ${p.tasaBsModo === "USDT" ? "selected" : ""}>USDT (${tasas.usdtActiva ? tasas.usdtActiva.toFixed(2) : "--"})</option>
-              </select>
+              <div class="grid grid-cols-2 gap-1 bg-slate-200/70 p-0.5 rounded-lg">
+                <button type="button" data-tasabs="BCV" class="btn-tasa-bs-pill px-2 py-0.5 rounded-md text-[10px] font-extrabold cursor-pointer ${(p.tasaBsModo || "BCV") === "BCV" ? "bg-slate-950 text-white" : "text-slate-700"}">
+                  BCV (${tasas.bcvActiva ? tasas.bcvActiva.toFixed(2) : "--"})
+                </button>
+                <button type="button" data-tasabs="USDT" class="btn-tasa-bs-pill px-2 py-0.5 rounded-md text-[10px] font-extrabold cursor-pointer ${p.tasaBsModo === "USDT" ? "bg-slate-950 text-white" : "text-slate-700"}">
+                  USDT (${tasas.usdtActiva ? tasas.usdtActiva.toFixed(2) : "--"})
+                </button>
+              </div>
             </div>
           </div>
         `
@@ -2087,24 +2206,8 @@ export async function mount(root, state) {
     const row = e.target.closest("[data-pidx]");
     if (!row) return;
     const idx = Number(row.dataset.pidx);
-    const tasas = getTasaActiva(state);
 
-    if (e.target.classList.contains("sel-tasa-bs")) {
-      pagos[idx].tasaBsModo = e.target.value || "BCV";
-      pagos[idx].manualBs = false;
-      const tasaBs = pagos[idx].tasaBsModo === "USDT" && tasas.usdtActiva > 0
-        ? tasas.usdtActiva
-        : (tasas.bcvActiva || tasas.usdtActiva || 0);
-      if (pagos[idx].montoBs > 0 && tasaBs > 0) {
-        pagos[idx].montoUsd = Number((pagos[idx].montoBs / tasaBs).toFixed(2));
-      }
-      if (!tarifaVentaManual) {
-        aplicarTarifaVenta(detectarTarifaPorMetodosSeleccionados(), { manual: false, refrescar: false });
-        renderCarrito();
-        return;
-      }
-      recalcularYRenderPagos(true);
-    } else if (e.target.classList.contains("inp-file-cap")) {
+    if (e.target.classList.contains("inp-file-cap")) {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
@@ -2181,6 +2284,27 @@ export async function mount(root, state) {
     const row = e.target.closest("[data-pidx]");
     if (!row) return;
     const idx = Number(row.dataset.pidx);
+    const tasas = getTasaActiva(state);
+
+    // Botones táctiles BCV / USDT dentro de Pago Móvil / Transferencia Bs.
+    const btnTasaBs = e.target.closest(".btn-tasa-bs-pill");
+    if (btnTasaBs) {
+      pagos[idx].tasaBsModo = btnTasaBs.dataset.tasabs || "BCV";
+      pagos[idx].manualBs = false;
+      const tasaBs = pagos[idx].tasaBsModo === "USDT" && tasas.usdtActiva > 0
+        ? tasas.usdtActiva
+        : (tasas.bcvActiva || tasas.usdtActiva || 0);
+      if (pagos[idx].montoBs > 0 && tasaBs > 0) {
+        pagos[idx].montoUsd = Number((pagos[idx].montoBs / tasaBs).toFixed(2));
+      }
+      if (!tarifaVentaManual) {
+        aplicarTarifaVenta(detectarTarifaPorMetodosSeleccionados(), { manual: false, refrescar: false });
+        renderCarrito();
+        return;
+      }
+      recalcularYRenderPagos(false);
+      return;
+    }
 
     const btnBillete = e.target.closest(".btn-billete-pos");
     if (btnBillete) {
