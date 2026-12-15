@@ -117,7 +117,7 @@ export async function mount(root, state) {
             </div>
           </button>
 
-          <button type="button" data-go="inventario-planta" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+          <button type="button" data-go="archivo" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
             <div class="flex items-center justify-between">
               <span class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold shadow-xs">📋</span>
               <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
@@ -357,7 +357,7 @@ export async function mount(root, state) {
 
     if (sinComprobante > 0) {
       itemsHtml.push(`
-        <div data-go-notif="inventario-planta" class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-2 cursor-pointer hover:bg-amber-100/70 transition">
+        <div data-go-notif="archivo" class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-2 cursor-pointer hover:bg-amber-100/70 transition">
           <div class="min-w-0">
             <div class="text-xs font-extrabold text-amber-950">Pagos sin comprobante adjunto</div>
             <div class="text-[11px] text-amber-800 mt-0.5"><strong>${sinComprobante}</strong> nota(s) con pago digital sin comprobante cargado.</div>
