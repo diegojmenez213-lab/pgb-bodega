@@ -2109,21 +2109,44 @@ export async function mount(root, state) {
 
   async function emitirNota() {
     if (emitiendo) return;
-    if (!carrito.length) return alert("Agrega al menos un producto.");
+    emitiendo = true;
+    const btn = root.querySelector("#btnEmitirNota");
+    const textoOriginalBtn = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Guardando venta...";
+
+    const liberarBloqueo = () => {
+      emitiendo = false;
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = textoOriginalBtn;
+      }
+    };
+
+    if (!carrito.length) {
+      liberarBloqueo();
+      return alert("Agrega al menos un producto.");
+    }
 
     const docCli = normalizarIdVE(docEl.value) || "V-00000000";
     const nomCli = nomEl.value.trim() || "Consumidor Final";
     const now = Date.now();
 
     const logisticaRes = validarYConstruirLogistica(now, nomCli, docCli);
-    if (!logisticaRes.ok) return alert(logisticaRes.error);
+    if (!logisticaRes.ok) {
+      liberarBloqueo();
+      return alert(logisticaRes.error);
+    }
 
     const { itemsFinales, avisosDivision } = construirItemsClasificados();
     if (avisosDivision.length) {
       const msgConfirm = usaDobleInventario
         ? `Aviso de clasificación ${lblAlm} / ${lblPla}:\n\n• ${avisosDivision.join("\n• ")}\n\n¿Confirmar la nota con esta clasificación?`
         : `⚠️ Stock registrado insuficiente:\n\n• ${avisosDivision.join("\n• ")}\n\nEl stock quedará en 0. ¿Confirmar la venta de todas formas?`;
-      if (!confirm(msgConfirm)) return;
+      if (!confirm(msgConfirm)) {
+        liberarBloqueo();
+        return;
+      }
     }
 
     const subtotalProductosUsd = Number(
@@ -2133,8 +2156,8 @@ export async function mount(root, state) {
     const totalUsd = Number((subtotalProductosUsd + cargoEnvioUsd).toFixed(2));
 
     const usadoFavor = Math.min(saldoFavorDisponible, totalUsd);
-    const objetivoHoy = Math.max(0, Number((totalUsd - (usarSaldoFavorEnNota ? usadoFavor : 0)).toFixed(2)));
-    const descuentoAplicado = usarSaldoFavorEnNota ? usadoFavor : 0;
+    const descuentoSolicitado = usarSaldoFavorEnNota ? usadoFavor : 0;
+    const objetivoSolicitado = Math.max(0, Number((totalUsd - descuentoSolicitado).toFixed(2)));
     const tasas = getTasaActiva(state);
 
     let pagosValidos = pagos
@@ -2157,68 +2180,31 @@ export async function mount(root, state) {
       });
 
     const totalEntregadoHoy = Number(pagosValidos.reduce((acc, p) => acc + p.montoUsd, 0).toFixed(2));
-    const restanteHoy = Math.max(0, Number((objetivoHoy - totalEntregadoHoy).toFixed(2)));
-    const excedente = Math.max(0, Number((totalEntregadoHoy - objetivoHoy).toFixed(2)));
+    const restanteSolicitado = Math.max(0, Number((objetivoSolicitado - totalEntregadoHoy).toFixed(2)));
+    const excedenteSolicitado = Math.max(0, Number((totalEntregadoHoy - objetivoSolicitado).toFixed(2)));
 
-    const vueltoEntregadoUsd = excedente > 0.01 && modoExcedente === "vuelto" ? excedente : 0;
-    const sobrepagoGenerado = excedente > 0.01 && modoExcedente === "favor" ? excedente : 0;
-
-    if (!esCredito && restanteHoy > 0.01) {
-      return alert(`Faltan $${restanteHoy.toFixed(2)} por cubrir en Formas de Pago. Completa el pago o cambia la condición a Crédito.`);
+    if (!esCredito && restanteSolicitado > 0.01) {
+      liberarBloqueo();
+      return alert(`Faltan $${restanteSolicitado.toFixed(2)} por cubrir en Formas de Pago. Completa el pago o cambia la condición a Crédito.`);
     }
-    if (sobrepagoGenerado > 0.01 && docCli === "V-00000000") {
-      return alert(`Para dejar +$${sobrepagoGenerado.toFixed(2)} como Saldo a Favor debes ingresar la Cédula/RIF real del cliente (o selecciona "Entregar Vuelto").`);
+    if (excedenteSolicitado > 0.01 && modoExcedente === "favor" && docCli === "V-00000000") {
+      liberarBloqueo();
+      return alert(`Para dejar +$${excedenteSolicitado.toFixed(2)} como Saldo a Favor debes ingresar la Cédula/RIF real del cliente (o selecciona "Entregar Vuelto").`);
     }
-    if (esCredito && restanteHoy > 0.01 && docCli === "V-00000000") {
+    if (esCredito && restanteSolicitado > 0.01 && docCli === "V-00000000") {
+      liberarBloqueo();
       return alert("Para emitir una nota a Crédito debes ingresar la Cédula o RIF del cliente.");
     }
 
-    if (esCredito && limiteCreditoCliente > 0 && (deudaActualCliente + restanteHoy) > limiteCreditoCliente + 0.01) {
-      const proyectada = Number((deudaActualCliente + restanteHoy).toFixed(2));
+    if (esCredito && limiteCreditoCliente > 0 && (deudaActualCliente + restanteSolicitado) > limiteCreditoCliente + 0.01) {
+      const proyectada = Number((deudaActualCliente + restanteSolicitado).toFixed(2));
       if (!confirm(`⚠️ ${nomCli} supera su límite de crédito ($${limiteCreditoCliente.toFixed(2)}).\nSu deuda total quedaría en $${proyectada.toFixed(2)}.\n\n¿Autorizar y emitir esta nota de todas formas?`)) {
+        liberarBloqueo();
         return;
       }
     }
 
-    if (vueltoEntregadoUsd > 0.01 && pagosValidos.length) {
-      let porRestar = vueltoEntregadoUsd;
-      const ordenIndices = pagosValidos
-        .map((p, idx) => ({ idx, esEfectivo: p.metodo.toLowerCase().includes("efectivo") }))
-        .sort((a, b) => Number(b.esEfectivo) - Number(a.esEfectivo))
-        .map((x) => x.idx);
-
-      for (const i of ordenIndices) {
-        if (porRestar <= 0.005) break;
-        const desc = Math.min(pagosValidos[i].montoUsd, porRestar);
-        pagosValidos[i].recibidoUsd = pagosValidos[i].montoUsd;
-        pagosValidos[i].montoUsd = Number((pagosValidos[i].montoUsd - desc).toFixed(2));
-        if (!esMetodoBs(pagosValidos[i].metodo)) {
-          pagosValidos[i].montoBs = tasas.bcvActiva ? Number((pagosValidos[i].montoUsd * tasas.bcvActiva).toFixed(2)) : 0;
-        }
-        porRestar = Number((porRestar - desc).toFixed(2));
-      }
-    }
-
-    emitiendo = true;
-    const btn = root.querySelector("#btnEmitirNota");
-    btn.disabled = true;
-    btn.textContent = "Guardando venta...";
-
     try {
-      const costoTotalUsd = Number(
-        itemsFinales.reduce((acc, it) => acc + it.cantidad * (it.costoUsd || 0), 0).toFixed(2)
-      );
-      const utilidadUsd = Number((subtotalProductosUsd - costoTotalUsd).toFixed(2));
-      const saldoPendienteUsd = esCredito ? restanteHoy : 0;
-
-      const monedas = ["USD", "BS"];
-      if (pagosValidos.some((p) => p.metodo.toLowerCase().includes("usdt")) || (esCredito && monedaCredito === "USDT")) {
-        monedas.push("USDT");
-      }
-      if (pagosValidos.some((p) => esMetodoEur(p.metodo)) || (esCredito && monedaCredito === "EUR_BCV")) {
-        monedas.push("EUR");
-      }
-
       const fechaHoyLocal = obtenerFechaLocalIso(now);
       const jornadaId = state.empresa?.jornadaActivaId || fechaHoyLocal;
       const cotIdAEliminar = cotizacionOrigenId;
@@ -2229,10 +2215,60 @@ export async function mount(root, state) {
         const sigNum = actual + 1;
         const sigFolio = String(sigNum).padStart(5, "0");
 
-        let cliFavorActual = 0;
+        let cotSnap = null;
+        if (cotIdAEliminar) {
+          cotSnap = await tx.get(doc(refs.cotizaciones(), cotIdAEliminar));
+        }
+
+        let cliFavorFresco = 0;
+        let cliLimiteFresco = limiteCreditoCliente;
         if (docCli !== "V-00000000") {
           const cliSnap = await tx.get(doc(refs.clientes(), docCli));
-          cliFavorActual = Number(cliSnap.data()?.saldoAFavorUsd || 0);
+          const cliData = cliSnap.data() || {};
+          cliFavorFresco = Number(cliData.saldoAFavorUsd || 0);
+          if (cliData.limiteCreditoUsd !== undefined) {
+            cliLimiteFresco = Number(cliData.limiteCreditoUsd || 0);
+          }
+        }
+
+        const descuentoReal = usarSaldoFavorEnNota && docCli !== "V-00000000"
+          ? Math.min(cliFavorFresco, totalUsd)
+          : 0;
+        const objetivoReal = Math.max(0, Number((totalUsd - descuentoReal).toFixed(2)));
+        const restanteReal = Math.max(0, Number((objetivoReal - totalEntregadoHoy).toFixed(2)));
+        const excedenteReal = Math.max(0, Number((totalEntregadoHoy - objetivoReal).toFixed(2)));
+
+        if (!esCredito && restanteReal > 0.01) {
+          throw new Error(`El saldo a favor cambió en línea: faltan $${restanteReal.toFixed(2)} por cubrir.`);
+        }
+
+        if (esCredito && cliLimiteFresco > 0 && (deudaActualCliente + restanteReal) > cliLimiteFresco + 0.01) {
+          throw new Error(`Límite de crédito excedido ($${cliLimiteFresco.toFixed(2)}). Revisa el saldo del cliente antes de confirmar.`);
+        }
+
+        const vueltoEntregadoUsd = excedenteReal > 0.01 && modoExcedente === "vuelto" ? excedenteReal : 0;
+        const sobrepagoGenerado = excedenteReal > 0.01 && modoExcedente === "favor" && docCli !== "V-00000000"
+          ? excedenteReal
+          : 0;
+
+        let pagosAjustados = pagosValidos.map((p) => ({ ...p }));
+        if (vueltoEntregadoUsd > 0.01 && pagosAjustados.length) {
+          let porRestar = vueltoEntregadoUsd;
+          const ordenIndices = pagosAjustados
+            .map((p, idx) => ({ idx, esEfectivo: p.metodo.toLowerCase().includes("efectivo") }))
+            .sort((a, b) => Number(b.esEfectivo) - Number(a.esEfectivo))
+            .map((x) => x.idx);
+
+          for (const i of ordenIndices) {
+            if (porRestar <= 0.005) break;
+            const desc = Math.min(pagosAjustados[i].montoUsd, porRestar);
+            pagosAjustados[i].recibidoUsd = pagosAjustados[i].montoUsd;
+            pagosAjustados[i].montoUsd = Number((pagosAjustados[i].montoUsd - desc).toFixed(2));
+            if (!esMetodoBs(pagosAjustados[i].metodo)) {
+              pagosAjustados[i].montoBs = tasas.bcvActiva ? Number((pagosAjustados[i].montoUsd * tasas.bcvActiva).toFixed(2)) : 0;
+            }
+            porRestar = Number((porRestar - desc).toFixed(2));
+          }
         }
 
         const deltasPorProd = new Map();
@@ -2262,7 +2298,7 @@ export async function mount(root, state) {
         const pagosParaNota = [];
         let pagosConCaptureCount = 0;
 
-        pagosValidos.forEach((p, idx) => {
+        pagosAjustados.forEach((p, idx) => {
           const { _captureDraft, ...limpioPago } = p;
           if (_captureDraft?.dataUrl) {
             const compId = `COMP-${sigFolio}-P${idx + 1}-${now}`;
@@ -2299,6 +2335,15 @@ export async function mount(root, state) {
           pagosParaNota.push(limpioPago);
         });
 
+        const saldoPendienteUsd = esCredito ? restanteReal : 0;
+        const monedas = ["USD", "BS"];
+        if (pagosParaNota.some((p) => p.metodo.toLowerCase().includes("usdt")) || (esCredito && monedaCredito === "USDT")) {
+          monedas.push("USDT");
+        }
+        if (pagosParaNota.some((p) => esMetodoEur(p.metodo)) || (esCredito && monedaCredito === "EUR_BCV")) {
+          monedas.push("EUR");
+        }
+
         const notaDoc = {
           folio: sigFolio,
           numero: sigNum,
@@ -2313,8 +2358,8 @@ export async function mount(root, state) {
           tieneCapturePago: pagosConCaptureCount > 0,
           pagosConCaptureCount,
           vueltoEntregadoUsd,
-          saldoFavorAplicadoUsd: descuentoAplicado,
-          saldoFavorDejadoAparte: !usarSaldoFavorEnNota && saldoFavorDisponible > 0.01,
+          saldoFavorAplicadoUsd: descuentoReal,
+          saldoFavorDejadoAparte: !usarSaldoFavorEnNota && cliFavorFresco > 0.01,
           sobrepagoUsd: sobrepagoGenerado,
           esCredito: esCredito && saldoPendienteUsd > 0.01,
           monedaCredito: esCredito && saldoPendienteUsd > 0.01 ? monedaCredito : "USDT",
@@ -2345,7 +2390,7 @@ export async function mount(root, state) {
         if (docCli !== "V-00000000") {
           const nuevoSaldoFavorCli = Math.max(
             0,
-            Number((cliFavorActual - descuentoAplicado + sobrepagoGenerado).toFixed(2))
+            Number((cliFavorFresco - descuentoReal + sobrepagoGenerado).toFixed(2))
           );
           tx.set(
             doc(refs.clientes(), docCli),
@@ -2375,7 +2420,7 @@ export async function mount(root, state) {
           tx.set(doc(refs.catalogo(), pid), updateProd, { merge: true });
         }
 
-        if (cotIdAEliminar) {
+        if (cotIdAEliminar && cotSnap?.exists()) {
           tx.delete(doc(refs.cotizaciones(), cotIdAEliminar));
         }
 
@@ -2393,18 +2438,14 @@ export async function mount(root, state) {
       }
 
       limpiarCaja();
+      liberarBloqueo();
 
       if (typeof window.NEXUS_VE_NAV === "function") {
         window.NEXUS_VE_NAV("archivo");
       }
     } catch (err) {
+      liberarBloqueo();
       alert(err.message || "Error emitiendo Nota de Entrega.");
-    } finally {
-      emitiendo = false;
-      if (root.isConnected) {
-        btn.disabled = false;
-        btn.textContent = "Confirmar Venta y Ver Archivo (F9)";
-      }
     }
   }
 
