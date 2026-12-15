@@ -87,102 +87,106 @@ export async function mount(root, state) {
   const semanaInicial = obtenerDatosSemanaCaracas();
 
   root.innerHTML = `
-    <div id="inicioWrap" class="space-y-5 max-w-7xl mx-auto pb-4">
-      <div class="flex flex-wrap items-end justify-between gap-3">
+    <div id="inicioWrap" class="space-y-6 max-w-7xl mx-auto pb-6">
+      <!-- Encabezado limpio estilo Central -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Panel Ejecutivo • En vivo</div>
-          <h1 id="tituloEmpresaInicio" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950">${escaparHtml(nombreEmpresa)}</h1>
+          <h1 id="tituloEmpresaInicio" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 mt-0.5">${escaparHtml(nombreEmpresa)}</h1>
         </div>
         <div class="flex items-center gap-2">
-          <button id="btnRefrescarInicio" type="button" class="ve-pill-action px-3.5 py-2 rounded-full bg-white border border-slate-200/90 text-xs font-bold text-slate-700 hover:border-slate-400 cursor-pointer flex items-center gap-1.5 shadow-2xs">
-            <span>↻</span> Sincronizar
+          <button id="btnRefrescarInicio" type="button" class="ve-pill-action px-3.5 py-2 rounded-full bg-white border border-slate-200/90 text-xs font-bold text-slate-700 hover:border-slate-400 cursor-pointer flex items-center gap-1.5 shadow-2xs transition">
+            <span>↻</span> <span>Sincronizar</span>
           </button>
-          <button type="button" data-go="caja-pos" class="px-4 py-2 rounded-full bg-slate-950 text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 shadow-sm">
-            <span>+</span> Nueva Venta
+          <button type="button" data-go="caja-pos" class="px-4 py-2 rounded-full bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 shadow-sm transition">
+            <span>+</span> <span>Nueva Venta</span>
           </button>
         </div>
       </div>
 
+      <!-- Divisiones / Accesos Directos (Cuadrícula limpia tipo tarjetas Central) -->
       <div>
-        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2.5">Accesos Directos</div>
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <button type="button" data-go="caja-pos" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-3">Operaciones Principales</div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <button type="button" data-go="caja-pos" class="ve-hub-card group text-left p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 hover:shadow-md transition cursor-pointer flex flex-col justify-between min-h-[138px]">
             <div class="flex items-center justify-between">
-              <span class="w-9 h-9 rounded-xl bg-slate-950 text-white flex items-center justify-center text-sm font-bold shadow-xs">🧾</span>
-              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+              <span class="w-10 h-10 rounded-xl bg-slate-950 text-white flex items-center justify-center text-base font-bold shadow-xs">🧾</span>
+              <span class="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
             </div>
-            <div class="pt-4">
-              <div class="text-sm font-extrabold text-slate-900">Punto de Venta</div>
+            <div class="pt-5">
+              <div class="text-sm sm:text-[15px] font-extrabold text-slate-950">Punto de Venta</div>
               <div class="text-[11px] text-slate-500 mt-0.5">Emitir nota de entrega</div>
             </div>
           </button>
 
-          <button type="button" data-go="archivo" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+          <button type="button" data-go="archivo" class="ve-hub-card group text-left p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 hover:shadow-md transition cursor-pointer flex flex-col justify-between min-h-[138px]">
             <div class="flex items-center justify-between">
-              <span class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center text-sm font-bold shadow-xs">📋</span>
-              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+              <span class="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center text-base font-bold shadow-xs">📋</span>
+              <span class="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
             </div>
-            <div class="pt-4">
-              <div class="text-sm font-extrabold text-slate-900">Ventas del Día</div>
+            <div class="pt-5">
+              <div class="text-sm sm:text-[15px] font-extrabold text-slate-950">Ventas del Día</div>
               <div id="subCardVentasHoy" class="text-[11px] text-slate-500 mt-0.5">Calculando jornada...</div>
             </div>
           </button>
 
-          <button type="button" data-go="catalogo" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+          <button type="button" data-go="catalogo" class="ve-hub-card group text-left p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 hover:shadow-md transition cursor-pointer flex flex-col justify-between min-h-[138px]">
             <div class="flex items-center justify-between">
-              <span class="w-9 h-9 rounded-xl bg-slate-800 text-white flex items-center justify-center text-sm font-bold shadow-xs">📦</span>
-              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+              <span class="w-10 h-10 rounded-xl bg-slate-800 text-white flex items-center justify-center text-base font-bold shadow-xs">📦</span>
+              <span class="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
             </div>
-            <div class="pt-4">
-              <div class="text-sm font-extrabold text-slate-900">${usaDobleInventario ? "Inventario y Bodega" : "Inventario"}</div>
-              <div id="subCardInventario" class="text-[11px] text-slate-500 mt-0.5">Existencias y costos</div>
+            <div class="pt-5">
+              <div class="text-sm sm:text-[15px] font-extrabold text-slate-950">${usaDobleInventario ? "Inventario y Bodega" : "Inventario"}</div>
+              <div id="subCardInventario" class="text-[11px] text-slate-500 mt-0.5">Existencias y precios</div>
             </div>
           </button>
 
-          <button type="button" data-go="deudores" class="ve-hub-card group text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 transition cursor-pointer flex flex-col justify-between min-h-[124px]">
+          <button type="button" data-go="deudores" class="ve-hub-card group text-left p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 hover:border-slate-900 hover:shadow-md transition cursor-pointer flex flex-col justify-between min-h-[138px]">
             <div class="flex items-center justify-between">
-              <span class="w-9 h-9 rounded-xl bg-slate-700 text-white flex items-center justify-center text-sm font-bold shadow-xs">💳</span>
-              <span class="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
+              <span class="w-10 h-10 rounded-xl bg-slate-700 text-white flex items-center justify-center text-base font-bold shadow-xs">💳</span>
+              <span class="w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center text-xs text-slate-500 group-hover:bg-slate-950 group-hover:text-white group-hover:border-slate-950 transition">↗</span>
             </div>
-            <div class="pt-4">
-              <div class="text-sm font-extrabold text-slate-900">Cuentas por Cobrar</div>
+            <div class="pt-5">
+              <div class="text-sm sm:text-[15px] font-extrabold text-slate-950">Cuentas por Cobrar</div>
               <div id="subCardDeudores" class="text-[11px] text-slate-500 mt-0.5">Saldos pendientes</div>
             </div>
           </button>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div class="ve-card p-4">
+      <!-- Indicadores Clave (KPIs) -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Facturado Hoy</div>
-          <div id="kpiHoyTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1">$0.00</div>
-          <div id="kpiHoyNotas" class="text-[11px] font-semibold text-slate-500 mt-0.5">0 operaciones</div>
+          <div id="kpiHoyTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0.00</div>
+          <div id="kpiHoyNotas" class="text-[11px] font-semibold text-slate-500 mt-1">0 operaciones</div>
         </div>
-        <div class="ve-card p-4">
+        <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Cobrado Hoy</div>
-          <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1">$0.00</div>
-          <div id="kpiHoyCobradoSub" class="text-[11px] font-semibold text-slate-500 mt-0.5">Ventas + abonos del día</div>
+          <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">$0.00</div>
+          <div id="kpiHoyCobradoSub" class="text-[11px] font-semibold text-slate-500 mt-1">Ventas + abonos del día</div>
         </div>
-        <div class="ve-card p-4">
+        <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Ventas Semana</div>
-          <div id="kpiSemanaTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1">$0.00</div>
-          <div id="kpiSemanaRango" class="text-[11px] font-semibold text-slate-500 mt-0.5">Lun ${semanaInicial.rangoTexto}</div>
+          <div id="kpiSemanaTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0.00</div>
+          <div id="kpiSemanaRango" class="text-[11px] font-semibold text-slate-500 mt-1">Lun ${semanaInicial.rangoTexto}</div>
         </div>
-        <div class="ve-card p-4">
+        <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Alertas Activas</div>
-          <div id="kpiAlertasCount" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-amber-600 mt-1">0</div>
-          <div id="kpiAlertasSub" class="text-[11px] font-semibold text-slate-500 mt-0.5">Stock bajo (&lt;20%) y avisos</div>
+          <div id="kpiAlertasCount" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-amber-600 mt-1.5">0</div>
+          <div id="kpiAlertasSub" class="text-[11px] font-semibold text-slate-500 mt-1">Stock bajo (&lt;20%) y avisos</div>
         </div>
       </div>
 
+      <!-- Rendimiento Semanal + Monitoreo Inteligente -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div class="lg:col-span-7 ve-card p-4 sm:p-5 flex flex-col justify-between space-y-4">
+        <div class="lg:col-span-7 ve-card p-4 sm:p-5 bg-white flex flex-col justify-between space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div>
               <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Rendimiento Semanal (Reinicio cada Lunes)</div>
-              <h2 class="text-base font-extrabold text-slate-950">Ventas de Lunes a Domingo</h2>
+              <h2 class="text-base font-extrabold text-slate-950 mt-0.5">Ventas de Lunes a Domingo</h2>
             </div>
-            <span id="badgeRangoGrafica" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-mono-ve text-[11px] font-bold">
+            <span id="badgeRangoGrafica" class="px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-mono-ve text-[11px] font-bold">
               ${semanaInicial.rangoTexto}
             </span>
           </div>
@@ -193,7 +197,7 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 font-semibold">
+          <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 font-semibold">
             <span>Ciclo activo: Lunes a Domingo (Hora Caracas)</span>
             <button type="button" data-go="analitica" class="font-extrabold text-slate-900 hover:underline cursor-pointer">
               Ver analítica completa →
@@ -201,11 +205,11 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <div class="lg:col-span-5 ve-card p-4 sm:p-5 flex flex-col justify-between space-y-3">
+        <div class="lg:col-span-5 ve-card p-4 sm:p-5 bg-white flex flex-col justify-between space-y-3">
           <div class="flex items-center justify-between gap-2">
             <div>
               <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Monitoreo Inteligente</div>
-              <h2 class="text-base font-extrabold text-slate-950">Notificaciones Importantes</h2>
+              <h2 class="text-base font-extrabold text-slate-950 mt-0.5">Notificaciones Importantes</h2>
             </div>
             <span id="badgeNotifTotal" class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-mono-ve text-[11px] font-extrabold">
               0
@@ -216,7 +220,7 @@ export async function mount(root, state) {
             <div class="text-xs text-slate-400 text-center py-8 font-bold">Analizando inventario y operaciones...</div>
           </div>
 
-          <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
             <span class="text-slate-400 font-semibold">Umbral crítico: &lt; 20% del lote</span>
             <button type="button" data-go="pedido-sugerido" class="font-extrabold text-slate-900 hover:underline cursor-pointer">
               Ir a Pedido Sugerido →
@@ -225,19 +229,27 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <div class="ve-dock-bar rounded-2xl bg-slate-950 text-white p-3 sm:px-5 flex flex-wrap items-center justify-between gap-2 shadow-md">
-        <button type="button" data-go="cotizaciones" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
-          <span>📄</span> <span>Cotizaciones</span>
-        </button>
-        <button type="button" data-go="clientes" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
-          <span>👥</span> <span>Clientes</span>
-        </button>
-        <button type="button" data-go="cierre-caja" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
-          <span>🔒</span> <span>Arqueo y Cierre</span>
-        </button>
-        <button type="button" data-go="configuracion-logos" class="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
-          <span>⚙️</span> <span>Configuración</span>
-        </button>
+      <!-- Barra de Administración Inferior tipo Central -->
+      <div>
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2.5">Administración</div>
+        <div class="ve-dock-bar rounded-2xl bg-slate-950 text-white p-2.5 sm:px-5 sm:py-3.5 grid grid-cols-2 sm:grid-cols-4 gap-2 shadow-md">
+          <button type="button" data-go="cotizaciones" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+            <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sm">📄</span>
+            <span>Cotizaciones</span>
+          </button>
+          <button type="button" data-go="clientes" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+            <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sm">👥</span>
+            <span>Clientes</span>
+          </button>
+          <button type="button" data-go="cierre-caja" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+            <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sm">🔒</span>
+            <span>Arqueo y Cierre</span>
+          </button>
+          <button type="button" data-go="configuracion-logos" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
+            <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sm">⚙️</span>
+            <span>Configuración</span>
+          </button>
+        </div>
       </div>
     </div>
   `;
