@@ -2241,7 +2241,7 @@ export async function mount(root, state) {
           if (!pid) continue;
           const cant = Number(it.cantidad || 0);
           if (cant <= 0) continue;
-          const acc = deltasPorProd.get(pid) || { almacen: 0, planta: 0 };
+          const acc = deltasPorProd.get(pid) || { almacen: 0, planta: 0, codigo: it.codigo || pid };
           if (!usaDobleInventario || it.origen === "almacen") acc.almacen += cant;
           else acc.planta += cant;
           deltasPorProd.set(pid, acc);
@@ -2250,7 +2250,12 @@ export async function mount(root, state) {
         const prodSnaps = new Map();
         for (const [pid, delta] of deltasPorProd.entries()) {
           if (delta.almacen > 0) {
-            prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
+            const snap = await tx.get(doc(refs.catalogo(), pid));
+            const dispReal = Math.max(0, Number(snap.data()?.stockAlmacen || 0));
+            if (dispReal < delta.almacen) {
+              throw new Error(`Error: sin stock para ${delta.codigo} (disponible: ${dispReal}, solicitado: ${delta.almacen}).`);
+            }
+            prodSnaps.set(pid, snap);
           }
         }
 
@@ -2393,7 +2398,7 @@ export async function mount(root, state) {
         window.NEXUS_VE_NAV("archivo");
       }
     } catch (err) {
-      alert("Error emitiendo Nota de Entrega: " + err.message);
+      alert(err.message || "Error emitiendo Nota de Entrega.");
     } finally {
       emitiendo = false;
       if (root.isConnected) {
