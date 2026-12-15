@@ -107,7 +107,7 @@ function formatearTituloDia(fechaIso = "") {
 }
 
 function formatearCortaFecha(fechaIso = "") {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) return fechaIso;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaIso)) return "---";
   const [y, m, d] = fechaIso.split("-");
   return `${d}/${m}/${y}`;
 }
@@ -119,11 +119,13 @@ function desplazarFechaIso(baseIso, deltaDias) {
   return dt.toISOString().slice(0, 10);
 }
 
-function formatearMesEtiqueta(ym = "") {
-  if (!/^\d{4}-\d{2}$/.test(ym)) return "Todos los meses";
-  const [y, m] = ym.split("-");
-  const meses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-  return `${meses[Number(m) - 1] || m} ${y}`;
+function rangoMesCompleto(ym = "") {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return null;
+  const [y, m] = ym.split("-").map(Number);
+  const ultimoDia = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const desde = `${y}-${String(m).padStart(2, "0")}-01`;
+  const hasta = `${y}-${String(m).padStart(2, "0")}-${String(ultimoDia).padStart(2, "0")}`;
+  return { desde, hasta };
 }
 
 function tieneAbonosRegistrados(n) {
@@ -151,7 +153,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Archivo Histórico</h1>
-          <p class="text-xs text-slate-500">Consulta por fecha todas las ventas, abonos, cierres de caja y gastos con sus comprobantes.</p>
+          <p class="text-xs text-slate-500">Filtra ventas, abonos, cierres de caja y gastos por rango Desde / Hasta con sus comprobantes.</p>
         </div>
         <button id="btnRecargarArchivo" type="button" class="px-3 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
           ↻ Sincronizar
@@ -171,45 +173,53 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <!-- Barra de filtros por fecha y buscador (selectores propios limpios) -->
+      <!-- Barra de filtros: Buscador + Desde / Hasta propios (sin calendario nativo) -->
       <div class="ve-card p-3 space-y-2.5">
-        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <input id="busqArchivo" type="text" placeholder="Buscar folio, cliente, RIF, ref., guía o concepto..." class="sm:col-span-5 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+          <input id="busqArchivo" type="text" placeholder="Buscar folio, cliente, RIF, ref., guía o concepto..." class="sm:col-span-4 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
 
-          <!-- Selector propio de Día -->
-          <div id="wrapPickerDia" class="sm:col-span-3 relative">
-            <button type="button" id="btnTogglePickerDia" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
-              <span class="truncate">📅 <span id="lblPickerDia">Todos los días</span></span>
+          <!-- Selector propio: Desde -->
+          <div id="wrapRangoDesde" class="sm:col-span-3 relative">
+            <button type="button" id="btnToggleDesde" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
+              <span class="truncate">Desde: <span id="lblRangoDesde" class="font-mono-ve">---</span></span>
               <span class="text-[10px] text-slate-500 shrink-0">▾</span>
             </button>
-            <div id="popoverPickerDia" class="hidden absolute left-0 right-0 mt-1.5 p-3 rounded-2xl bg-white border border-slate-200 shadow-2xl z-40 space-y-2.5">
-              <div class="flex items-center gap-1.5">
-                <button type="button" id="btnDiaHoy" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer">Hoy</button>
-                <button type="button" id="btnDiaAyer" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-extrabold cursor-pointer">Ayer</button>
-                <button type="button" id="btnDiaLimpiar" class="py-1.5 px-2 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer">✕</button>
-              </div>
-              <div class="flex items-center justify-between pt-1 border-t border-slate-100">
-                <button type="button" id="btnCalPrevMes" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold cursor-pointer">‹</button>
-                <span id="lblCalMesAnio" class="text-xs font-extrabold text-slate-900">---</span>
-                <button type="button" id="btnCalNextMes" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold cursor-pointer">›</button>
-              </div>
-              <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-extrabold text-slate-400">
-                <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
-              </div>
-              <div id="grillaDiasCalendario" class="grid grid-cols-7 gap-1 text-center"></div>
-            </div>
+            <div id="popoverRangoDesde" class="hidden absolute left-0 right-0 mt-1.5 p-3 rounded-2xl bg-white border border-slate-200 shadow-2xl z-40 space-y-2 min-w-[240px]"></div>
           </div>
 
-          <!-- Selector propio de Mes -->
-          <div id="wrapPickerMes" class="sm:col-span-3 relative">
-            <button type="button" id="btnTogglePickerMes" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
-              <span class="truncate">🗓 <span id="lblPickerMes">Todos los meses</span></span>
+          <!-- Selector propio: Hasta -->
+          <div id="wrapRangoHasta" class="sm:col-span-3 relative">
+            <button type="button" id="btnToggleHasta" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
+              <span class="truncate">Hasta: <span id="lblRangoHasta" class="font-mono-ve">Hoy</span></span>
               <span class="text-[10px] text-slate-500 shrink-0">▾</span>
             </button>
-            <div id="popoverPickerMes" class="hidden absolute left-0 right-0 mt-1.5 p-2 rounded-2xl bg-white border border-slate-200 shadow-2xl z-40 max-h-60 overflow-y-auto space-y-1"></div>
+            <div id="popoverRangoHasta" class="hidden absolute left-0 right-0 mt-1.5 p-3 rounded-2xl bg-white border border-slate-200 shadow-2xl z-40 space-y-2 min-w-[240px]"></div>
           </div>
 
-          <button id="btnLimpiarFechasArchivo" type="button" class="sm:col-span-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer">
+          <button id="btnTodoRangoArchivo" type="button" class="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
+            Todo el historial
+          </button>
+        </div>
+
+        <!-- Atajos de rango rápido -->
+        <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+          <span class="text-[10px] font-extrabold uppercase text-slate-400 mr-1">Rango:</span>
+          <button type="button" data-rango="hoy" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
+            Hoy
+          </button>
+          <button type="button" data-rango="ayer" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
+            Ayer
+          </button>
+          <button type="button" data-rango="7d" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
+            Últimos 7 días
+          </button>
+          <button type="button" data-rango="mes_actual" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
+            Este mes
+          </button>
+          <button type="button" data-rango="mes_anterior" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
+            Mes pasado
+          </button>
+          <button type="button" data-rango="todo" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
             Todo
           </button>
         </div>
@@ -217,7 +227,7 @@ export async function mount(root, state) {
         <!-- Filtros rápidos solo para Ventas y Abonos -->
         <div id="barraFiltrosRapidos" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
           <button type="button" data-frapido="todas" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
-            Todo el día
+            Todo el rango
           </button>
           <button type="button" data-frapido="solo_abonos" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer">
             💳 Solo Abonos
@@ -467,11 +477,13 @@ export async function mount(root, state) {
     </div>
   `;
 
+  const hoyLocalIso = obtenerFechaLocalIso();
   let tabActual = "ventas";
   let filtroRapido = "todas";
-  let filtroDiaIso = "";
-  let filtroMesYm = "";
-  let calMesActual = obtenerFechaLocalIso().slice(0, 7);
+  let rangoDesdeIso = hoyLocalIso;
+  let rangoHastaIso = hoyLocalIso;
+  let calDesdeMes = hoyLocalIso.slice(0, 7);
+  let calHastaMes = hoyLocalIso.slice(0, 7);
 
   let notas = [];
   let catalogo = [];
@@ -493,157 +505,179 @@ export async function mount(root, state) {
 
   const contEl = root.querySelector("#contenidoArchivo");
   const busqEl = root.querySelector("#busqArchivo");
-  const popoverDia = root.querySelector("#popoverPickerDia");
-  const popoverMes = root.querySelector("#popoverPickerMes");
+  const popoverDesde = root.querySelector("#popoverRangoDesde");
+  const popoverHasta = root.querySelector("#popoverRangoHasta");
   const modalEnvio = root.querySelector("#modalGestionEnvio");
   const modalCaptures = root.querySelector("#modalCapturesNota");
   const modalVisorSimple = root.querySelector("#modalVisorSimple");
 
-  function actualizarEtiquetasFechaUI() {
-    const lblDia = root.querySelector("#lblPickerDia");
-    const lblMes = root.querySelector("#lblPickerMes");
-    if (lblDia) {
-      lblDia.textContent = filtroDiaIso ? formatearCortaFecha(filtroDiaIso) : "Todos los días";
-    }
-    if (lblMes) {
-      lblMes.textContent = filtroMesYm ? formatearMesEtiqueta(filtroMesYm) : "Todos los meses";
+  function actualizarEtiquetasRangoUI() {
+    const lblD = root.querySelector("#lblRangoDesde");
+    const lblH = root.querySelector("#lblRangoHasta");
+    const hoy = obtenerFechaLocalIso();
+    if (lblD) lblD.textContent = rangoDesdeIso ? formatearCortaFecha(rangoDesdeIso) : "Inicio";
+    if (lblH) {
+      if (!rangoHastaIso) lblH.textContent = "Fin";
+      else if (rangoHastaIso === hoy) lblH.textContent = `Hoy (${formatearCortaFecha(hoy)})`;
+      else lblH.textContent = formatearCortaFecha(rangoHastaIso);
     }
   }
 
-  function renderCalendarioDias() {
-    const [anioStr, mesStr] = calMesActual.split("-");
+  function construirHtmlSelectorRango(tipoExtremo, mesCursor, valorActual) {
+    const [anioStr, mesStr] = mesCursor.split("-");
     const anio = Number(anioStr) || 2026;
     const mesIdx = (Number(mesStr) || 1) - 1;
     const mesesLargos = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-    const lblMesAnio = root.querySelector("#lblCalMesAnio");
-    if (lblMesAnio) lblMesAnio.textContent = `${mesesLargos[mesIdx]} ${anio}`;
-
     const primerDia = new Date(Date.UTC(anio, mesIdx, 1));
     const offsetLunes = (primerDia.getUTCDay() + 6) % 7;
     const diasEnMes = new Date(Date.UTC(anio, mesIdx + 1, 0)).getUTCDate();
-    const hoyIso = obtenerFechaLocalIso();
+    const hoy = obtenerFechaLocalIso();
 
     const celdas = [];
-    for (let i = 0; i < offsetLunes; i++) {
-      celdas.push(`<span></span>`);
-    }
+    for (let i = 0; i < offsetLunes; i++) celdas.push(`<span></span>`);
     for (let d = 1; d <= diasEnMes; d++) {
       const iso = `${anio}-${String(mesIdx + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      const esSel = filtroDiaIso === iso;
-      const esHoy = hoyIso === iso;
+      const esSel = valorActual === iso;
+      const esHoy = hoy === iso;
       const cls = esSel
         ? "bg-slate-950 text-white font-extrabold"
         : (esHoy ? "bg-emerald-50 border border-emerald-400 text-emerald-900 font-extrabold" : "hover:bg-slate-100 text-slate-800 font-bold");
-      celdas.push(`<button type="button" data-caliso="${iso}" class="btn-pick-cal-dia h-7 rounded-lg text-[11px] font-mono-ve cursor-pointer ${cls}">${d}</button>`);
+      celdas.push(`<button type="button" data-ext="${tipoExtremo}" data-iso="${iso}" class="btn-pick-rango-dia h-7 rounded-lg text-[11px] font-mono-ve cursor-pointer ${cls}">${d}</button>`);
     }
-    root.querySelector("#grillaDiasCalendario").innerHTML = celdas.join("");
+
+    return `
+      <div class="flex items-center justify-between gap-1">
+        <button type="button" data-ext="${tipoExtremo}" data-dir="-1" class="btn-rango-mes-nav w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold cursor-pointer">‹</button>
+        <span class="text-xs font-extrabold text-slate-900">${mesesLargos[mesIdx]} ${anio}</span>
+        <button type="button" data-ext="${tipoExtremo}" data-dir="1" class="btn-rango-mes-nav w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-extrabold cursor-pointer">›</button>
+      </div>
+      <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-extrabold text-slate-400">
+        <span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span>
+      </div>
+      <div class="grid grid-cols-7 gap-1 text-center">${celdas.join("")}</div>
+      <div class="flex items-center justify-between gap-1 pt-1 border-t border-slate-100">
+        <button type="button" data-ext="${tipoExtremo}" data-iso="${hoy}" class="btn-pick-rango-dia px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold text-slate-800 cursor-pointer">Hoy</button>
+        <button type="button" data-ext="${tipoExtremo}" data-iso="" class="btn-pick-rango-dia px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-600 cursor-pointer">Sin límite</button>
+      </div>
+    `;
   }
 
-  function renderListaMeses() {
-    const mesesSet = new Set([obtenerFechaLocalIso().slice(0, 7)]);
-    for (const n of notas) {
-      const f = n.fechaIso || (n.creadoTs ? obtenerFechaLocalIso(n.creadoTs) : "");
-      if (/^\d{4}-\d{2}-\d{2}$/.test(f)) mesesSet.add(f.slice(0, 7));
-    }
-    for (const g of gastos) {
-      const f = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "");
-      if (/^\d{4}-\d{2}-\d{2}$/.test(f)) mesesSet.add(f.slice(0, 7));
-    }
-    for (const ci of cierres) {
-      const f = ci.fechaIso || (ci.cerradoTs ? obtenerFechaLocalIso(ci.cerradoTs) : "");
-      if (/^\d{4}-\d{2}-\d{2}$/.test(f)) mesesSet.add(f.slice(0, 7));
-    }
-
-    const ordenados = Array.from(mesesSet).sort((a, b) => b.localeCompare(a));
-    popoverMes.innerHTML =
-      `<button type="button" data-pickym="" class="btn-pick-mes w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer ${!filtroMesYm ? "bg-slate-950 text-white" : "hover:bg-slate-100 text-slate-800"}">Todos los meses</button>` +
-      ordenados.map((ym) => {
-        const act = filtroMesYm === ym;
-        return `<button type="button" data-pickym="${ym}" class="btn-pick-mes w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer flex items-center justify-between ${act ? "bg-slate-950 text-white" : "hover:bg-slate-100 text-slate-800"}"><span>${escaparHtml(formatearMesEtiqueta(ym))}</span><span class="font-mono-ve text-[10px] opacity-70">${ym}</span></button>`;
-      }).join("");
+  function renderPopoversRango() {
+    popoverDesde.innerHTML = construirHtmlSelectorRango("desde", calDesdeMes, rangoDesdeIso);
+    popoverHasta.innerHTML = construirHtmlSelectorRango("hasta", calHastaMes, rangoHastaIso);
   }
 
-  root.querySelector("#btnTogglePickerDia").addEventListener("click", (e) => {
+  root.querySelector("#btnToggleDesde").addEventListener("click", (e) => {
     e.stopPropagation();
-    const vaAAbrir = popoverDia.classList.contains("hidden");
-    popoverMes.classList.add("hidden");
-    popoverDia.classList.toggle("hidden", !vaAAbrir);
-    if (vaAAbrir) {
-      calMesActual = (filtroDiaIso || obtenerFechaLocalIso()).slice(0, 7);
-      renderCalendarioDias();
+    const abrir = popoverDesde.classList.contains("hidden");
+    popoverHasta.classList.add("hidden");
+    popoverDesde.classList.toggle("hidden", !abrir);
+    if (abrir) {
+      calDesdeMes = (rangoDesdeIso || obtenerFechaLocalIso()).slice(0, 7);
+      renderPopoversRango();
     }
   });
 
-  root.querySelector("#btnTogglePickerMes").addEventListener("click", (e) => {
+  root.querySelector("#btnToggleHasta").addEventListener("click", (e) => {
     e.stopPropagation();
-    const vaAAbrir = popoverMes.classList.contains("hidden");
-    popoverDia.classList.add("hidden");
-    popoverMes.classList.toggle("hidden", !vaAAbrir);
-    if (vaAAbrir) renderListaMeses();
+    const abrir = popoverHasta.classList.contains("hidden");
+    popoverDesde.classList.add("hidden");
+    popoverHasta.classList.toggle("hidden", !abrir);
+    if (abrir) {
+      calHastaMes = (rangoHastaIso || obtenerFechaLocalIso()).slice(0, 7);
+      renderPopoversRango();
+    }
   });
 
-  root.querySelector("#btnDiaHoy").addEventListener("click", () => {
-    filtroDiaIso = obtenerFechaLocalIso();
-    filtroMesYm = "";
-    popoverDia.classList.add("hidden");
-    actualizarEtiquetasFechaUI();
-    render();
+  const manejarClickPopoverRango = (e) => {
+    const btnNav = e.target.closest(".btn-rango-mes-nav");
+    if (btnNav) {
+      e.stopPropagation();
+      const ext = btnNav.dataset.ext;
+      const dir = Number(btnNav.dataset.dir || 0);
+      const base = ext === "desde" ? calDesdeMes : calHastaMes;
+      const [y, m] = base.split("-").map(Number);
+      const sigMes = new Date(Date.UTC(y, (m || 1) - 1 + dir, 1)).toISOString().slice(0, 7);
+      if (ext === "desde") calDesdeMes = sigMes;
+      else calHastaMes = sigMes;
+      renderPopoversRango();
+      return;
+    }
+
+    const btnDia = e.target.closest(".btn-pick-rango-dia");
+    if (btnDia) {
+      const ext = btnDia.dataset.ext;
+      const iso = btnDia.dataset.iso || "";
+      if (ext === "desde") {
+        rangoDesdeIso = iso;
+        if (!rangoHastaIso) rangoHastaIso = obtenerFechaLocalIso();
+        if (rangoDesdeIso && rangoHastaIso && rangoDesdeIso > rangoHastaIso) {
+          rangoHastaIso = rangoDesdeIso;
+        }
+        popoverDesde.classList.add("hidden");
+      } else {
+        rangoHastaIso = iso;
+        if (rangoDesdeIso && rangoHastaIso && rangoHastaIso < rangoDesdeIso) {
+          rangoDesdeIso = rangoHastaIso;
+        }
+        popoverHasta.classList.add("hidden");
+      }
+      actualizarEtiquetasRangoUI();
+      render();
+    }
+  };
+
+  popoverDesde.addEventListener("click", manejarClickPopoverRango);
+  popoverHasta.addEventListener("click", manejarClickPopoverRango);
+
+  root.querySelectorAll(".btn-rango-rapido").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tipo = btn.dataset.rango;
+      const hoy = obtenerFechaLocalIso();
+      if (tipo === "hoy") {
+        rangoDesdeIso = hoy;
+        rangoHastaIso = hoy;
+      } else if (tipo === "ayer") {
+        const ayer = desplazarFechaIso(hoy, -1);
+        rangoDesdeIso = ayer;
+        rangoHastaIso = ayer;
+      } else if (tipo === "7d") {
+        rangoDesdeIso = desplazarFechaIso(hoy, -6);
+        rangoHastaIso = hoy;
+      } else if (tipo === "mes_actual") {
+        const r = rangoMesCompleto(hoy.slice(0, 7));
+        rangoDesdeIso = r?.desde || hoy;
+        rangoHastaIso = hoy;
+      } else if (tipo === "mes_anterior") {
+        const [y, m] = hoy.slice(0, 7).split("-").map(Number);
+        const prevYm = new Date(Date.UTC(y, (m || 1) - 2, 1)).toISOString().slice(0, 7);
+        const r = rangoMesCompleto(prevYm);
+        rangoDesdeIso = r?.desde || "";
+        rangoHastaIso = r?.hasta || "";
+      } else if (tipo === "todo") {
+        rangoDesdeIso = "";
+        rangoHastaIso = "";
+      }
+      popoverDesde.classList.add("hidden");
+      popoverHasta.classList.add("hidden");
+      actualizarEtiquetasRangoUI();
+      render();
+    });
   });
 
-  root.querySelector("#btnDiaAyer").addEventListener("click", () => {
-    filtroDiaIso = desplazarFechaIso(obtenerFechaLocalIso(), -1);
-    filtroMesYm = "";
-    popoverDia.classList.add("hidden");
-    actualizarEtiquetasFechaUI();
-    render();
-  });
-
-  root.querySelector("#btnDiaLimpiar").addEventListener("click", () => {
-    filtroDiaIso = "";
-    popoverDia.classList.add("hidden");
-    actualizarEtiquetasFechaUI();
-    render();
-  });
-
-  root.querySelector("#btnCalPrevMes").addEventListener("click", (e) => {
-    e.stopPropagation();
-    const [y, m] = calMesActual.split("-").map(Number);
-    const dt = new Date(Date.UTC(y, (m || 1) - 2, 1));
-    calMesActual = dt.toISOString().slice(0, 7);
-    renderCalendarioDias();
-  });
-
-  root.querySelector("#btnCalNextMes").addEventListener("click", (e) => {
-    e.stopPropagation();
-    const [y, m] = calMesActual.split("-").map(Number);
-    const dt = new Date(Date.UTC(y, m || 1, 1));
-    calMesActual = dt.toISOString().slice(0, 7);
-    renderCalendarioDias();
-  });
-
-  root.querySelector("#grillaDiasCalendario").addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-pick-cal-dia");
-    if (!btn) return;
-    filtroDiaIso = btn.dataset.caliso || "";
-    filtroMesYm = "";
-    popoverDia.classList.add("hidden");
-    actualizarEtiquetasFechaUI();
-    render();
-  });
-
-  popoverMes.addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-pick-mes");
-    if (!btn) return;
-    filtroMesYm = btn.dataset.pickym || "";
-    if (filtroMesYm) filtroDiaIso = "";
-    popoverMes.classList.add("hidden");
-    actualizarEtiquetasFechaUI();
+  root.querySelector("#btnTodoRangoArchivo").addEventListener("click", () => {
+    rangoDesdeIso = "";
+    rangoHastaIso = "";
+    busqEl.value = "";
+    popoverDesde.classList.add("hidden");
+    popoverHasta.classList.add("hidden");
+    actualizarEtiquetasRangoUI();
     render();
   });
 
   root.addEventListener("click", (e) => {
-    if (!e.target.closest("#wrapPickerDia")) popoverDia.classList.add("hidden");
-    if (!e.target.closest("#wrapPickerMes")) popoverMes.classList.add("hidden");
+    if (!e.target.closest("#wrapRangoDesde")) popoverDesde.classList.add("hidden");
+    if (!e.target.closest("#wrapRangoHasta")) popoverHasta.classList.add("hidden");
     if (!e.target.closest("#wrapModalEnvAgencia")) root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
   });
 
@@ -685,8 +719,9 @@ export async function mount(root, state) {
   }
 
   function cumpleFiltroFecha(fechaIso = "") {
-    if (filtroDiaIso) return fechaIso === filtroDiaIso;
-    if (filtroMesYm) return String(fechaIso || "").startsWith(filtroMesYm);
+    if (!fechaIso) return !rangoDesdeIso && !rangoHastaIso;
+    if (rangoDesdeIso && fechaIso < rangoDesdeIso) return false;
+    if (rangoHastaIso && fechaIso > rangoHastaIso) return false;
     return true;
   }
 
@@ -1425,7 +1460,7 @@ export async function mount(root, state) {
   root.querySelector("#btnGenerarPdfEntrega").addEventListener("click", () => {
     if (!notaEnvioActivo) return;
     const d = construirTextoFichaEntrega();
-    const logo = state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
+    const logo = state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || empUrl(state.empresa) || "";
     const win = window.open("", "_blank", "width=760,height=640");
     if (!win) return alert("Permite las ventanas emergentes para generar el PDF de entrega.");
 
@@ -1480,6 +1515,10 @@ export async function mount(root, state) {
     `);
     win.document.close();
   });
+
+  function empUrl(emp) {
+    return emp?.logoUrl || "";
+  }
 
   root.querySelector("#btnCopiarDatosEnvio").addEventListener("click", async () => {
     if (!notaEnvioActivo) return;
@@ -1611,12 +1650,12 @@ export async function mount(root, state) {
 
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay ventas ni abonos registrados con este filtro.</div>`;
+      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay ventas ni abonos registrados en este rango.</div>`;
       return;
     }
 
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => {
-      const abierto = dIdx < 2 || Boolean(filtroDiaIso) || Boolean(q);
+      const abierto = dIdx < 2 || Boolean(rangoDesdeIso || rangoHastaIso) || Boolean(q);
       const notasHtml = dia.notas.map((n) => {
         const editable = esEditableHoy(n);
         const conAbonos = tieneAbonosRegistrados(n);
@@ -1718,7 +1757,7 @@ export async function mount(root, state) {
     });
 
     if (!filtrados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados con este filtro.</div>`;
+      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados en este rango.</div>`;
       return;
     }
 
@@ -1776,12 +1815,12 @@ export async function mount(root, state) {
 
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados con este filtro.</div>`;
+      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>`;
       return;
     }
 
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => `
-      <details class="ve-card p-3.5" ${dIdx < 2 || filtroDiaIso ? "open" : ""}>
+      <details class="ve-card p-3.5" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
         <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
           <div>
             <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
@@ -1812,7 +1851,7 @@ export async function mount(root, state) {
 
   function render() {
     if (!root.isConnected) return;
-    actualizarEtiquetasFechaUI();
+    actualizarEtiquetasRangoUI();
     root.querySelector("#barraFiltrosRapidos").classList.toggle("hidden", tabActual !== "ventas");
     if (tabActual === "ventas") renderVentasYAbonos();
     else if (tabActual === "cierres") renderCierres();
@@ -1845,14 +1884,6 @@ export async function mount(root, state) {
     render();
   });
 
-  root.querySelector("#btnLimpiarFechasArchivo").addEventListener("click", () => {
-    filtroDiaIso = "";
-    filtroMesYm = "";
-    busqEl.value = "";
-    popoverDia.classList.add("hidden");
-    popoverMes.classList.add("hidden");
-    render();
-  });
   busqEl.addEventListener("input", render);
 
   contEl.addEventListener("click", async (e) => {
@@ -1986,6 +2017,7 @@ export async function mount(root, state) {
       })
     : null;
 
+  actualizarEtiquetasRangoUI();
   await cargarDatos(false);
 
   return () => {
