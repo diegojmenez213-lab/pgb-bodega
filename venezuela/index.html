@@ -470,7 +470,6 @@
       detenerMotorTiempoReal();
       const refs = getTenantRefs(tenantId);
 
-      // Documento de empresa (correlativos, jornadaActivaId, logos, filtros, ubicaciones)
       liveUnsubs.push(
         onSnapshot(refs.empresaRef, (snap) => {
           if (!snap.exists()) return;
@@ -591,9 +590,7 @@
 
       detenerTiempoReal: detenerMotorTiempoReal,
 
-      invalidarCacheCatalogo() {
-        // En modo tiempo real onSnapshot mantiene todo sincronizado automáticamente
-      },
+      invalidarCacheCatalogo() {},
 
       parchearStockCatalogo(cambios = []) {
         if (!Array.isArray(liveData.catalogo) || !cambios.length) return;
@@ -756,6 +753,7 @@
       rootEl.style.setProperty("--ve-acento", t.a);
       rootEl.style.setProperty("--ve-fondo", t.f);
       rootEl.style.setProperty("--ve-borde", t.b);
+      rootEl.style.setProperty("--bg-card", t.s);
 
       document.getElementById("veThemeColorMeta")?.setAttribute("content", t.p);
 
@@ -772,11 +770,7 @@
           overflow-x: clip;
         }
         body, .ve-shell, .ve-main-wrap, .ve-content {
-          background-color: ${t.f} !important;
-        }
-        .ve-topbar, .ve-bottom-nav, .ve-card {
-          background-color: ${t.s} !important;
-          border-color: ${t.b} !important;
+          background-color: ${t.f};
         }
         .ve-sidebar {
           background-color: #090b0e !important;
@@ -806,12 +800,6 @@
         .hover\\:bg-slate-800:hover {
           background-color: ${t.ps} !important;
           background-image: none !important;
-        }
-        .bg-emerald-600 {
-          background-color: ${t.a} !important;
-        }
-        .text-emerald-700, .text-emerald-800 {
-          color: ${t.a} !important;
         }
       `;
       marcarBotonActivo(state.rutaActual);
