@@ -171,14 +171,25 @@ const METODOS_PAGO = [
 
 const AGENCIAS_ENVIO = ["MRW", "Zoom", "Tealca"];
 
-const CATEGORIAS_GASTO = [
-  { id: "gasolina_delivery", label: "⛽ Gasolina / Delivery" },
-  { id: "publicidad", label: "📣 Publicidad / Ads" },
-  { id: "empaque", label: "📦 Bolsas / Cajas" },
-  { id: "personal", label: "👤 Personal / Comis." },
-  { id: "alquiler_servicios", label: "🏪 Alquiler / Serv." },
-  { id: "otros", label: "🔧 Otros Gastos" }
+const CATEGORIAS_GASTO_DEFAULT = [
+  { id: "bolsas", label: "🛍️ Bolsas" },
+  { id: "tecnologia_contenido", label: "📱 Tecnología para la creación de contenido" },
+  { id: "delivery", label: "🛵 Delivery" },
+  { id: "publicidad", label: "📣 Publicidad" },
+  { id: "gasolina_moto", label: "⛽ Gasolina moto delivery" }
 ];
+
+function obtenerCategoriasGastoEmpresa(emp) {
+  if (Array.isArray(emp?.categoriasGasto) && emp.categoriasGasto.length) {
+    return emp.categoriasGasto
+      .map((c, idx) => ({
+        id: String(c.id || `cat_${idx}`).trim(),
+        label: String(c.label || "").trim()
+      }))
+      .filter((c) => c.label);
+  }
+  return CATEGORIAS_GASTO_DEFAULT.map((c) => ({ ...c }));
+}
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
@@ -562,7 +573,7 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal Registro Rápido de Gasto Operativo desde Caja (Diseño limpio con botones táctiles, sin <select> nativo) -->
+    <!-- Modal Registro Rápido de Gasto Operativo desde Caja -->
     <div id="modalGastoRapidoPos" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2.5 sm:p-4">
       <div class="bg-white w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
@@ -574,21 +585,35 @@ export async function mount(root, state) {
         </div>
 
         <form id="formGastoRapidoPos" class="p-4 space-y-3.5 overflow-y-auto flex-1 text-xs">
-          <!-- Categoría en botones táctiles limpios -->
+          <!-- Categoría en botones táctiles + botón para añadir o modificar categorías -->
           <div class="space-y-1.5">
-            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">1. Categoría del Gasto</label>
-            <div id="gridCatsGastoPos" class="grid grid-cols-2 gap-1.5">
-              ${CATEGORIAS_GASTO.map((c, i) => `
-                <button type="button" data-gcat="${c.id}" class="btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800"}">
-                  ${escaparHtml(c.label)}
-                </button>
-              `).join("")}
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Categoría del Gasto</label>
+              <button type="button" id="btnToggleEditCatsGastoPos" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-extrabold cursor-pointer">
+                ⚙ Editar / Añadir
+              </button>
+            </div>
+
+            <div id="gridCatsGastoPos" class="grid grid-cols-2 gap-1.5"></div>
+
+            <!-- Editor rápido de categorías de gasto -->
+            <div id="panelEditCatsGastoPos" class="hidden p-2.5 rounded-xl bg-slate-100 border border-slate-300 space-y-2">
+              <div class="text-[10px] font-extrabold uppercase text-slate-600">Modificar o añadir categorías de gasto</div>
+              <div id="listaEditCatsGastoPos" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+              <div class="flex items-center gap-1.5 pt-1">
+                <input id="inpNuevaCatGastoPos" type="text" maxlength="48" placeholder="Nueva categoría (ej. Alquiler, Agua...)" class="flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none focus:border-slate-950" />
+                <button type="button" id="btnAddCatGastoPos" class="px-3 py-1.5 rounded-lg bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer shrink-0">+ Añadir</button>
+              </div>
+              <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-200">
+                <button type="button" id="btnCerrarEditCatsGastoPos" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-slate-700 cursor-pointer">Cerrar</button>
+                <button type="button" id="btnGuardarCatsGastoPos" class="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer">✓ Guardar Lista</button>
+              </div>
             </div>
           </div>
 
           <!-- Cuenta / Gaveta en botones táctiles limpios -->
           <div class="space-y-1.5">
-            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">2. ¿De qué cuenta o gaveta sale?</label>
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">2. ¿Cómo lo pagaste?</label>
             <div id="gridMetodosGastoPos" class="grid grid-cols-2 gap-1.5">
               ${METODOS_PAGO.map((m, i) => `
                 <button type="button" data-gmet="${escaparHtml(m)}" class="btn-gmet-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-amber-600 border-amber-600 text-white shadow-2xs" : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"}">
@@ -598,24 +623,24 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <!-- Monto USD + Equivalente USDT / Bs del momento -->
+          <!-- Monto en la moneda exacta del método elegido + Equivalente automático al momento -->
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
-              <label class="text-[10px] font-extrabold uppercase text-slate-600">3. Monto USD ($) *</label>
-              <input id="posGastoMonto" type="text" inputmode="numeric" value="0.00" class="w-32 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-1.5 text-sm font-mono-ve font-extrabold text-right outline-none" />
+              <label id="lblMontoGastoPos" class="text-[10px] font-extrabold uppercase text-slate-700">3. Monto USD ($) *</label>
+              <input id="posGastoMonto" type="text" inputmode="numeric" value="0.00" class="w-36 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-1.5 text-sm font-mono-ve font-extrabold text-right outline-none" />
             </div>
             <div id="posGastoEquivLive" class="text-[11px] font-mono-ve font-bold text-slate-500 text-right">
-              Equiv. USDT: 0.00 USDT
+              Equiv. al momento: 0.00 USDT
             </div>
           </div>
 
           <!-- Concepto / Detalle -->
           <div>
             <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">4. Concepto / Detalle *</label>
-            <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina para delivery / Pago publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 font-bold outline-none" />
+            <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina moto delivery / Pago publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 font-bold outline-none" />
           </div>
 
-          <!-- Comprobante táctil limpio (sin input file feo del navegador) -->
+          <!-- Comprobante táctil limpio -->
           <div>
             <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">5. Comprobante (Opcional)</label>
             <input id="posGastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
@@ -642,7 +667,7 @@ export async function mount(root, state) {
   let deudasActivas = [];
   let carrito = [];
   let pagos = [];
-  let tarifaVentaModo = "USDT"; // "USDT" | "BCV" | "EUR"
+  let tarifaVentaModo = "USDT";
   let tarifaVentaManual = false;
   let agenciaNacional = "MRW";
   let factorActual = fDetal;
@@ -665,7 +690,9 @@ export async function mount(root, state) {
   let modalidadPagoEnvio = "cod";
   let costoEnvioUsd = 0;
   let captureGastoDraft = null;
-  let gastoCatSeleccionada = CATEGORIAS_GASTO[0].id;
+  let categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
+  let draftCatsGasto = [];
+  let gastoCatSeleccionada = categoriasGastoLista[0]?.id || "bolsas";
   let gastoMetodoSeleccionado = METODOS_PAGO[0];
 
   const docEl = root.querySelector("#posCliDoc");
@@ -823,40 +850,166 @@ export async function mount(root, state) {
     const posGastoFileEl = root.querySelector("#posGastoFile");
     const posGastoFileInfoEl = root.querySelector("#posGastoFileInfo");
     const posGastoEquivEl = root.querySelector("#posGastoEquivLive");
+    const lblMontoGastoPos = root.querySelector("#lblMontoGastoPos");
+    const gridCatsGastoPos = root.querySelector("#gridCatsGastoPos");
+    const panelEditCatsPos = root.querySelector("#panelEditCatsGastoPos");
+    const listaEditCatsPos = root.querySelector("#listaEditCatsGastoPos");
+    const inpNuevaCatPos = root.querySelector("#inpNuevaCatGastoPos");
     const btnPickGastoFile = root.querySelector("#btnPickGastoFile");
     const lblPickGastoFile = root.querySelector("#lblPickGastoFile");
     const btnClearGastoFile = root.querySelector("#btnClearGastoFile");
 
+    function renderCategoriasGastoPosUI() {
+      if (!categoriasGastoLista.some((c) => c.id === gastoCatSeleccionada)) {
+        gastoCatSeleccionada = categoriasGastoLista[0]?.id || "";
+      }
+      gridCatsGastoPos.innerHTML = categoriasGastoLista.map((c) => {
+        const act = c.id === gastoCatSeleccionada;
+        return `
+          <button type="button" data-gcat="${escaparHtml(c.id)}" title="${escaparHtml(c.label)}" class="btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${act ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800"}">
+            ${escaparHtml(c.label)}
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderListaEditorCatsPos() {
+      listaEditCatsPos.innerHTML = draftCatsGasto.map((c, idx) => `
+        <div class="flex items-center gap-1.5" data-ecatg-idx="${idx}">
+          <input type="text" value="${escaparHtml(c.label)}" class="inp-edit-catg flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900" />
+          ${draftCatsGasto.length > 1 ? `<button type="button" class="btn-rm-catg px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-extrabold cursor-pointer">✕</button>` : ""}
+        </div>
+      `).join("");
+    }
+
+    root.querySelector("#btnToggleEditCatsGastoPos").addEventListener("click", () => {
+      const abrir = panelEditCatsPos.classList.contains("hidden");
+      if (abrir) {
+        draftCatsGasto = categoriasGastoLista.map((c) => ({ ...c }));
+        renderListaEditorCatsPos();
+        panelEditCatsPos.classList.remove("hidden");
+      } else {
+        panelEditCatsPos.classList.add("hidden");
+      }
+    });
+
+    root.querySelector("#btnCerrarEditCatsGastoPos").addEventListener("click", () => {
+      panelEditCatsPos.classList.add("hidden");
+    });
+
+    listaEditCatsPos.addEventListener("input", (e) => {
+      if (!e.target.classList.contains("inp-edit-catg")) return;
+      const idx = Number(e.target.closest("[data-ecatg-idx]")?.dataset.ecatgIdx);
+      if (draftCatsGasto[idx]) draftCatsGasto[idx].label = e.target.value;
+    });
+
+    listaEditCatsPos.addEventListener("click", (e) => {
+      const btnRm = e.target.closest(".btn-rm-catg");
+      if (!btnRm) return;
+      const idx = Number(btnRm.closest("[data-ecatg-idx]")?.dataset.ecatgIdx);
+      draftCatsGasto.splice(idx, 1);
+      renderListaEditorCatsPos();
+    });
+
+    root.querySelector("#btnAddCatGastoPos").addEventListener("click", () => {
+      const txt = inpNuevaCatPos.value.trim();
+      if (!txt) return;
+      draftCatsGasto.push({ id: `cat_${Date.now()}`, label: txt });
+      inpNuevaCatPos.value = "";
+      renderListaEditorCatsPos();
+    });
+
+    root.querySelector("#btnGuardarCatsGastoPos").addEventListener("click", async () => {
+      const limpias = draftCatsGasto
+        .map((c, idx) => ({ id: c.id || `cat_${idx}_${Date.now()}`, label: String(c.label || "").trim() }))
+        .filter((c) => c.label.length > 0);
+      if (!limpias.length) return alert("Deja al menos una categoría.");
+      const btn = root.querySelector("#btnGuardarCatsGastoPos");
+      btn.disabled = true;
+      try {
+        await setDoc(refs.empresaRef, { categoriasGasto: limpias, actualizadoEn: serverTimestamp() }, { merge: true });
+        categoriasGastoLista = limpias;
+        if (state.empresa) state.empresa.categoriasGasto = limpias;
+        renderCategoriasGastoPosUI();
+        panelEditCatsPos.classList.add("hidden");
+      } catch (err) {
+        alert("No se pudieron guardar las categorías: " + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     function actualizarBotonesModalGastoUI() {
-      root.querySelectorAll(".btn-gcat-pos").forEach((btn) => {
-        const act = btn.dataset.gcat === gastoCatSeleccionada;
-        btn.className = act
-          ? "btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-slate-950 border-slate-950 text-white shadow-2xs"
-          : "btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800";
-      });
+      renderCategoriasGastoPosUI();
       root.querySelectorAll(".btn-gmet-pos").forEach((btn) => {
         const act = btn.dataset.gmet === gastoMetodoSeleccionado;
         btn.className = act
           ? "btn-gmet-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-amber-600 border-amber-600 text-white shadow-2xs"
           : "btn-gmet-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-white border-slate-200 hover:border-slate-400 text-slate-800";
       });
+
+      if (esMetodoBs(gastoMetodoSeleccionado)) {
+        lblMontoGastoPos.textContent = "3. Monto gastado en Bs. *";
+      } else if (esMetodoEur(gastoMetodoSeleccionado)) {
+        lblMontoGastoPos.textContent = "3. Monto gastado en EUR (€) *";
+      } else if (gastoMetodoSeleccionado.toLowerCase().includes("usdt")) {
+        lblMontoGastoPos.textContent = "3. Monto gastado en USDT *";
+      } else {
+        lblMontoGastoPos.textContent = "3. Monto gastado en USD ($) *";
+      }
+    }
+
+    function calcularConversionGasto(montoIngresado, metodo, tasas) {
+      const m = Number(montoIngresado || 0);
+      const bcv = Number(tasas.bcvActiva || 0);
+      const usdt = Number(tasas.usdtActiva || 0);
+      const eur = Number(tasas.eurActiva || 0);
+
+      if (esMetodoBs(metodo)) {
+        const montoBs = Number(m.toFixed(2));
+        const montoUsd = bcv > 0 ? Number((montoBs / bcv).toFixed(2)) : 0;
+        const montoUsdt = usdt > 0 ? Number((montoBs / usdt).toFixed(2)) : montoUsd;
+        return { montoUsd, montoUsdt, montoBs };
+      }
+
+      if (esMetodoEur(metodo)) {
+        const montoEur = Number(m.toFixed(2));
+        const montoBs = eur > 0 ? Number((montoEur * eur).toFixed(2)) : (bcv > 0 ? Number((montoEur * bcv).toFixed(2)) : 0);
+        const montoUsd = bcv > 0 && montoBs > 0 ? Number((montoBs / bcv).toFixed(2)) : montoEur;
+        const montoUsdt = usdt > 0 && montoBs > 0 ? Number((montoBs / usdt).toFixed(2)) : montoUsd;
+        return { montoUsd, montoUsdt, montoBs };
+      }
+
+      if (metodo.toLowerCase().includes("usdt")) {
+        const montoUsdt = Number(m.toFixed(2));
+        const montoBs = usdt > 0 ? Number((montoUsdt * usdt).toFixed(2)) : 0;
+        const montoUsd = bcv > 0 && montoBs > 0 ? Number((montoBs / bcv).toFixed(2)) : montoUsdt;
+        return { montoUsd, montoUsdt, montoBs };
+      }
+
+      // Efectivo USD / Zelle
+      const montoUsd = Number(m.toFixed(2));
+      const montoBs = usdt > 0 ? Number((montoUsd * usdt).toFixed(2)) : (bcv > 0 ? Number((montoUsd * bcv).toFixed(2)) : 0);
+      return { montoUsd, montoUsdt: montoUsd, montoBs };
     }
 
     function actualizarEquivalenciaGastoLive() {
-      const monto = parseFloat(posGastoMontoEl.value || "0") || 0;
+      const montoIngresado = parseFloat(posGastoMontoEl.value || "0") || 0;
       const tasas = getTasaActiva(state);
-      const usdtVal = (tasas.bcvActiva > 0 && tasas.usdtActiva > 0 && esMetodoBs(gastoMetodoSeleccionado))
-        ? Number(((monto * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2))
-        : Number(monto.toFixed(2));
-      const bsVal = tasas.bcvActiva > 0 ? Number((monto * tasas.bcvActiva).toFixed(2)) : 0;
-      posGastoEquivEl.textContent = `Equiv.: ${usdtVal.toFixed(2)} USDT${bsVal > 0 ? ` • Bs. ${bsVal.toFixed(2)}` : ""}`;
+      const conv = calcularConversionGasto(montoIngresado, gastoMetodoSeleccionado, tasas);
+
+      if (esMetodoBs(gastoMetodoSeleccionado)) {
+        posGastoEquivEl.textContent = `Al momento: $${conv.montoUsd.toFixed(2)} BCV • ${conv.montoUsdt.toFixed(2)} USDT`;
+      } else {
+        posGastoEquivEl.textContent = `Al momento: ${conv.montoUsdt.toFixed(2)} USDT${conv.montoBs > 0 ? ` • Bs. ${conv.montoBs.toFixed(2)}` : ""}`;
+      }
     }
 
-    root.querySelector("#gridCatsGastoPos").addEventListener("click", (e) => {
+    gridCatsGastoPos.addEventListener("click", (e) => {
       const btn = e.target.closest(".btn-gcat-pos");
       if (!btn) return;
-      gastoCatSeleccionada = btn.dataset.gcat || CATEGORIAS_GASTO[0].id;
-      actualizarBotonesModalGastoUI();
+      gastoCatSeleccionada = btn.dataset.gcat || categoriasGastoLista[0]?.id || "";
+      renderCategoriasGastoPosUI();
     });
 
     root.querySelector("#gridMetodosGastoPos").addEventListener("click", (e) => {
@@ -885,7 +1038,8 @@ export async function mount(root, state) {
 
     root.querySelector("#btnAbrirGastoRapidoPos").addEventListener("click", () => {
       captureGastoDraft = null;
-      gastoCatSeleccionada = CATEGORIAS_GASTO[0].id;
+      categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
+      gastoCatSeleccionada = categoriasGastoLista[0]?.id || "bolsas";
       gastoMetodoSeleccionado = METODOS_PAGO[0];
       posGastoMontoEl.value = "0.00";
       root.querySelector("#posGastoMotivo").value = "";
@@ -893,6 +1047,7 @@ export async function mount(root, state) {
       posGastoFileInfoEl.textContent = "";
       lblPickGastoFile.textContent = "Adjuntar foto o PDF del recibo";
       btnClearGastoFile.classList.add("hidden");
+      panelEditCatsPos.classList.add("hidden");
       actualizarBotonesModalGastoUI();
       actualizarEquivalenciaGastoLive();
       modalGastoPos.classList.remove("hidden");
@@ -940,13 +1095,12 @@ export async function mount(root, state) {
 
     root.querySelector("#formGastoRapidoPos").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const monto = parseFloat(posGastoMontoEl.value || "0");
+      const montoIngresado = parseFloat(posGastoMontoEl.value || "0");
       const motivo = root.querySelector("#posGastoMotivo").value.trim();
       const metodo = gastoMetodoSeleccionado;
-      const categoriaId = gastoCatSeleccionada;
-      const catObj = CATEGORIAS_GASTO.find((c) => c.id === categoriaId) || CATEGORIAS_GASTO[5];
+      const catObj = categoriasGastoLista.find((c) => c.id === gastoCatSeleccionada) || categoriasGastoLista[0] || { id: "otros", label: "Otros" };
 
-      if (monto <= 0) return alert("Ingresa un monto mayor a $0.00.");
+      if (montoIngresado <= 0) return alert("Ingresa un monto mayor a 0.00.");
       if (!motivo) return alert("Escribe el concepto del gasto.");
 
       const btn = root.querySelector("#btnGuardarGastoPos");
@@ -956,6 +1110,7 @@ export async function mount(root, state) {
       try {
         const now = Date.now();
         const tasas = getTasaActiva(state);
+        const conv = calcularConversionGasto(montoIngresado, metodo, tasas);
         const gastoId = `GAS-${now}`;
         const fechaIso = obtenerFechaLocalIso(now);
         const fechaHoraTxt = new Intl.DateTimeFormat("es-VE", {
@@ -964,10 +1119,7 @@ export async function mount(root, state) {
           hour: "2-digit", minute: "2-digit", hour12: true
         }).format(new Date(now));
 
-        const montoUsdt = (tasas.bcvActiva > 0 && tasas.usdtActiva > 0 && esMetodoBs(metodo))
-          ? Number(((monto * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2))
-          : Number(monto.toFixed(2));
-        const montoBs = tasas.bcvActiva > 0 ? Number((monto * tasas.bcvActiva).toFixed(2)) : 0;
+        const monedaOriginal = esMetodoBs(metodo) ? "BS" : (esMetodoEur(metodo) ? "EUR" : (metodo.toLowerCase().includes("usdt") ? "USDT" : "USD"));
 
         let comprobanteId = "";
         if (captureGastoDraft?.dataUrl) {
@@ -977,9 +1129,10 @@ export async function mount(root, state) {
             origenTipo: "gasto",
             gastoId,
             metodo,
-            montoUsd: Number(monto.toFixed(2)),
-            montoUsdt,
-            montoBs,
+            montoOriginal,
+            montoUsd: conv.montoUsd,
+            montoUsdt: conv.montoUsdt,
+            montoBs: conv.montoBs,
             tipoArchivo: captureGastoDraft.tipo,
             nombreArchivo: captureGastoDraft.nombreArchivo,
             kb: captureGastoDraft.kb,
@@ -996,11 +1149,14 @@ export async function mount(root, state) {
           id: gastoId,
           categoriaId: catObj.id,
           categoriaNombre: catObj.label,
-          montoUsd: Number(monto.toFixed(2)),
-          montoUsdt,
-          montoBs,
+          monedaOriginal,
+          montoOriginal: Number(montoIngresado.toFixed(2)),
+          montoUsd: conv.montoUsd,
+          montoUsdt: conv.montoUsdt,
+          montoBs: conv.montoBs,
           tasaBcvUsada: Number(tasas.bcvActiva || 0),
           tasaUsdtUsada: Number(tasas.usdtActiva || 0),
+          tasaEurUsada: Number(tasas.eurActiva || 0),
           metodo,
           motivo,
           tieneCapture: Boolean(comprobanteId),
@@ -1015,12 +1171,16 @@ export async function mount(root, state) {
         });
 
         cerrarModalGasto();
+        const detalleMonto = monedaOriginal === "BS"
+          ? `-Bs. ${montoIngresado.toFixed(2)} (Equiv.: $${conv.montoUsd.toFixed(2)} BCV / ${conv.montoUsdt.toFixed(2)} USDT)`
+          : `-$${conv.montoUsd.toFixed(2)} (${conv.montoUsdt.toFixed(2)} USDT${conv.montoBs > 0 ? ` / Bs. ${conv.montoBs.toFixed(2)}` : ""})`;
+
         alert(
           `✓ Movimiento de Gasto Registrado\n\n` +
           `• Categoría: ${catObj.label}\n` +
           `• Concepto: ${motivo}\n` +
-          `• Cuenta descontada: ${metodo}\n` +
-          `• Monto: -$${monto.toFixed(2)} (${montoUsdt.toFixed(2)} USDT)\n` +
+          `• Pagado con: ${metodo}\n` +
+          `• Monto: ${detalleMonto}\n` +
           `• Fecha y hora: ${fechaHoraTxt}`
         );
       } catch (err) {
@@ -2286,7 +2446,6 @@ export async function mount(root, state) {
     const idx = Number(row.dataset.pidx);
     const tasas = getTasaActiva(state);
 
-    // Botones táctiles BCV / USDT dentro de Pago Móvil / Transferencia Bs.
     const btnTasaBs = e.target.closest(".btn-tasa-bs-pill");
     if (btnTasaBs) {
       pagos[idx].tasaBsModo = btnTasaBs.dataset.tasabs || "BCV";
@@ -2982,6 +3141,7 @@ export async function mount(root, state) {
     if (!root.isConnected) return;
     if (clave === "empresa") {
       ultimoFolio = Number(state.empresa?.correlativos?.notaEntregaActual || ultimoFolio);
+      categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
       actualizarFolioUI();
     }
     if (clave === "catalogo") {
