@@ -133,7 +133,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cotizaciones</h1>
-          <p class="text-xs text-slate-500">Genera presupuestos en PDF en vivo y conviértelos en Nota de Entrega con un clic.</p>
+          <p class="text-xs text-slate-500">Genera presupuestos en PDF en vivo (USD, Bs. BCV, USDT y EUR) y conviértelos en Nota de Entrega con un clic.</p>
         </div>
         <div class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-mono-ve">
           Próxima Cotización: #<span id="nextCotFolioTxt">---</span>
@@ -143,10 +143,10 @@ export async function mount(root, state) {
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-7 space-y-3">
           <div id="boxClienteCot" class="ve-card p-3 space-y-2 relative">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 ${esModoCalzado ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-2">
               <input id="cotCliDoc" type="text" autocomplete="off" placeholder="Cédula / RIF" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold uppercase" />
               <input id="cotCliNom" type="text" autocomplete="off" placeholder="Nombre / Razón Social" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold" />
-              <div class="flex gap-1.5">
+              <div class="${esModoCalzado ? "hidden" : "flex"} gap-1.5">
                 <select id="cotTarifa" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
                   <option value="detal">Detal (×${fDetal})</option>
                   <option value="mayor">Mayor (×${fMayor})</option>
@@ -236,7 +236,7 @@ export async function mount(root, state) {
   let clientes = [];
   let cotizaciones = [];
   let carrito = [];
-  let monedasActivas = new Set(["USD", "BS"]);
+  let monedasActivas = new Set(["USD", "BS", "USDT", "EUR"]);
   let factorActual = fDetal;
   let ultimoFolioCot = Number(state.empresa?.correlativos?.cotizacionActual || 0);
   let busqAbierta = false;
@@ -257,6 +257,9 @@ export async function mount(root, state) {
   function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaEl.value, factor = factorActual) {
     const costo = Number(prodOItem?.costoUsd || 0);
     const fijo = Number(prodOItem?.precioVentaFijoUsd || 0);
+    if (esModoCalzado) {
+      return Number((fijo > 0 ? fijo : costo).toFixed(2));
+    }
     if (tarifaModo === "detal" && fijo > 0) {
       return Number(fijo.toFixed(2));
     }
@@ -319,6 +322,7 @@ export async function mount(root, state) {
   }
 
   function aplicarFactorCot(nuevoFactor, sincronizarInput = false) {
+    if (esModoCalzado) return;
     const val = parseMultiplicadorTexto(nuevoFactor);
     if (val === null) return;
     factorActual = val;
@@ -352,12 +356,13 @@ export async function mount(root, state) {
 
     if (ultimoClienteAplicadoId !== cli.id) {
       ultimoClienteAplicadoId = cli.id;
-      const fCli =
-        Number(cli.ultimoMultiplicador) ||
-        Number(cli.factorPersonalizado) ||
-        (cli.tarifa === "mayor" ? fMayor : fDetal);
-
-      aplicarFactorCot(fCli, true);
+      if (!esModoCalzado) {
+        const fCli =
+          Number(cli.ultimoMultiplicador) ||
+          Number(cli.factorPersonalizado) ||
+          (cli.tarifa === "mayor" ? fMayor : fDetal);
+        aplicarFactorCot(fCli, true);
+      }
     }
   }
 
@@ -388,7 +393,7 @@ export async function mount(root, state) {
             <span class="font-extrabold text-slate-900">${escaparHtml(c.nombre || c.id)}</span>
             <span class="font-mono-ve text-[10px] text-slate-500 ml-1">${escaparHtml(c.id)}</span>
           </div>
-          ${multGuardado > 0 ? `<span class="font-mono-ve text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">×${multGuardado}</span>` : ""}
+          ${!esModoCalzado && multGuardado > 0 ? `<span class="font-mono-ve text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">×${multGuardado}</span>` : ""}
         </button>
       `;
     }).join("");
@@ -754,7 +759,7 @@ export async function mount(root, state) {
           cliente: { documento: docCli, nombre: nomCli },
           items: carrito,
           totalUsd,
-          multiplicador: factorActual,
+          multiplicador: esModoCalzado ? 1 : factorActual,
           tasaBcvUsada: tasas.bcvActiva,
           tasaUsdtUsada: tasas.usdtActiva,
           tasaEurUsada: tasas.eurActiva,
@@ -774,7 +779,7 @@ export async function mount(root, state) {
             {
               documento: docCli,
               nombre: nomCli,
-              ultimoMultiplicador: factorActual,
+              ultimoMultiplicador: esModoCalzado ? 1 : factorActual,
               actualizadoEn: serverTimestamp()
             },
             { merge: true }
@@ -826,7 +831,7 @@ export async function mount(root, state) {
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold text-slate-950">#${escaparHtml(c.folio || c.id)}</span>
               <span class="text-[10px] font-bold text-slate-500">${escaparHtml(c.fechaIso || "---")}</span>
-              ${c.multiplicador ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">×${c.multiplicador}</span>` : ""}
+              ${!esModoCalzado && c.multiplicador ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">×${c.multiplicador}</span>` : ""}
               <span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escaparHtml(mons.join(" · "))}</span>
             </div>
             <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(c.cliente?.nombre || "Consumidor Final")} (${escaparHtml(c.cliente?.documento || "---")})</div>
