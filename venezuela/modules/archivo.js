@@ -1396,7 +1396,7 @@ export async function mount(root, state) {
   function cerrarModalEnvio() {
     notaEnvioActivo = null;
     root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
-    modalEnvio.classList.add("hidden");
+    modalEnvio.classList.remove("hidden");
   }
 
   root.querySelector("#btnCerrarModalEnvio").addEventListener("click", cerrarModalEnvio);
@@ -1820,7 +1820,7 @@ export async function mount(root, state) {
       const fIso = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "");
       if (!cumpleFiltroFecha(fIso)) continue;
       if (q) {
-        const txt = `${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""}`.toLowerCase();
+        const txt = `${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""} ${g.montoUsd || ""} ${g.montoUsdt || ""}`.toLowerCase();
         if (!txt.includes(q)) continue;
       }
       const fKey = fIso || "Sin fecha";
@@ -1846,21 +1846,29 @@ export async function mount(root, state) {
           <div class="font-mono-ve text-sm font-extrabold text-rose-700">-$${dia.totalUsd.toFixed(2)}</div>
         </summary>
         <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">
-          ${dia.items.map((g) => `
-            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
-                  <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
-                  ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
+          ${dia.items.map((g) => {
+            const montoUsdVal = Number(g.montoUsd || 0);
+            const montoUsdtVal = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : montoUsdVal;
+            const montoBsVal = Number(g.montoBs || 0);
+            return `
+              <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="min-w-0 flex-1 space-y-0.5">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
+                    <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
+                    ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
+                  </div>
+                  <div class="text-[11px] text-slate-600 font-mono-ve">
+                    ${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong>${montoBsVal > 0 && String(g.metodo || "").includes("Bs") ? ` • Bs. ${montoBsVal.toFixed(2)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
+                  </div>
                 </div>
-                <div class="text-[11px] text-slate-600 font-mono-ve">
-                  ${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong> • por ${escaparHtml(g.usuario || "Admin")}
+                <div class="text-right shrink-0">
+                  <div class="font-mono-ve text-sm font-extrabold text-rose-700">-$${montoUsdVal.toFixed(2)}</div>
+                  <div class="font-mono-ve text-[10px] font-bold text-slate-500">-${montoUsdtVal.toFixed(2)} USDT</div>
                 </div>
               </div>
-              <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
       </details>
     `).join("");
