@@ -209,6 +209,105 @@ function clonarConfigFiltros(cfg) {
   };
 }
 
+/* ===== Lector estricto de Orden de Fábrica (SHIPPING M / SIZE / CTM / QTY) ===== */
+function esColumnaTallaMatricial(headerRaw) {
+  const h = String(headerRaw ?? "").trim().toUpperCase();
+  if (!h) return false;
+  if (/^(3[3-9]|4[0-7])(\.5)?$/.test(h)) return true;
+  if (/^(XS|S|M|L|XL|XXL|UNICA|ÚNICA)$/.test(h)) return true;
+  return false;
+}
+
+function detectarYExtraerOrdenFabrica(XLSX, wb) {
+  const modelos = [];
+
+  for (const nombreHoja of wb.SheetNames) {
+    const sheet = wb.Sheets[nombreHoja];
+    if (!sheet || !sheet["!ref"]) continue;
+    const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+    if (matriz.length < 3) continue;
+
+    // Buscar fila de encabezados de Orden de Fábrica
+    let headerIdx = -1;
+    let colShipping = -1;
+    let colSizeStart = -1;
+    let colCtm = -1;
+    let colQty = -1;
+
+    for (let r = 0; r < Math.min(10, matriz.length); r++) {
+      const filaNorm = matriz[r].map((c) => normalizarTexto(c));
+      const idxShip = filaNorm.findIndex((x) => x.includes("shipping") || x.includes("style") || x.includes("modelo"));
+      const idxSize = filaNorm.findIndex((x) => x === "size" || x === "talla" || x === "tallas");
+      const idxCtm = filaNorm.findIndex((x) => x === "ctm" || x === "ctn" || x === "cajas");
+      const idxQty = filaNorm.findIndex((x) => x === "qty" || x === "total");
+
+      if (idxSize >= 0 && (idxShip >= 0 || idxCtm >= 0 || idxQty >= 0)) {
+        headerIdx = r;
+        colShipping = idxShip >= 0 ? idxShip : 3;
+        colSizeStart = idxSize;
+        colCtm = idxCtm;
+        colQty = idxQty;
+        break;
+      }
+    }
+
+    if (headerIdx < 0) continue;
+    const colSizeEnd = colCtm > colSizeStart ? colCtm : (colQty > colSizeStart ? colQty : colSizeStart + 10);
+
+    for (let r = headerIdx + 1; r < matriz.length; r++) {
+      const fila = matriz[r] || [];
+      const txtShip = String(fila[colShipping] ?? "").trim();
+      if (!txtShip) continue;
+
+      // Extraer código de modelo (ej: "款号：A1" o texto limpio)
+      let codigoModelo = "";
+      const matchChino = txtShip.match(/款号[:：\s]*([A-Za-z0-9._-]+)/i);
+      if (matchChino) {
+        codigoModelo = matchChino[1].trim().toUpperCase();
+      } else if (/^[A-Za-z0-9._-]{1,20}$/.test(txtShip)) {
+        codigoModelo = txtShip.toUpperCase();
+      } else {
+        continue;
+      }
+
+      const filaCants = matriz[r + 1] || [];
+      const ctm = colCtm >= 0 ? Math.max(1, Math.round(parseNumero(fila[colCtm])) || 1) : 1;
+      const qtyReportado = colQty >= 0 ? Math.max(0, Math.round(parseNumero(fila[colQty]))) : 0;
+
+      const tallasArr = [];
+      for (let c = colSizeStart; c < colSizeEnd; c++) {
+        const tRaw = String(fila[c] ?? "").trim();
+        if (!tRaw || !esColumnaTallaMatricial(tRaw)) continue;
+        const paresCaja = Math.max(0, Math.round(parseNumero(filaCants[c])));
+        const paresTotales = paresCaja * ctm;
+        if (paresTotales > 0) {
+          tallasArr.push({ talla: tRaw.toUpperCase(), pares: paresTotales });
+        }
+      }
+
+      if (!tallasArr.length) continue;
+
+      const sumaPares = tallasArr.reduce((acc, x) => acc + x.pares, 0);
+      const descuadre = qtyReportado > 0 && sumaPares !== qtyReportado;
+
+      modelos.push({
+        codigoModelo,
+        marca: "",
+        descripcion: "",
+        colorProducto: "",
+        categoria: "ZAPATOS",
+        ctm,
+        qtyReportado,
+        sumaPares,
+        descuadre,
+        tallas: tallasArr
+      });
+    }
+  }
+
+  return modelos;
+}
+
 /* ===== Lector de colores de celdas Excel ===== */
 const LEYENDA_DEFAULT_COLORES = {
   AMARILLO: { etiqueta: "Mercancía Disponible", disponible: true },
@@ -456,15 +555,7 @@ function crearIndiceExistentes(productosExistentes) {
   return { buscarCoincidencia };
 }
 
-function esColumnaTallaMatricial(headerRaw) {
-  const h = String(headerRaw ?? "").trim().toUpperCase();
-  if (!h) return false;
-  if (/^(3[3-9]|4[0-7])(\.5)?$/.test(h)) return true;
-  if (/^(XS|S|M|L|XL|XXL|UNICA|ÚNICA)$/.test(h)) return true;
-  return false;
-}
-
-function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null) {
+function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, soloParesPositivos = false) {
   if (!sheet || !sheet["!ref"]) return [];
   const range = XLSX.utils.decode_range(sheet["!ref"]);
   const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", range });
@@ -565,6 +656,7 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null) {
       const baseCode = codigoBaseRaw || limpiarDocId(baseNombre).slice(0, 18);
       for (const { cIdx, talla } of indicesTallas) {
         const cantTalla = Math.max(0, Math.round(parseNumero(fila[cIdx])));
+        if (soloParesPositivos && cantTalla <= 0) continue;
         items.push({
           id: limpiarDocId(`${provIdUsar}__${limpiarDocId(baseNombre)}__T_${talla}`),
           codigo: `${baseCode}-T${talla}`,
@@ -886,22 +978,22 @@ export async function mount(root, state) {
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Código / SKU</label>
-              <input id="pmCodigo" type="text" placeholder="Ej: RELOJ-01-42MM" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
+              <input id="pmCodigo" type="text" placeholder="Ej: A1-T40" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
             </div>
             <div class="sm:col-span-2">
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modelo / Descripción *</label>
-              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Cronógrafo Acero / Jordan Retro 1 / Cartera MK" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
+              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Air Force One / Jordan Retro 1 / Cartera MK" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Categoría</label>
-              <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="${esModoCalzado ? "RELOJES / CASUAL / DEPORTIVO / CARTERAS" : "CATEGORÍA"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="${esModoCalzado ? "ZAPATOS / RELOJES / CARTERAS" : "CATEGORÍA"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
               <datalist id="listaCategoriasSug"></datalist>
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Marca</label>
-              <input id="pmMarca" type="text" placeholder="${esModoCalzado ? "Ej: Casio, Tissot, Nike, Jordan..." : "Ej: GENÉRICO"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmMarca" type="text" placeholder="${esModoCalzado ? "Ej: Nike, Adidas, Jordan, Casio..." : "Ej: GENÉRICO"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
@@ -911,7 +1003,7 @@ export async function mount(root, state) {
             </div>
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Color</label>
-              <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Azul Metálico, Negro, Plata" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Blanco, Negro, Rojo" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="${usaDobleInventario ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5" : "hidden"}">
@@ -933,8 +1025,8 @@ export async function mount(root, state) {
                 <input id="pmCostoUsd" type="number" step="0.01" min="0" value="0.00" required class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
               </div>
               <div>
-                <label class="text-[10px] font-extrabold uppercase text-indigo-800 block mb-1">Venta Fijo ($) opc.</label>
-                <input id="pmPrecioVentaFijo" type="number" step="0.01" min="0" placeholder="Auto" class="w-full min-w-0 bg-white border border-indigo-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-indigo-700" />
+                <label class="text-[10px] font-extrabold uppercase text-indigo-800 block mb-1">${esModoCalzado ? "Precio Venta ($)" : "Venta Fijo ($) opc."}</label>
+                <input id="pmPrecioVentaFijo" type="number" step="0.01" min="0" placeholder="${esModoCalzado ? "0.00" : "Auto"}" class="w-full min-w-0 bg-white border border-indigo-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-indigo-700" />
               </div>
               <div>
                 <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">${usaDobleInventario ? `Stock ${lblAlmTitulo}` : "Stock Disponible"}</label>
@@ -947,7 +1039,7 @@ export async function mount(root, state) {
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600 pt-1 border-t border-slate-200">
               <span id="pmLblPreviewDetal">Detal (×${fDetal}): <strong id="pmPreviewDetal" class="font-mono-ve text-slate-950">$0.00</strong></span>
-              <span>Mayor (×${fMayor}): <strong id="pmPreviewMayor" class="font-mono-ve text-slate-950">$0.00</strong></span>
+              <span id="pmWrapPreviewMayor" class="${esModoCalzado ? "hidden" : ""}">Mayor (×${fMayor}): <strong id="pmPreviewMayor" class="font-mono-ve text-slate-950">$0.00</strong></span>
             </div>
           </div>
           <div class="flex items-center justify-end gap-2 pt-1">
@@ -995,6 +1087,40 @@ export async function mount(root, state) {
         </div>
       </div>
     </div>
+
+    <!-- Modal 7: Vista previa y confirmación de Orden de Fábrica (solo pares > 0) -->
+    <div id="modalOrdenFabrica" class="hidden fixed inset-0 z-[85] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full max-w-3xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
+        <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
+          <div class="min-w-0">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Recepción Estricta de Pedido (Pares &gt; 0)</div>
+            <h3 id="titOrdenFabrica" class="text-sm font-extrabold text-slate-950 truncate">Orden de Fábrica</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">Solo se muestran las tallas que llegaron. Completa Marca, Modelo y Color (o ajusta pares si hubo descuadre) antes de confirmar.</p>
+          </div>
+          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
+        </div>
+
+        <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+          <div id="resumenOrdenFabrica" class="font-extrabold text-slate-800"></div>
+          <div class="flex items-center gap-2">
+            <label class="text-[11px] font-extrabold text-slate-600">Al guardar:</label>
+            <select id="selModoStockOrden" class="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-extrabold text-slate-900">
+              <option value="sumar">➕ Sumar al stock actual</option>
+              <option value="reemplazar">↻ Reemplazar stock</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="listaOrdenFabrica" class="p-3.5 space-y-2.5 overflow-y-auto flex-1 min-h-0"></div>
+
+        <div class="p-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-end gap-2 shrink-0">
+          <button type="button" class="btn-cerrar-modal px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer">Cancelar</button>
+          <button id="btnConfirmarOrdenFabrica" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+            ✓ Confirmar y Cargar Pares al Inventario
+          </button>
+        </div>
+      </div>
+    </div>
   `;
 
   let productos = [];
@@ -1027,6 +1153,7 @@ export async function mount(root, state) {
   let cargaColoresPendiente = null;
   let coloresElegidosModal = new Set();
   let coloresEtiquetasModal = new Map();
+  let ordenFabricaDraft = null;
   let productoEditandoId = null;
   let cargando = false;
   let guardandoUbic = false;
@@ -1073,6 +1200,7 @@ export async function mount(root, state) {
   const listaColoresExcel = root.querySelector("#listaColoresExcel");
   const modalProdManual = root.querySelector("#modalProductoManual");
   const modalEditorFiltros = root.querySelector("#modalEditorFiltros");
+  const modalOrdenFabrica = root.querySelector("#modalOrdenFabrica");
 
   function productoPerteneceACategoriaNodo(p, catNodo) {
     if (!catNodo) return true;
@@ -1339,6 +1467,183 @@ export async function mount(root, state) {
     });
   }
 
+  /* ===== Modal 7: Vista previa y guardado de Orden de Fábrica ===== */
+  function renderModalOrdenFabrica() {
+    if (!ordenFabricaDraft) return;
+    const { file, modelos } = ordenFabricaDraft;
+    const totalPares = modelos.reduce((acc, m) => acc + m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
+    const totalDescuadres = modelos.filter((m) => m.descuadre).length;
+
+    root.querySelector("#titOrdenFabrica").textContent = `${file.name} • ${modelos.length} modelo(s)`;
+    root.querySelector("#resumenOrdenFabrica").innerHTML = `
+      <span>Total pares a cargar: <strong class="font-mono-ve text-emerald-700">${totalPares} pares</strong></span>
+      ${totalDescuadres > 0 ? `<span class="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px]">⚠️ ${totalDescuadres} descuadre(s) vs QTY</span>` : ""}
+    `;
+
+    const cont = root.querySelector("#listaOrdenFabrica");
+    cont.innerHTML = modelos.map((m, mIdx) => {
+      const paresMod = m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0);
+      return `
+        <div class="p-3 rounded-xl border ${m.descuadre ? "bg-amber-50/60 border-amber-300" : "bg-slate-50 border-slate-200"} space-y-2.5" data-omidx="${mIdx}">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono-ve text-xs font-extrabold px-2 py-0.5 rounded-lg bg-slate-950 text-white">${escaparHtml(m.codigoModelo)}</span>
+              <span class="text-[11px] font-extrabold text-emerald-800">${paresMod} pares</span>
+              ${m.yaExiste ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">✓ Registrado</span>` : `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">Nuevo</span>`}
+              ${m.descuadre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950">⚠️ ${m.sumaPares} pares en tallas vs ${m.qtyReportado} en QTY</span>` : ""}
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+            <input type="text" value="${escaparHtml(m.marca)}" placeholder="Marca (ej. Nike, Adidas)" class="inp-om-marca bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase" />
+            <input type="text" value="${escaparHtml(m.descripcion)}" placeholder="Modelo / Nombre *" class="inp-om-desc bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
+            <input type="text" value="${escaparHtml(m.colorProducto)}" placeholder="Color (ej. Blanco, Negro)" class="inp-om-color bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase" />
+          </div>
+
+          <div class="flex flex-wrap gap-1.5">
+            ${m.tallas.map((t, tIdx) => `
+              <div class="flex items-center gap-1 bg-white border border-violet-200 rounded-lg px-2 py-1 text-[11px]" data-otidx="${tIdx}">
+                <span class="font-mono-ve font-extrabold text-violet-900">T${escaparHtml(t.talla)}:</span>
+                <input type="number" min="0" value="${t.pares}" class="inp-om-pares w-12 text-center font-mono-ve font-extrabold text-slate-900 bg-slate-50 border border-slate-200 rounded px-1 py-0.5" />
+                <span class="text-[10px] text-slate-500">pares</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  root.querySelector("#listaOrdenFabrica").addEventListener("input", (e) => {
+    if (!ordenFabricaDraft) return;
+    const card = e.target.closest("[data-omidx]");
+    if (!card) return;
+    const m = ordenFabricaDraft.modelos[Number(card.dataset.omidx)];
+    if (!m) return;
+
+    if (e.target.classList.contains("inp-om-marca")) {
+      m.marca = e.target.value.trim().toUpperCase();
+    } else if (e.target.classList.contains("inp-om-desc")) {
+      m.descripcion = e.target.value;
+      const inf = inferirMarcaYColorDesdeNombre(m.descripcion);
+      if (!m.marca && inf.marca && inf.marca !== "GENÉRICO") {
+        m.marca = inf.marca;
+        const inpM = card.querySelector(".inp-om-marca");
+        if (inpM && !inpM.value.trim()) inpM.value = m.marca;
+      }
+      if (!m.colorProducto && inf.color) {
+        m.colorProducto = inf.color;
+        const inpC = card.querySelector(".inp-om-color");
+        if (inpC && !inpC.value.trim()) inpC.value = m.colorProducto;
+      }
+    } else if (e.target.classList.contains("inp-om-color")) {
+      m.colorProducto = normalizarNombreColor(e.target.value);
+    } else if (e.target.classList.contains("inp-om-pares")) {
+      const tWrap = e.target.closest("[data-otidx]");
+      if (tWrap) {
+        m.tallas[Number(tWrap.dataset.otidx)].pares = Math.max(0, parseInt(e.target.value, 10) || 0);
+        const totalPares = ordenFabricaDraft.modelos.reduce((acc, x) => acc + x.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
+        const resEl = root.querySelector("#resumenOrdenFabrica strong");
+        if (resEl) resEl.textContent = `${totalPares} pares`;
+      }
+    }
+  });
+
+  root.querySelector("#btnConfirmarOrdenFabrica").addEventListener("click", async () => {
+    if (!ordenFabricaDraft) return;
+    const { provNombre, provId, modelos, destinoStockExcel } = ordenFabricaDraft;
+    const modoStock = root.querySelector("#selModoStockOrden").value;
+    const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
+    const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
+
+    const btn = root.querySelector("#btnConfirmarOrdenFabrica");
+    btn.disabled = true;
+    btn.textContent = "Guardando pares...";
+
+    try {
+      const operaciones = [];
+      const colRef = refs.catalogo();
+
+      for (const m of modelos) {
+        const descFinal = (m.descripcion || "").trim() || `MODELO ${m.codigoModelo}`;
+        const marcaFinal = (m.marca || "").trim().toUpperCase() || "GENÉRICO";
+        const colorFinal = normalizarNombreColor(m.colorProducto || "");
+
+        for (const t of m.tallas) {
+          const pares = Math.max(0, Number(t.pares || 0));
+          if (pares <= 0) continue;
+
+          const codigoVariante = `${m.codigoModelo}-T${t.talla}`;
+          const targetId = limpiarDocId(`${provId}__${limpiarDocId(m.codigoModelo)}__T_${t.talla}`);
+          const prev = productos.find((p) => p.id === targetId || p.codigo === codigoVariante);
+
+          const stockPrev = Number(prev?.[campoStock] || 0);
+          const nuevoStock = modoStock === "sumar" ? stockPrev + pares : pares;
+
+          const payload = {
+            codigo: prev?.codigo || codigoVariante,
+            descripcion: descFinal,
+            categoria: prev?.categoria || m.categoria || "ZAPATOS",
+            marca: marcaFinal,
+            talla: t.talla,
+            colorProducto: colorFinal,
+            proveedor: provNombre,
+            proveedorId: provId,
+            [campoStock]: nuevoStock,
+            actualizadoEn: serverTimestamp()
+          };
+
+          if (esDestinoAlmacen) {
+            const prevBase = Number(prev?.stockInicialCiclo || 0);
+            payload.stockInicialCiclo = nuevoStock > stockPrev ? nuevoStock : Math.max(prevBase, nuevoStock);
+          }
+
+          if (!prev) {
+            payload.costoUsd = 0;
+            payload.precioVentaFijoUsd = 0;
+            payload.stockPlanta = esDestinoAlmacen ? 0 : nuevoStock;
+            payload.stockAlmacen = esDestinoAlmacen ? nuevoStock : 0;
+            payload.plantaSinStock = false;
+            payload.contado = false;
+            payload.ubicacion = "";
+          }
+
+          operaciones.push({ id: prev?.id || targetId, payload });
+        }
+      }
+
+      if (!operaciones.length) {
+        alert("No hay tallas con pares mayores a 0 para cargar.");
+        return;
+      }
+
+      await setDoc(doc(refs.proveedores(), provId), {
+        id: provId,
+        nombre: provNombre,
+        ultimaActualizacionIso: obtenerFechaLocalIso(),
+        actualizadoEn: serverTimestamp()
+      }, { merge: true });
+
+      for (let i = 0; i < operaciones.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const op of operaciones.slice(i, i + 400)) {
+          batch.set(doc(colRef, op.id), op.payload, { merge: true });
+        }
+        await batch.commit();
+      }
+
+      const totalParesGuardados = modelos.reduce((acc, m) => acc + m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
+      cerrarTodosModales();
+      panelProv.classList.add("hidden");
+      alert(`✓ Pedido cargado con éxito: ${operaciones.length} variante(s) (${totalParesGuardados} pares).`);
+    } catch (err) {
+      alert("Error guardando orden: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "✓ Confirmar y Cargar Pares al Inventario";
+    }
+  });
+
   function renderModalEditorFiltros() {
     if (!draftConfigFiltros) return;
     const contCats = root.querySelector("#listaEditorCategorias");
@@ -1598,15 +1903,16 @@ export async function mount(root, state) {
   }
 
   function cerrarTodosModales() {
-    [modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros].forEach((m) => m.classList.add("hidden"));
+    [modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros, modalOrdenFabrica].forEach((m) => m.classList.add("hidden"));
     cargaColoresPendiente = null;
+    ordenFabricaDraft = null;
     productoEditandoId = null;
     draftConfigFiltros = null;
     root.querySelector("#progExcelWrap")?.classList.add("hidden");
   }
 
   root.querySelectorAll(".btn-cerrar-modal").forEach((b) => b.addEventListener("click", cerrarTodosModales));
-  [modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros].forEach((m) => {
+  [modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros, modalOrdenFabrica].forEach((m) => {
     m.addEventListener("click", (e) => { if (e.target === m) cerrarTodosModales(); });
   });
 
@@ -1614,6 +1920,12 @@ export async function mount(root, state) {
     const costo = Math.max(0, parseFloat(root.querySelector("#pmCostoUsd").value || "0") || 0);
     const fijo = Math.max(0, parseFloat(root.querySelector("#pmPrecioVentaFijo").value || "0") || 0);
     const lblDetal = root.querySelector("#pmLblPreviewDetal");
+    if (esModoCalzado) {
+      const ganancia = fijo > 0 ? fijo - costo : 0;
+      const clsGan = ganancia >= 0 ? "text-emerald-700" : "text-rose-700";
+      lblDetal.innerHTML = `Ganancia neta: <strong class="font-mono-ve ${clsGan}">$${ganancia.toFixed(2)}</strong>`;
+      return;
+    }
     lblDetal.innerHTML = fijo > 0
       ? `Detal (Fijo): <strong id="pmPreviewDetal" class="font-mono-ve text-indigo-900">$${fijo.toFixed(2)}</strong>`
       : `Detal (×${fDetal}): <strong id="pmPreviewDetal" class="font-mono-ve text-slate-950">$${(costo * fDetal).toFixed(2)}</strong>`;
@@ -1627,7 +1939,7 @@ export async function mount(root, state) {
     productoEditandoId = prodEditar ? prodEditar.id : null;
     root.querySelector("#titModalProdManual").textContent = prodEditar ? `Editar Producto: ${prodEditar.codigo || prodEditar.id}` : "Nuevo Producto";
 
-    const sugCats = Array.from(new Set([...configFiltros.categorias.map((c) => c.id), "CASUAL", "DEPORTIVO", "RUNNING", "BOTA", "CARTERAS", "RELOJES"]));
+    const sugCats = Array.from(new Set([...configFiltros.categorias.map((c) => c.id), "ZAPATOS", "CASUAL", "DEPORTIVO", "RUNNING", "BOTA", "CARTERAS", "RELOJES"]));
     root.querySelector("#listaCategoriasSug").innerHTML = sugCats.map((c) => `<option value="${escaparHtml(c)}"></option>`).join("");
 
     const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p.proveedor).filter(Boolean)])).sort((a, b) => a.localeCompare(b, "es"));
@@ -1636,7 +1948,7 @@ export async function mount(root, state) {
 
     root.querySelector("#pmCodigo").value = prodEditar?.codigo || "";
     root.querySelector("#pmDescripcion").value = prodEditar?.descripcion || "";
-    root.querySelector("#pmCategoria").value = prodEditar?.categoria && prodEditar.categoria !== "SIN CATEGORÍA" ? prodEditar.categoria : (esModoCalzado ? "RELOJES" : "");
+    root.querySelector("#pmCategoria").value = prodEditar?.categoria && prodEditar.categoria !== "SIN CATEGORÍA" ? prodEditar.categoria : (esModoCalzado ? "ZAPATOS" : "");
     root.querySelector("#pmMarca").value = prodEditar?.marca && prodEditar.marca !== "GENÉRICO" ? prodEditar.marca : "";
     root.querySelector("#pmTalla").value = prodEditar?.talla || "";
     root.querySelector("#pmColor").value = prodEditar?.colorProducto || "";
@@ -2310,6 +2622,7 @@ export async function mount(root, state) {
     const costo = Number(p.costoUsd || 0);
     const precioFijo = Number(p.precioVentaFijoUsd || 0);
     const pMayor = (costo * fMayor).toFixed(2);
+    const pVentaDirecto = (precioFijo > 0 ? precioFijo : costo).toFixed(2);
     const pDetal = (precioFijo > 0 ? precioFijo : costo * fDetal).toFixed(2);
     const lblDetalTxt = precioFijo > 0 ? "Venta:" : "Detal:";
     const esAlm = !usaDobleInventario || origen === "almacen";
@@ -2325,10 +2638,24 @@ export async function mount(root, state) {
     const badgeColorProd = p.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : "";
     const badgeColorPlanta = !esAlm && p.colorPlantaNombre ? `<span class="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700"><span class="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block" style="background:${escaparHtml(p.colorPlantaHex || "#FFFFFF")}"></span>${escaparHtml(p.colorPlantaNombre)}</span>` : "";
 
-    const lblColStock = !usaDobleInventario ? "Stock" : (esAlm ? lblAlmTitulo : lblPlaTitulo);
+    const lblColStock = !usaDobleInventario ? "Pares" : (esAlm ? lblAlmTitulo : lblPlaTitulo);
     const bloqueStock = esSinStockPlanta
       ? `<div><div class="text-[9px] font-extrabold uppercase text-slate-400">${lblPlaTitulo}</div><div class="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">Sin stock</div></div>`
       : `<div><div class="text-[9px] font-extrabold uppercase text-slate-400">${lblColStock}</div><div class="font-mono-ve text-sm font-extrabold ${colorStock}">${stock}</div></div>`;
+
+    const bloquePrecios = esModoCalzado
+      ? `
+        <div class="pl-2 border-l border-slate-200">
+          <div class="text-[10px] font-bold text-indigo-800">Venta: <span class="font-mono-ve text-indigo-950 font-extrabold">$${pVentaDirecto}</span></div>
+          <div class="text-[10px] font-bold text-slate-400">Costo: <span class="font-mono-ve text-slate-700">$${costo.toFixed(2)}</span></div>
+        </div>
+      `
+      : `
+        <div class="pl-2 border-l border-slate-200">
+          <div class="text-[10px] font-bold ${precioFijo > 0 ? "text-indigo-800" : "text-slate-500"}">${lblDetalTxt} <span class="font-mono-ve ${precioFijo > 0 ? "text-indigo-950" : "text-slate-900"} font-extrabold">$${pDetal}</span></div>
+          <div class="text-[10px] font-bold text-slate-400">Mayor: <span class="font-mono-ve text-slate-700">$${pMayor}</span></div>
+        </div>
+      `;
 
     return `
       <div class="fila-prod-cat p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 ${estaSel ? "ring-2 ring-emerald-500 bg-emerald-50/50" : ""}">
@@ -2341,7 +2668,7 @@ export async function mount(root, state) {
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escaparHtml(p.marca || "GENÉRICO")}</span>
               ${badgeTalla}${badgeColorProd}
               ${usaDobleInventario && p.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
-              <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${costo.toFixed(2)}</span>
+              ${!esModoCalzado ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${costo.toFixed(2)}</span>` : ""}
               ${badgeColorPlanta}
               ${mostrarUbic ? (ubic ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`) : ""}
             </div>
@@ -2350,10 +2677,7 @@ export async function mount(root, state) {
         </div>
         <div class="flex items-center gap-2.5 text-right">
           ${bloqueStock}
-          <div class="pl-2 border-l border-slate-200">
-            <div class="text-[10px] font-bold ${precioFijo > 0 ? "text-indigo-800" : "text-slate-500"}">${lblDetalTxt} <span class="font-mono-ve ${precioFijo > 0 ? "text-indigo-950" : "text-slate-900"} font-extrabold">$${pDetal}</span></div>
-            <div class="text-[10px] font-bold text-slate-400">Mayor: <span class="font-mono-ve text-slate-700">$${pMayor}</span></div>
-          </div>
+          ${bloquePrecios}
           <button type="button" data-pid="${encodeURIComponent(p.id)}" title="Editar producto y stock" class="btn-edit-prod w-8 h-8 rounded-xl bg-white hover:bg-sky-900 hover:text-white border border-slate-300 text-slate-700 flex items-center justify-center text-xs font-extrabold cursor-pointer transition shrink-0">✎</button>
           ${mostrarUbic ? `<button type="button" data-pid="${encodeURIComponent(p.id)}" title="Mover a ubicación" class="btn-mover-prod w-8 h-8 rounded-xl bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 flex items-center justify-center text-sm font-extrabold cursor-pointer transition shrink-0">➜</button>` : ""}
         </div>
@@ -2413,8 +2737,8 @@ export async function mount(root, state) {
       const items = grupos.get(clave);
       const esGrupoUbicReal = usaDobleInventario && esAlmacen && ubicSet.has(clave);
       const tituloGrupo = !usaDobleInventario
-        ? (esModoCalzado ? `⌚ ${escaparHtml(clave)}` : `📦 ${escaparHtml(clave)}`)
-        : (esAlmacen ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : (esModoCalzado ? `⌚ ${escaparHtml(clave)}` : escaparHtml(clave))) : `🏭 ${escaparHtml(clave)}`);
+        ? (esModoCalzado ? `👟 ${escaparHtml(clave)}` : `📦 ${escaparHtml(clave)}`)
+        : (esAlmacen ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : (esModoCalzado ? `👟 ${escaparHtml(clave)}` : escaparHtml(clave))) : `🏭 ${escaparHtml(clave)}`);
       return `
         <details class="ve-card p-3" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
@@ -2623,9 +2947,34 @@ export async function mount(root, state) {
     try {
       const XLSX = await cargarSheetJS();
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellStyles: true });
+
+      // 1. Detectar si es formato Orden de Fábrica (SHIPPING M / SIZE / CTM / QTY)
+      const modelosFabrica = detectarYExtraerOrdenFabrica(XLSX, wb);
+      if (modelosFabrica.length > 0) {
+        progWrap.classList.add("hidden");
+        // Pre-cargar datos si el código de modelo ya existía en el catálogo
+        const modelosEnriquecidos = modelosFabrica.map((m) => {
+          const prefijo = `${m.codigoModelo}-T`;
+          const existente = productos.find((p) => String(p.codigo || "").toUpperCase().startsWith(prefijo));
+          return {
+            ...m,
+            yaExiste: Boolean(existente),
+            marca: existente?.marca && existente.marca !== "GENÉRICO" ? existente.marca : "",
+            descripcion: existente?.descripcion || "",
+            colorProducto: existente?.colorProducto || "",
+            categoria: existente?.categoria || "ZAPATOS"
+          };
+        });
+        ordenFabricaDraft = { file, provNombre, provId, destinoStockExcel, modelos: modelosEnriquecidos };
+        renderModalOrdenFabrica();
+        modalOrdenFabrica.classList.remove("hidden");
+        return;
+      }
+
+      // 2. Formato Excel estándar / matriz de tallas
       const mapaExcel = new Map();
       for (const nombreHoja of wb.SheetNames) {
-        for (const it of extraerFilasDesdeHoja(XLSX, wb.Sheets[nombreHoja], provNombre, wb)) {
+        for (const it of extraerFilasDesdeHoja(XLSX, wb.Sheets[nombreHoja], provNombre, wb, esModoCalzado)) {
           if (it && it.id) mapaExcel.set(it.id, it);
         }
       }
