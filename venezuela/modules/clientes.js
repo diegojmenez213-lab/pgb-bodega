@@ -21,17 +21,41 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function formatearEntradaMoneda(inputEl) {
+  const digitos = String(inputEl.value || "").replace(/\D/g, "");
+  const centavos = parseInt(digitos || "0", 10);
+  const valor = Number((centavos / 100).toFixed(2));
+  const texto = valor.toFixed(2);
+  inputEl.value = texto;
+  requestAnimationFrame(() => {
+    try { inputEl.setSelectionRange(texto.length, texto.length); } catch {}
+  });
+  return valor;
+}
+
+function fijarCursorAlFinal(inputEl) {
+  requestAnimationFrame(() => {
+    try {
+      const len = inputEl.value.length;
+      inputEl.setSelectionRange(len, len);
+    } catch {}
+  });
+}
+
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const fMayor = Number(state.empresa?.precios?.factorMayor) || 2.0;
   const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
+  const esModoCalzado = Boolean(
+    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
 
   root.innerHTML = `
-    <div class="space-y-4 max-w-5xl mx-auto">
+    <div id="clientesWrap" class="space-y-4 max-w-5xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Catálogo de Clientes</h1>
-          <p class="text-xs text-slate-500">Gestiona clientes, tarifas y control de borrado con respaldo en Cuentas por Cobrar.</p>
+          <p class="text-xs text-slate-500">Gestiona clientes, topes de crédito y control de borrado con respaldo en Cuentas por Cobrar.</p>
         </div>
         <button id="btnNuevoCliente" type="button" class="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
           + Nuevo Cliente
@@ -39,53 +63,60 @@ export async function mount(root, state) {
       </div>
 
       <!-- Formulario crear/editar -->
-      <form id="formCliente" class="ve-card space-y-3 hidden">
-        <div class="flex items-center justify-between">
-          <div id="tituloFormCli" class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Nuevo Cliente</div>
-          <button type="button" id="btnCancelarCli" class="text-xs font-bold text-slate-500 cursor-pointer">Cerrar ✕</button>
+      <form id="formCliente" class="ve-card p-4 space-y-3 hidden">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+          <div id="tituloFormCli" class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Nuevo Cliente</div>
+          <button type="button" id="btnCancelarCli" class="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 flex items-center justify-center cursor-pointer">✕</button>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label class="text-[11px] font-bold text-slate-600 block mb-1">Cédula o RIF *</label>
-            <input id="cliDoc" type="text" placeholder="Ej: V-20504570 o J-50343856-8" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold uppercase" required />
+            <input id="cliDoc" type="text" placeholder="Ej: V-20504570 o J-50343856-8" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold uppercase outline-none focus:border-slate-950" required />
           </div>
           <div>
             <label class="text-[11px] font-bold text-slate-600 block mb-1">Nombre / Razón Social *</label>
-            <input id="cliNombre" type="text" placeholder="Nombre del cliente o taller" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold" required />
+            <input id="cliNombre" type="text" placeholder="Nombre del cliente o tienda" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" required />
           </div>
           <div>
             <label class="text-[11px] font-bold text-slate-600 block mb-1">Teléfono / WhatsApp</label>
-            <input id="cliTel" type="text" placeholder="0414-0000000" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
+            <input id="cliTel" type="text" placeholder="0414-0000000" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold outline-none focus:border-slate-950" />
           </div>
           <div>
-            <label class="text-[11px] font-bold text-slate-600 block mb-1">Dirección</label>
-            <input id="cliDir" type="text" placeholder="Ciudad / Zona" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
+            <label class="text-[11px] font-bold text-slate-600 block mb-1">Dirección / Ciudad</label>
+            <input id="cliDir" type="text" placeholder="Ciudad / Zona / Agencia" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold outline-none focus:border-slate-950" />
           </div>
+
           <div>
+            <label class="text-[11px] font-bold text-slate-600 block mb-1">Límite de Crédito USD (0.00 = Sin tope)</label>
+            <input id="cliLimiteCred" type="text" inputmode="numeric" value="0.00" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
+          </div>
+
+          <div class="${esModoCalzado ? "hidden" : ""}">
             <label class="text-[11px] font-bold text-slate-600 block mb-1">Tarifa Asignada</label>
-            <select id="cliTarifa" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold">
-              <option value="detal">Detal (×${fDetal})</option>
-              <option value="mayor">Mayor (×${fMayor})</option>
-              <option value="especial">Especial (Factor personalizado)</option>
-            </select>
+            <div id="gridTarifaCli" class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+              <button type="button" data-tar="detal" class="btn-tar-cli py-1.5 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">Detal (×${fDetal})</button>
+              <button type="button" data-tar="mayor" class="btn-tar-cli py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">Mayor (×${fMayor})</button>
+              <button type="button" data-tar="especial" class="btn-tar-cli py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">Especial</button>
+            </div>
           </div>
-          <div id="wrapFactorEsp" class="hidden">
+
+          <div id="wrapFactorEsp" class="hidden sm:col-span-2">
             <label class="text-[11px] font-bold text-slate-600 block mb-1">Factor Discreto (× sobre costo)</label>
-            <input id="cliFactor" type="number" step="0.05" min="1" value="${fMayor}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold" />
+            <input id="cliFactor" type="number" step="0.05" min="1" value="${fMayor}" class="w-full sm:w-44 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono-ve font-bold" />
           </div>
         </div>
 
-        <div class="flex justify-end gap-2 pt-1">
-          <button type="submit" id="btnGuardarCli" class="px-4 py-2.5 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
-            Guardar Cliente
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="submit" id="btnGuardarCli" class="px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+            ✓ Guardar Cliente
           </button>
         </div>
       </form>
 
       <!-- Buscador -->
       <div class="ve-card p-3">
-        <input id="busqCli" type="text" placeholder="Buscar cliente por Cédula/RIF, nombre o teléfono..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
+        <input id="busqCli" type="text" placeholder="Buscar cliente por Cédula/RIF, nombre, dirección o teléfono..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
       </div>
 
       <!-- Lista -->
@@ -95,15 +126,39 @@ export async function mount(root, state) {
     </div>
   `;
 
+  const wrapEl = root.querySelector("#clientesWrap");
   let clientes = [];
   let notasCache = [];
   let editId = null;
+  let tarifaSeleccionada = "detal";
 
   const form = root.querySelector("#formCliente");
-  const tarifaEl = root.querySelector("#cliTarifa");
   const wrapEsp = root.querySelector("#wrapFactorEsp");
   const listaEl = root.querySelector("#listaClientes");
   const busqEl = root.querySelector("#busqCli");
+  const limCredEl = root.querySelector("#cliLimiteCred");
+
+  limCredEl.addEventListener("focus", () => fijarCursorAlFinal(limCredEl));
+  limCredEl.addEventListener("click", () => fijarCursorAlFinal(limCredEl));
+  limCredEl.addEventListener("input", () => formatearEntradaMoneda(limCredEl));
+
+  function actualizarBotonesTarifaCliUI() {
+    if (esModoCalzado) return;
+    root.querySelectorAll(".btn-tar-cli").forEach((b) => {
+      const act = b.dataset.tar === tarifaSeleccionada;
+      b.className = act
+        ? "btn-tar-cli py-1.5 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
+        : "btn-tar-cli py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer";
+    });
+    wrapEsp.classList.toggle("hidden", tarifaSeleccionada !== "especial");
+  }
+
+  root.querySelector("#gridTarifaCli")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-tar-cli");
+    if (!btn) return;
+    tarifaSeleccionada = btn.dataset.tar || "detal";
+    actualizarBotonesTarifaCliUI();
+  });
 
   function obtenerDeudaCliente(docId) {
     let total = 0;
@@ -121,10 +176,6 @@ export async function mount(root, state) {
     return { total: Number(total.toFixed(2)), cantidadNotas };
   }
 
-  tarifaEl.addEventListener("change", () => {
-    wrapEsp.classList.toggle("hidden", tarifaEl.value !== "especial");
-  });
-
   function abrirForm(cli = null) {
     editId = cli ? cli.id : null;
     root.querySelector("#tituloFormCli").textContent = cli ? `Editar Cliente (${cli.id})` : "Nuevo Cliente";
@@ -133,10 +184,12 @@ export async function mount(root, state) {
     root.querySelector("#cliNombre").value = cli?.nombre || "";
     root.querySelector("#cliTel").value = cli?.telefono || "";
     root.querySelector("#cliDir").value = cli?.direccion || "";
-    tarifaEl.value = cli?.tarifa || "detal";
+    limCredEl.value = Number(cli?.limiteCreditoUsd || 0).toFixed(2);
+    tarifaSeleccionada = cli?.tarifa || "detal";
     root.querySelector("#cliFactor").value = cli?.factorPersonalizado || cli?.ultimoMultiplicador || fMayor;
-    wrapEsp.classList.toggle("hidden", tarifaEl.value !== "especial");
+    actualizarBotonesTarifaCliUI();
     form.classList.remove("hidden");
+    form.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   root.querySelector("#btnNuevoCliente").addEventListener("click", () => abrirForm(null));
@@ -148,10 +201,13 @@ export async function mount(root, state) {
     const nombre = root.querySelector("#cliNombre").value.trim();
     if (!docId || !nombre) return alert("Completa Cédula/RIF y Nombre.");
 
-    const tarifa = tarifaEl.value;
-    const factorBase = tarifa === "especial"
-      ? Math.max(1, Number(root.querySelector("#cliFactor").value) || fMayor)
-      : (tarifa === "mayor" ? fMayor : fDetal);
+    const limiteCreditoUsd = Math.max(0, parseFloat(limCredEl.value || "0") || 0);
+    const tarifa = esModoCalzado ? "detal" : tarifaSeleccionada;
+    const factorBase = esModoCalzado
+      ? 1
+      : (tarifa === "especial"
+          ? Math.max(1, Number(root.querySelector("#cliFactor").value) || fMayor)
+          : (tarifa === "mayor" ? fMayor : fDetal));
     const factorRedondeado = Number(factorBase.toFixed(2));
 
     const btn = root.querySelector("#btnGuardarCli");
@@ -164,6 +220,7 @@ export async function mount(root, state) {
         nombre,
         telefono: root.querySelector("#cliTel").value.trim(),
         direccion: root.querySelector("#cliDir").value.trim(),
+        limiteCreditoUsd,
         tarifa,
         factorPersonalizado: factorRedondeado,
         ultimoMultiplicador: factorRedondeado,
@@ -197,17 +254,17 @@ export async function mount(root, state) {
     } finally {
       if (root.isConnected) {
         btn.disabled = false;
-        btn.textContent = "Guardar Cliente";
+        btn.textContent = "✓ Guardar Cliente";
       }
     }
   });
 
   function render() {
-    if (!root.isConnected) return;
+    if (!wrapEl.isConnected) return;
     const q = busqEl.value.trim().toLowerCase();
     const filtrados = clientes.filter((c) => {
       if (!q) return true;
-      return `${c.id} ${c.nombre || ""} ${c.telefono || ""}`.toLowerCase().includes(q);
+      return `${c.id} ${c.nombre || ""} ${c.telefono || ""} ${c.direccion || ""}`.toLowerCase().includes(q);
     });
 
     if (!filtrados.length) {
@@ -221,17 +278,21 @@ export async function mount(root, state) {
       const limiteCred = Number(c.limiteCreditoUsd || 0);
       const multActual = Number(c.ultimoMultiplicador || c.factorPersonalizado || 0);
 
+      const badgeTarifa = !esModoCalzado
+        ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+            c.tarifa === "especial" ? "bg-amber-100 text-amber-800" : c.tarifa === "mayor" ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-600"
+          }">
+            ${c.tarifa === "especial" ? `Especial (×${multActual || fMayor})` : c.tarifa === "mayor" ? "Mayor" : "Detal"}
+          </span>`
+        : "";
+
       return `
         <div class="ve-card p-3.5 flex flex-wrap items-center justify-between gap-2" data-id="${encodeURIComponent(c.id)}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(c.id)}</span>
               <span class="text-xs font-extrabold text-slate-800">${escaparHtml(c.nombre || "")}</span>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                c.tarifa === "especial" ? "bg-amber-100 text-amber-800" : c.tarifa === "mayor" ? "bg-sky-100 text-sky-800" : "bg-slate-100 text-slate-600"
-              }">
-                ${c.tarifa === "especial" ? `Especial (×${multActual || fMayor})` : c.tarifa === "mayor" ? "Mayor" : "Detal"}
-              </span>
+              ${badgeTarifa}
               ${deuda.total > 0.01 ? `
                 <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
                   Debe $${deuda.total.toFixed(2)} (${deuda.cantidadNotas} ${deuda.cantidadNotas === 1 ? "nota" : "notas"})
@@ -280,7 +341,7 @@ export async function mount(root, state) {
   });
 
   function aplicarListasLive(listaCli = [], listaNotas = []) {
-    if (!root.isConnected) return;
+    if (!wrapEl.isConnected) return;
     clientes = [...listaCli].sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "", "es"));
     notasCache = listaNotas;
     render();
@@ -300,6 +361,11 @@ export async function mount(root, state) {
       ? state.obtenerNotas()
       : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
   ]);
+
+  if (!wrapEl.isConnected) {
+    if (typeof unsubLive === "function") unsubLive();
+    return;
+  }
 
   busqEl.addEventListener("input", render);
   aplicarListasLive(cliInit, notasInit);
