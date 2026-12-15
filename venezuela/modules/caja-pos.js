@@ -407,9 +407,20 @@ export async function mount(root, state) {
 
               <div id="panelEnvioNacional" class="hidden p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <select id="nacAgencia" class="bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-indigo-950">
-                    ${AGENCIAS_ENVIO.map((ag) => `<option value="${ag}">${ag}</option>`).join("")}
-                  </select>
+                  <div id="wrapNacAgencia" class="relative">
+                    <button type="button" id="btnToggleNacAgencia" class="w-full bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-indigo-950 flex items-center justify-between gap-1 cursor-pointer">
+                      <span id="lblNacAgencia">MRW</span>
+                      <span class="text-[10px] text-indigo-600">▾</span>
+                    </button>
+                    <div id="menuNacAgencia" class="hidden absolute left-0 right-0 mt-1 bg-white border border-indigo-200 rounded-xl shadow-lg z-30 overflow-hidden divide-y divide-slate-100">
+                      ${AGENCIAS_ENVIO.map((ag) => `
+                        <button type="button" data-agencia="${ag}" class="btn-pick-agencia w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-indigo-50 cursor-pointer flex items-center justify-between">
+                          <span>${ag}</span>
+                          <span class="text-[10px] text-indigo-600">Seleccionar</span>
+                        </button>
+                      `).join("")}
+                    </div>
+                  </div>
                   <input id="nacDestino" type="text" placeholder="Estado / Ciudad / Oficina *" class="bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
@@ -572,7 +583,8 @@ export async function mount(root, state) {
   let clientes = [];
   let deudasActivas = [];
   let carrito = [];
-  let pagos = [{ metodo: "Efectivo USD", montoUsd: 0, montoBs: 0, montoEur: 0, tasaBsModo: "BCV", referencia: "", capture: null }];
+  let pagos = [{ metodo: "Efectivo USD", montoUsd: 0, montoBs: 0, montoEur: 0, tasaBsModo: "BCV", referencia: "", capture: null, menuAbierto: false }];
+  let agenciaNacional = "MRW";
   let factorActual = fDetal;
   let ultimoFolio = Number(state.empresa?.correlativos?.notaEntregaActual || 0);
   let esCredito = false;
@@ -612,6 +624,42 @@ export async function mount(root, state) {
   const nacCostoEl = root.querySelector("#nacCostoUsd");
   const modalPreviewCap = root.querySelector("#modalPreviewCapturePos");
   const modalGastoPos = root.querySelector("#modalGastoRapidoPos");
+
+  function establecerAgenciaNacional(nuevaAgencia) {
+    agenciaNacional = AGENCIAS_ENVIO.includes(nuevaAgencia) ? nuevaAgencia : "MRW";
+    const lbl = root.querySelector("#lblNacAgencia");
+    if (lbl) lbl.textContent = agenciaNacional;
+    root.querySelector("#menuNacAgencia")?.classList.add("hidden");
+    if (tipoEntrega === "nacional" && montoEnvioActual() > 0) {
+      renderTotalesYRestante();
+    }
+  }
+
+  root.querySelector("#btnToggleNacAgencia")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const menu = root.querySelector("#menuNacAgencia");
+    const vaAAbrir = menu?.classList.contains("hidden");
+    cerrarMenusPersonalizados();
+    if (vaAAbrir) menu?.classList.remove("hidden");
+  });
+
+  root.querySelector("#menuNacAgencia")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-pick-agencia");
+    if (!btn) return;
+    establecerAgenciaNacional(btn.dataset.agencia || "MRW");
+  });
+
+  function cerrarMenusPersonalizados() {
+    root.querySelector("#menuNacAgencia")?.classList.add("hidden");
+    let huboCambio = false;
+    pagos.forEach((p) => {
+      if (p.menuAbierto) {
+        p.menuAbierto = false;
+        huboCambio = true;
+      }
+    });
+    if (huboCambio) renderPagos();
+  }
 
   function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaEl.value, factor = factorActual) {
     const costo = Number(prodOItem?.costoUsd || 0);
@@ -930,6 +978,9 @@ export async function mount(root, state) {
     if (!e.target.closest("#boxClientePos")) {
       sugCliEl.classList.add("hidden");
     }
+    if (!e.target.closest("#wrapNacAgencia") && !e.target.closest(".wrap-metodo-custom")) {
+      cerrarMenusPersonalizados();
+    }
   });
 
   function actualizarFolioUI() {
@@ -989,6 +1040,8 @@ export async function mount(root, state) {
       if (!delDest.value.trim() && nomEl.value.trim()) delDest.value = nomEl.value.trim();
     } else {
       badge.textContent = "Envío nacional";
+      const lblAg = root.querySelector("#lblNacAgencia");
+      if (lblAg) lblAg.textContent = agenciaNacional;
       const btnCod = root.querySelector("#btnFleteCod");
       const btnPre = root.querySelector("#btnFletePrepagado");
       const wrapPre = root.querySelector("#wrapFletePrepagado");
@@ -1224,7 +1277,7 @@ export async function mount(root, state) {
       root.querySelector("#posSubtotalProdUsd").textContent = `$${subProd.toFixed(2)}`;
       root.querySelector("#lblCargoEnvio").textContent = tipoEntrega === "delivery"
         ? "Delivery local"
-        : `Flete ${root.querySelector("#nacAgencia")?.value || "Nacional"}`;
+        : `Flete ${agenciaNacional}`;
       root.querySelector("#posCargoEnvioUsd").textContent = `+$${envioUsd.toFixed(2)}`;
     } else {
       filaSubProd.classList.add("hidden");
@@ -1467,9 +1520,20 @@ export async function mount(root, state) {
       return `
         <div class="p-2 rounded-xl bg-slate-50/80 border border-slate-200 space-y-1.5" data-pidx="${idx}">
           <div class="flex items-center gap-1.5">
-            <select class="sel-met flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-bold">
-              ${METODOS_PAGO.map((m) => `<option value="${m}" ${p.metodo === m ? "selected" : ""}>${m}</option>`).join("")}
-            </select>
+            <div class="wrap-metodo-custom relative flex-1 min-w-0">
+              <button type="button" class="btn-toggle-metodo w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1 cursor-pointer">
+                <span class="truncate">${escaparHtml(p.metodo || "Efectivo USD")}</span>
+                <span class="text-[10px] text-slate-500 shrink-0">▾</span>
+              </button>
+              <div class="${p.menuAbierto ? "" : "hidden "}menu-metodo-custom absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                ${METODOS_PAGO.map((m) => `
+                  <button type="button" data-met="${escaparHtml(m)}" class="btn-pick-metodo w-full text-left px-3 py-2 text-xs font-bold hover:bg-slate-50 cursor-pointer flex items-center justify-between ${p.metodo === m ? "bg-slate-100 font-extrabold text-slate-950" : "text-slate-700"}">
+                    <span>${escaparHtml(m)}</span>
+                    ${p.metodo === m ? `<span class="text-[10px] text-emerald-700 font-extrabold">✓</span>` : ""}
+                  </button>
+                `).join("")}
+              </div>
+            </div>
             <input type="text" value="${escaparHtml(p.referencia || "")}" placeholder="${phRef}" class="inp-pref w-24 bg-white border border-slate-300 rounded-lg px-1.5 py-1.5 text-[11px] font-mono-ve font-bold" />
             <input type="text" inputmode="numeric" value="${Number(p.montoUsd || 0).toFixed(2)}" class="inp-pmonto w-24 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-right" />
             ${pagos.length > 1 ? `<button type="button" class="btn-rm-pago text-xs font-bold text-rose-600 px-1 cursor-pointer">✕</button>` : ""}
@@ -1726,18 +1790,7 @@ export async function mount(root, state) {
     const idx = Number(row.dataset.pidx);
     const tasas = getTasaActiva(state);
 
-    if (e.target.classList.contains("sel-met")) {
-      pagos[idx].metodo = e.target.value;
-      if (esMetodoBs(pagos[idx].metodo)) {
-        const tasaBs = obtenerTasaBsParaPago(pagos[idx], tasas);
-        pagos[idx].montoBs = tasaBs > 0 ? Number((Number(pagos[idx].montoUsd || 0) * tasaBs).toFixed(2)) : 0;
-      } else if (esMetodoEur(pagos[idx].metodo)) {
-        pagos[idx].montoEur = tasas.bcvActiva > 0 && tasas.eurActiva > 0
-          ? Number(((Number(pagos[idx].montoUsd || 0) * tasas.bcvActiva) / tasas.eurActiva).toFixed(2))
-          : 0;
-      }
-      renderPagos();
-    } else if (e.target.classList.contains("sel-tasa-bs")) {
+    if (e.target.classList.contains("sel-tasa-bs")) {
       pagos[idx].tasaBsModo = e.target.value || "BCV";
       const tasaBs = obtenerTasaBsParaPago(pagos[idx], tasas);
       if (pagos[idx].montoBs > 0 && tasaBs > 0) {
@@ -1817,6 +1870,32 @@ export async function mount(root, state) {
     const row = e.target.closest("[data-pidx]");
     if (!row) return;
     const idx = Number(row.dataset.pidx);
+    const tasas = getTasaActiva(state);
+
+    if (e.target.closest(".btn-toggle-metodo")) {
+      e.stopPropagation();
+      const yaEstabaAbierto = Boolean(pagos[idx]?.menuAbierto);
+      pagos.forEach((p, i) => { p.menuAbierto = i === idx ? !yaEstabaAbierto : false; });
+      renderPagos();
+      return;
+    }
+
+    const btnPickMet = e.target.closest(".btn-pick-metodo");
+    if (btnPickMet) {
+      e.stopPropagation();
+      pagos[idx].metodo = btnPickMet.dataset.met || "Efectivo USD";
+      pagos[idx].menuAbierto = false;
+      if (esMetodoBs(pagos[idx].metodo)) {
+        const tasaBs = obtenerTasaBsParaPago(pagos[idx], tasas);
+        pagos[idx].montoBs = tasaBs > 0 ? Number((Number(pagos[idx].montoUsd || 0) * tasaBs).toFixed(2)) : 0;
+      } else if (esMetodoEur(pagos[idx].metodo)) {
+        pagos[idx].montoEur = tasas.bcvActiva > 0 && tasas.eurActiva > 0
+          ? Number(((Number(pagos[idx].montoUsd || 0) * tasas.bcvActiva) / tasas.eurActiva).toFixed(2))
+          : 0;
+      }
+      renderPagos();
+      return;
+    }
 
     const btnBillete = e.target.closest(".btn-billete-pos");
     if (btnBillete) {
@@ -1858,7 +1937,7 @@ export async function mount(root, state) {
     const cubierto = pagos.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0);
     const rest = Math.max(0, Number((montoObjetivoHoy() - cubierto).toFixed(2)));
     const montoBs = tasas.bcvActiva > 0 ? Number((rest * tasas.bcvActiva).toFixed(2)) : 0;
-    pagos.push({ metodo: "Pago Móvil Bs.", montoUsd: rest, montoBs, montoEur: 0, tasaBsModo: "BCV", referencia: "", capture: null, auto: false });
+    pagos.push({ metodo: "Pago Móvil Bs.", montoUsd: rest, montoBs, montoEur: 0, tasaBsModo: "BCV", referencia: "", capture: null, auto: false, menuAbierto: false });
     renderPagos();
   });
 
@@ -1940,6 +2019,7 @@ export async function mount(root, state) {
     tipoEntrega = "retiro";
     modalidadPagoEnvio = "cod";
     costoEnvioUsd = 0;
+    establecerAgenciaNacional("MRW");
 
     if (esEnviosActivos) {
       root.querySelector("#delDestinatario").value = "";
@@ -1955,7 +2035,7 @@ export async function mount(root, state) {
       actualizarLogisticaUI();
     }
 
-    pagos = [{ metodo: "Efectivo USD", montoUsd: 0, montoBs: 0, montoEur: 0, tasaBsModo: "BCV", referencia: "", capture: null }];
+    pagos = [{ metodo: "Efectivo USD", montoUsd: 0, montoBs: 0, montoEur: 0, tasaBsModo: "BCV", referencia: "", capture: null, menuAbierto: false }];
     root.querySelector("#avisoCostoCotizacion").classList.add("hidden");
     sugCliEl.classList.add("hidden");
     actualizarEstadoCreditoUI();
@@ -2077,7 +2157,7 @@ export async function mount(root, state) {
       };
     }
 
-    const agencia = root.querySelector("#nacAgencia").value || "MRW";
+    const agencia = agenciaNacional || "MRW";
     const destino = root.querySelector("#nacDestino").value.trim();
     const destinatario = root.querySelector("#nacDestinatario").value.trim();
     const telefono = root.querySelector("#nacTelefono").value.trim();
