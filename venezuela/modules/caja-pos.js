@@ -374,10 +374,10 @@ export async function mount(root, state) {
               </div>
             </div>
 
-            <!-- Bloque de Delivery y Envíos Nacionales -->
+            <!-- Bloque de Delivery y Envíos Nacionales (registro interno aparte de la nota) -->
             <div id="bloqueLogisticaEnvios" class="${esEnviosActivos ? "" : "hidden "}pt-2 border-t border-slate-200 space-y-2">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] font-extrabold uppercase text-slate-500">Modalidad de Entrega</span>
+                <span class="text-[11px] font-extrabold uppercase text-slate-500">Registro de Entrega (Interno)</span>
                 <span id="badgeTipoEntrega" class="text-[10px] font-extrabold text-slate-600">Retiro en tienda</span>
               </div>
 
@@ -400,7 +400,7 @@ export async function mount(root, state) {
                 </div>
                 <input id="delDireccion" type="text" placeholder="Zona / Dirección exacta del delivery *" class="w-full bg-white border border-sky-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
                 <div class="flex items-center justify-between gap-2">
-                  <label class="text-[11px] font-extrabold text-sky-950">Costo Delivery USD (opcional):</label>
+                  <label class="text-[11px] font-extrabold text-sky-950">Monto Delivery USD (va a caja):</label>
                   <input id="delCostoUsd" type="text" inputmode="numeric" value="0.00" class="w-24 bg-white border border-sky-300 rounded-lg px-2 py-1 text-xs font-mono-ve font-extrabold text-right" />
                 </div>
               </div>
@@ -437,7 +437,7 @@ export async function mount(root, state) {
                   </button>
                 </div>
                 <div id="wrapFletePrepagado" class="hidden flex items-center justify-between gap-2">
-                  <label class="text-[11px] font-extrabold text-indigo-950">Monto Flete Prepagado USD:</label>
+                  <label class="text-[11px] font-extrabold text-indigo-950">Monto Flete Prepagado USD (va a caja):</label>
                   <input id="nacCostoUsd" type="text" inputmode="numeric" value="0.00" class="w-24 bg-white border border-indigo-300 rounded-lg px-2 py-1 text-xs font-mono-ve font-extrabold text-right" />
                 </div>
                 <input id="nacGuia" type="text" placeholder="N° de Guía (opcional ahora, editable luego)" class="w-full bg-white border border-indigo-300 rounded-lg px-2.5 py-1.5 text-xs font-mono-ve font-bold uppercase" />
