@@ -17,12 +17,12 @@ import { abrirDocumentoPDF } from "./documentos-pdf.js";
 
 const METODOS_PAGO = [
   "Efectivo USD",
-  "Efectivo EUR",
   "Pago Móvil Bs.",
   "Transferencia Bs.",
   "Zelle",
   "Binance USDT",
   "Punto de Venta Bs.",
+  "Efectivo EUR",
   "Efectivo Bs."
 ];
 
@@ -336,6 +336,7 @@ export async function mount(root, state) {
   const expandidos = new Set();
   const abonosAbiertos = new Set();
   const capturesPendientes = new Map();
+  const metodoSeleccionadoRow = new Map();
 
   const busqEl = root.querySelector("#busqDeudor");
   const porVencerEl = root.querySelector("#chkPorVencer");
@@ -431,13 +432,13 @@ export async function mount(root, state) {
 
   function actualizarPreviewFila(rowEl, monedaDeuda) {
     const tasas = getTasaActiva(state);
-    const sel = rowEl.querySelector(".sel-met-abono, .sel-met-fifo");
+    const rkey = rowEl.dataset.rkey || "";
+    const metodo = metodoSeleccionadoRow.get(rkey) || "Efectivo USD";
     const inp = rowEl.querySelector(".inp-abono, .inp-monto-fifo");
     const lblPrev = rowEl.querySelector(".lbl-conv-abono");
     const badgeUni = rowEl.querySelector(".badge-unidad-abono");
-    if (!sel || !inp || !lblPrev) return;
+    if (!inp || !lblPrev) return;
 
-    const metodo = sel.value || "Efectivo USD";
     const monto = parseFloat(inp.value || "0") || 0;
 
     if (badgeUni) {
@@ -478,6 +479,24 @@ export async function mount(root, state) {
     const conv = calcularConversionPuente(monto, metodo, monedaDeuda, tasas);
     const simboloDeuda = simboloMoneda(monedaDeuda);
     lblPrev.textContent = `Descuenta: ${simboloDeuda}${conv.descuentoDeuda.toFixed(2)} (${conv.etiqueta})${esMetodoBs(metodo) ? "" : ` • Puente: Bs. ${conv.montoBsReal.toFixed(2)}`}`;
+  }
+
+  function renderBotonesMetodoAb(rkey, metActivo, esFifo = false) {
+    return `
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1 w-full">
+        ${METODOS_PAGO.map((m) => {
+          const act = m === metActivo;
+          const clsAct = esFifo
+            ? "bg-indigo-700 border-indigo-700 text-white"
+            : "bg-slate-950 border-slate-950 text-white";
+          return `
+            <button type="button" data-rkey="${escaparHtml(rkey)}" data-met="${escaparHtml(m)}" class="btn-pick-met-ab py-1.5 px-2 rounded-lg border text-[10px] font-extrabold truncate cursor-pointer transition ${act ? clsAct : "bg-white border-slate-300 hover:border-slate-500 text-slate-800"}">
+              ${escaparHtml(m)}
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
   }
 
   function render() {
@@ -528,6 +547,7 @@ export async function mount(root, state) {
       const capFifo = capturesPendientes.get(capFifoKey);
       const monedaPrimeraNota = g.notas[0]?.monedaCredito || "USDT";
       const resumenDeudaTxt = formatearResumenMonedasGrupo(g);
+      const metFifoAct = metodoSeleccionadoRow.get(capFifoKey) || "Efectivo USD";
 
       return `
         <div class="ve-card p-3.5 space-y-3" data-doc="${encodeURIComponent(g.documento)}">
@@ -576,15 +596,13 @@ export async function mount(root, state) {
             ` : ""}
 
             ${g.notas.length > 1 ? `
-              <div class="fila-fifo-wrap p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2" data-moneda="${monedaPrimeraNota}" data-prevmet="Efectivo USD">
+              <div class="fila-fifo-wrap p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2" data-rkey="${escaparHtml(capFifoKey)}" data-moneda="${monedaPrimeraNota}">
                 <div class="text-[11px] font-extrabold text-indigo-950">
                   ⚡ Abono Global en Cascada (FIFO) — paga desde la nota más vieja a la más nueva (puente en Bs.)
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <select class="sel-met-fifo bg-white border border-indigo-300 rounded-lg px-2 py-1 text-xs font-bold">
-                    ${METODOS_PAGO.map((m) => `<option value="${m}">${m}</option>`).join("")}
-                  </select>
-                  <input type="text" placeholder="Ref." class="inp-ref-fifo w-16 bg-white border border-indigo-300 rounded-lg px-1.5 py-1 text-[11px] font-mono-ve font-bold" />
+                ${renderBotonesMetodoAb(capFifoKey, metFifoAct, true)}
+                <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <input type="text" placeholder="Ref." class="inp-ref-fifo w-20 bg-white border border-indigo-300 rounded-lg px-2 py-1 text-[11px] font-mono-ve font-bold" />
                   <div class="flex items-center bg-white border border-indigo-300 rounded-lg overflow-hidden">
                     <span class="badge-unidad-abono px-1.5 text-[10px] font-extrabold text-slate-500 bg-slate-50">$</span>
                     <input type="text" inputmode="numeric" value="${g.totalSaldoUsd.toFixed(2)}" class="inp-monto-fifo w-24 px-2 py-1 text-xs font-mono-ve font-bold text-right outline-none" />
@@ -609,6 +627,7 @@ export async function mount(root, state) {
               const monCred = n.monedaCredito || "USDT";
               const capKey = `nota::${claveNota}`;
               const capNota = capturesPendientes.get(capKey);
+              const metNotaAct = metodoSeleccionadoRow.get(capKey) || "Efectivo USD";
               const simboloMon = simboloMoneda(monCred);
 
               const badgeEstado = n.diasTranscurridos >= 30
@@ -620,7 +639,7 @@ export async function mount(root, state) {
                     : `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">${n.diasTranscurridos}d / plazo ${n.plazoDias}d</span>`));
 
               return `
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" data-folio="${escaparHtml(folioStr)}" data-moneda="${monCred}" data-prevmet="Efectivo USD">
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" data-folio="${escaparHtml(folioStr)}" data-rkey="${escaparHtml(capKey)}" data-moneda="${monCred}">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex items-center gap-2 flex-wrap">
                       <span class="font-mono-ve text-xs font-extrabold text-slate-900">Nota #${escaparHtml(folioStr)}</span>
@@ -634,12 +653,11 @@ export async function mount(root, state) {
                     </div>
                   </div>
 
-                  <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  ${renderBotonesMetodoAb(capKey, metNotaAct, false)}
+
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <select class="sel-met-abono bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold">
-                        ${METODOS_PAGO.map((m) => `<option value="${m}">${m}</option>`).join("")}
-                      </select>
-                      <input type="text" placeholder="Ref." class="inp-ref-abono w-16 bg-white border border-slate-300 rounded-lg px-1.5 py-1 text-[11px] font-mono-ve font-bold" />
+                      <input type="text" placeholder="Ref." class="inp-ref-abono w-20 bg-white border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-mono-ve font-bold" />
                       <div class="flex items-center bg-white border border-slate-300 rounded-lg overflow-hidden">
                         <span class="badge-unidad-abono px-1.5 text-[10px] font-extrabold text-slate-500 bg-slate-50">$</span>
                         <input
@@ -683,10 +701,13 @@ export async function mount(root, state) {
                         const eqTxt = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
                           ? ` • ~$${Number(ab.montoUsdEquivalente).toFixed(2)} USD`
                           : "";
+                        const tasaTxt = Number(ab.tasaUsdtUsada || 0) > 0
+                          ? ` • Tasa USDT: ${Number(ab.tasaUsdtUsada).toFixed(2)}`
+                          : (Number(ab.tasaBcvUsada || 0) > 0 ? ` • Tasa BCV: ${Number(ab.tasaBcvUsada).toFixed(2)}` : "");
                         return `
                           <div class="flex items-center justify-between gap-2 text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/80">
                             <span class="font-mono-ve text-slate-600">
-                              ${escaparHtml(ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso))} • <strong class="text-slate-800">${escaparHtml(ab.metodo || "Efectivo USD")}</strong>${ab.referencia ? ` (Ref: ${escaparHtml(ab.referencia)})` : ""}${ab.montoBs > 0 && esMetodoBs(ab.metodo) ? ` • Bs. ${Number(ab.montoBs).toFixed(2)}` : ""}${eqTxt} • ${escaparHtml(ab.usuario || "Admin")}
+                              ${escaparHtml(ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso))} • <strong class="text-slate-800">${escaparHtml(ab.metodo || "Efectivo USD")}</strong>${ab.referencia ? ` (Ref: ${escaparHtml(ab.referencia)})` : ""}${ab.montoBs > 0 && esMetodoBs(ab.metodo) ? ` • Bs. ${Number(ab.montoBs).toFixed(2)}` : ""}${eqTxt}${tasaTxt} • ${escaparHtml(ab.usuario || "Admin")}
                             </span>
                             <span class="font-mono-ve font-extrabold text-emerald-700">+${simboloMon}${Number(ab.montoUsd || 0).toFixed(2)}</span>
                           </div>
@@ -756,6 +777,9 @@ export async function mount(root, state) {
           montoEnMonedaDeuda: conv.descuentoDeuda,
           monedaDeuda: monCred,
           montoBs: conv.montoBsReal,
+          tasaBcvUsada: Number(tasas.bcvActiva || 0),
+          tasaUsdtUsada: Number(tasas.usdtActiva || 0),
+          tasaEurUsada: Number(tasas.eurActiva || 0),
           referencia: String(referencia || "").trim(),
           tipoArchivo: captureDraft.tipo,
           nombreArchivo: captureDraft.nombreArchivo,
@@ -818,6 +842,9 @@ export async function mount(root, state) {
           montoBs: conv.montoBsReal,
           montoOriginal: conv.montoOriginal,
           monedaDeuda: monCred,
+          tasaBcvUsada: Number(tasas.bcvActiva || 0),
+          tasaUsdtUsada: Number(tasas.usdtActiva || 0),
+          tasaEurUsada: Number(tasas.eurActiva || 0),
           metodo: usandoSaldoFavor ? "Saldo a Favor" : metodo,
           referencia: String(referencia || "").trim(),
           comprobanteId,
@@ -913,6 +940,9 @@ export async function mount(root, state) {
           metodo,
           montoUsd: convInicial.equivalenteUsd,
           montoBs: bsTotalEntregado,
+          tasaBcvUsada: Number(tasas.bcvActiva || 0),
+          tasaUsdtUsada: Number(tasas.usdtActiva || 0),
+          tasaEurUsada: Number(tasas.eurActiva || 0),
           referencia: String(referencia || "").trim(),
           tipoArchivo: captureDraft.tipo,
           nombreArchivo: captureDraft.nombreArchivo,
@@ -980,6 +1010,9 @@ export async function mount(root, state) {
             sobrepagoUsd: esUltima ? sobrepagoFavorUsd : 0,
             montoBs: Number(bsAplicadoNota.toFixed(2)),
             monedaDeuda: nMon,
+            tasaBcvUsada: Number(tasas.bcvActiva || 0),
+            tasaUsdtUsada: Number(tasas.usdtActiva || 0),
+            tasaEurUsada: Number(tasas.eurActiva || 0),
             metodo,
             referencia: String(referencia || "").trim(),
             comprobanteId,
@@ -1056,25 +1089,6 @@ export async function mount(root, state) {
   });
 
   contEl.addEventListener("change", async (e) => {
-    if (e.target.classList.contains("sel-met-abono") || e.target.classList.contains("sel-met-fifo")) {
-      const row = e.target.closest("[data-folio], .fila-fifo-wrap");
-      if (row) {
-        const metodoAnterior = row.dataset.prevmet || "Efectivo USD";
-        const metodoNuevo = e.target.value || "Efectivo USD";
-        const inpMonto = row.querySelector(".inp-abono, .inp-monto-fifo");
-        if (inpMonto) {
-          const valActual = parseFloat(inpMonto.value || "0") || 0;
-          if (valActual > 0) {
-            const convertido = convertirEntreMetodos(valActual, metodoAnterior, metodoNuevo, getTasaActiva(state));
-            inpMonto.value = convertido.toFixed(2);
-          }
-        }
-        row.dataset.prevmet = metodoNuevo;
-        actualizarPreviewFila(row, row.dataset.moneda || "USDT");
-      }
-      return;
-    }
-
     if (e.target.classList.contains("inp-cap-abono")) {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -1097,6 +1111,27 @@ export async function mount(root, state) {
       e.target.classList.contains("inp-lim-cli")
     ) {
       fijarCursorAlFinal(e.target);
+      return;
+    }
+
+    const btnMet = e.target.closest(".btn-pick-met-ab");
+    if (btnMet) {
+      const rkey = btnMet.dataset.rkey || "";
+      const metodoNuevo = btnMet.dataset.met || "Efectivo USD";
+      const row = btnMet.closest("[data-folio], .fila-fifo-wrap");
+      if (row && rkey) {
+        const metodoAnterior = metodoSeleccionadoRow.get(rkey) || "Efectivo USD";
+        const inpMonto = row.querySelector(".inp-abono, .inp-monto-fifo");
+        if (inpMonto) {
+          const valActual = parseFloat(inpMonto.value || "0") || 0;
+          if (valActual > 0) {
+            const convertido = convertirEntreMetodos(valActual, metodoAnterior, metodoNuevo, getTasaActiva(state));
+            inpMonto.value = convertido.toFixed(2);
+          }
+        }
+        metodoSeleccionadoRow.set(rkey, metodoNuevo);
+        render();
+      }
       return;
     }
 
@@ -1133,10 +1168,11 @@ export async function mount(root, state) {
     }
 
     if (e.target.closest(".btn-abono-fifo")) {
+      const capFifoKey = `fifo::${docId}`;
       const monto = parseFloat(card.querySelector(".inp-monto-fifo")?.value || "0");
-      const met = card.querySelector(".sel-met-fifo")?.value || "Efectivo USD";
+      const met = metodoSeleccionadoRow.get(capFifoKey) || "Efectivo USD";
       const ref = card.querySelector(".inp-ref-fifo")?.value || "";
-      const cap = capturesPendientes.get(`fifo::${docId}`) || null;
+      const cap = capturesPendientes.get(capFifoKey) || null;
       await aplicarAbonoGlobalFIFO(docId, monto, met, ref, cap);
       return;
     }
@@ -1148,9 +1184,10 @@ export async function mount(root, state) {
     const nota = grupo?.notas.find((n) => (n.folio || n.id) === folio);
     if (!nota) return;
 
-    const metodoSel = rowNota.querySelector(".sel-met-abono")?.value || "Efectivo USD";
+    const capKey = `nota::${docId}::${folio}`;
+    const metodoSel = metodoSeleccionadoRow.get(capKey) || "Efectivo USD";
     const refTxt = rowNota.querySelector(".inp-ref-abono")?.value || "";
-    const capNota = capturesPendientes.get(`nota::${docId}::${folio}`) || null;
+    const capNota = capturesPendientes.get(capKey) || null;
 
     if (e.target.closest(".btn-abonar")) {
       const val = parseFloat(rowNota.querySelector(".inp-abono")?.value || "0");
