@@ -6,19 +6,17 @@ import {
   getDoc,
   getDocs,
   setDoc,
-  query,
-  where,
   writeBatch,
   serverTimestamp,
   obtenerFechaLocalIso,
   procesarArchivoComprobante
 } from "../core/db.js";
 
-const DIAS_90_MS = 90 * 24 * 60 * 60 * 1000;
 const LOTE_BATCH_MAX = 400;
 
 const METODOS_PAGO = [
   "Efectivo USD",
+  "Efectivo EUR",
   "Pago Móvil Bs.",
   "Transferencia Bs.",
   "Zelle",
@@ -48,6 +46,23 @@ function getTasaActiva(state) {
   const t = state.tasas || {};
   const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
   return { ...t, bcvActiva: Number(bcv || 0) };
+}
+
+function esMetodoDigital(metodo = "") {
+  const m = String(metodo || "").toLowerCase();
+  return (
+    m.includes("móvil") ||
+    m.includes("movil") ||
+    m.includes("transferencia") ||
+    m.includes("zelle") ||
+    m.includes("binance") ||
+    m.includes("usdt") ||
+    m.includes("punto")
+  );
+}
+
+function esMetodoBs(metodo = "") {
+  return String(metodo || "").toLowerCase().includes("bs");
 }
 
 function formatearEntradaMoneda(inputEl) {
@@ -90,28 +105,6 @@ function formatearFechaHora(ts, fechaIso = "") {
   }
 }
 
-function inicioRangoTs(filtro, ahora = Date.now()) {
-  const hoyIso = obtenerFechaLocalIso(ahora); // YYYY-MM-DD en America/Caracas
-  const [y, m, d] = hoyIso.split("-").map(Number);
-
-  if (filtro === "semana") {
-    const dtMediodia = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-    const diaSem = dtMediodia.getUTCDay(); // 0=Dom, 1=Lun...
-    const diffLunes = diaSem === 0 ? -6 : 1 - diaSem;
-    const lunesDate = new Date(dtMediodia.getTime() + diffLunes * 86400000);
-    const lunesIso = lunesDate.toISOString().slice(0, 10);
-    return new Date(`${lunesIso}T00:00:00-04:00`).getTime();
-  }
-  if (filtro === "mes") {
-    const mesIso = `${y}-${String(m).padStart(2, "0")}-01`;
-    return new Date(`${mesIso}T00:00:00-04:00`).getTime();
-  }
-  if (filtro === "3meses") {
-    return ahora - DIAS_90_MS;
-  }
-  return 0;
-}
-
 async function commitOperacionesEnLotes(operaciones) {
   for (let i = 0; i < operaciones.length; i += LOTE_BATCH_MAX) {
     const slice = operaciones.slice(i, i + LOTE_BATCH_MAX);
@@ -137,14 +130,17 @@ export async function mount(root, state) {
     <div id="cierreCajaWrap" class="space-y-4 max-w-6xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-lg font-extrabold text-slate-900">Arqueo y Cierre</h1>
+          <h1 class="text-lg font-extrabold text-slate-900">Cierre de Caja (Jornada Actual)</h1>
           <p class="text-xs text-slate-500">
-            Arqueo diario en vivo de gavetas y cuentas (Ventas + Abonos − Salidas) con archivo de cierres anteriores.
+            Arqueo en vivo de hoy (Ventas + Abonos − Salidas). Toca cada método para auditar sus movimientos y comprobantes.
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <button id="btnIrArchivoCierres" type="button" class="px-3 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-extrabold cursor-pointer">
+            📁 Ver Archivo
+          </button>
           <button id="btnToggleGasto" type="button" class="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer">
-            − Salida / Gasto de Caja
+            − Salida / Gasto
           </button>
           <button id="btnCerrarCaja" type="button" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer">
             🔒 Cerrar Caja (<span id="cntNotasAbiertas">0</span>)
@@ -152,7 +148,7 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Formulario rápido de Salida / Gasto de Caja por Categoría -->
+      <!-- Formulario rápido de Salida / Gasto de Caja -->
       <div id="panelNuevoGasto" class="hidden ve-card border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
         <div class="flex items-center justify-between">
           <div class="text-xs font-extrabold text-amber-950">Registrar Salida / Gasto Operativo</div>
@@ -184,34 +180,31 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Filtros de período de caja -->
-      <div class="ve-card p-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap gap-1.5" id="filtroRangoBtns">
-          <button type="button" data-rango="jornada" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer">Jornada Actual</button>
-          <button type="button" data-rango="semana" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Esta Semana</button>
-          <button type="button" data-rango="mes" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Este Mes</button>
-          <button type="button" data-rango="3meses" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Últimos 3 Meses</button>
-          <button type="button" data-rango="todo" class="btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Todo</button>
+      <!-- Barra informativa de último cierre -->
+      <div class="ve-card p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+          <span class="font-extrabold text-slate-800">Jornada Abierta en Vivo</span>
         </div>
         <div id="infoCierreReciente" class="text-[11px] font-bold text-slate-500"></div>
       </div>
 
-      <!-- KPIs operativos de Caja -->
+      <!-- KPIs operativos de Hoy -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas del Período</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas Hoy</div>
           <div id="kpiVentasUsd" class="font-mono-ve text-lg font-extrabold text-slate-900 mt-1">$0.00</div>
           <div id="kpiVentasBs" class="font-mono-ve text-[11px] font-bold text-slate-500 mt-0.5">Bs. 0.00</div>
         </div>
 
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Abonos Cobrados</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Abonos Hoy</div>
           <div id="kpiAbonosUsd" class="font-mono-ve text-lg font-extrabold text-sky-700 mt-1">$0.00</div>
           <div id="kpiAbonosCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 abonos</div>
         </div>
 
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Salidas / Gastos</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Salidas / Gastos Hoy</div>
           <div id="kpiGastosUsd" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">-$0.00</div>
           <div id="kpiGastosCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 salidas</div>
         </div>
@@ -223,109 +216,100 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Cuadre por Método de Pago -->
+      <!-- Cuadre Real por Método de Pago (Desplegable con auditoría de comprobantes) -->
       <div class="ve-card p-4 space-y-2.5 border-emerald-200">
         <div>
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
             Cuadre Real por Método de Pago (Ventas + Abonos − Salidas)
           </h2>
           <p class="text-[11px] text-slate-500">
-            Monto exacto que debe haber en cada gaveta física o cuenta bancaria al cerrar.
+            Toca cualquier método para desplegar los movimientos de hoy y revisar sus comprobantes.
           </p>
         </div>
-        <div id="gridMetodosCaja" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          <div class="text-xs text-slate-400 py-3">Sin movimientos registrados en este período.</div>
+        <div id="gridMetodosCaja" class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div class="text-xs text-slate-400 py-3 col-span-full text-center">Sin movimientos registrados en la jornada actual.</div>
         </div>
       </div>
 
-      <!-- Detalle desplegable de Abonos y Salidas de Caja -->
+      <!-- Detalle desplegable de Abonos y Salidas de Hoy -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <details class="ve-card p-4 border-sky-200" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-900">Abonos Cobrados en Caja</h2>
-              <p class="text-[11px] text-slate-500">Cliente, nota pendiente, método, referencia y hora.</p>
+              <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-900">Abonos Cobrados Hoy</h2>
+              <p class="text-[11px] text-slate-500">Cliente, nota, método, referencia y comprobante.</p>
             </div>
             <span id="badgeAbonosCaja" class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px] font-extrabold">0</span>
           </summary>
           <div id="listaAbonosCaja" class="mt-3 space-y-1.5 max-h-72 overflow-y-auto">
-            <div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en este período.</div>
+            <div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en esta jornada.</div>
           </div>
         </details>
 
         <details class="ve-card p-4 border-amber-200" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-900">Salidas / Gastos de Caja</h2>
+              <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-900">Salidas / Gastos de Hoy</h2>
               <p class="text-[11px] text-slate-500">Egresos categorizados descontados del cuadre.</p>
             </div>
             <span id="badgeGastosCaja" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">0</span>
           </summary>
           <div id="listaGastosCaja" class="mt-3 space-y-1.5 max-h-72 overflow-y-auto">
-            <div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en este período.</div>
+            <div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en esta jornada.</div>
           </div>
         </details>
       </div>
-
-      <!-- Cierres Archivados -->
-      <div class="ve-card p-4 space-y-2.5">
-        <div class="flex items-center justify-between">
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Cierres de Caja Archivados</h2>
-          <span class="text-[10px] font-bold text-slate-400">Toca un cierre para ver su desglose por método</span>
-        </div>
-        <div id="listaCierres" class="space-y-2">
-          <div class="text-xs text-slate-400 py-4 text-center">Sin cierres registrados aún.</div>
-        </div>
-      </div>
     </div>
 
-    <!-- Modal Visor de Comprobante de Gasto -->
-    <div id="modalVisorCapGasto" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
+    <!-- Modal Visor de Comprobante (Ventas, Abonos y Gastos) -->
+    <div id="modalVisorCapCaja" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div id="titVisorCapGasto" class="text-xs font-extrabold text-slate-900 truncate">Comprobante de Gasto</div>
+          <div id="titVisorCapCaja" class="text-xs font-extrabold text-slate-900 truncate">Comprobante</div>
           <div class="flex items-center gap-2 shrink-0">
-            <a id="btnDescargarCapGasto" href="#" download="comprobante_gasto" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
-            <button type="button" id="btnCerrarVisorCapGasto" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+            <a id="btnDescargarCapCaja" href="#" download="comprobante" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
+            <button type="button" id="btnCerrarVisorCapCaja" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
           </div>
         </div>
-        <div id="bodyVisorCapGasto" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
+        <div id="bodyVisorCapCaja" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
       </div>
     </div>
   `;
 
   const wrapEl = root.querySelector("#cierreCajaWrap");
-  let rangoActual = "jornada";
-  let archivoCompletoCargado = false;
   let todasNotas = [];
   let todosGastos = [];
   let cierres = [];
   let captureGastoDraft = null;
-  const cacheComprobantesGasto = new Map();
+  const cacheComprobantes = new Map();
 
   const gastoCatEl = root.querySelector("#gastoCategoria");
   const gastoMontoEl = root.querySelector("#gastoMonto");
   const gastoMotivoEl = root.querySelector("#gastoMotivo");
   const gastoMetodoEl = root.querySelector("#gastoMetodo");
   const btnGuardarGasto = root.querySelector("#btnGuardarGasto");
-  const modalVisorCap = root.querySelector("#modalVisorCapGasto");
+  const modalVisorCap = root.querySelector("#modalVisorCapCaja");
 
-  root.querySelector("#btnCerrarVisorCapGasto").addEventListener("click", () => {
+  root.querySelector("#btnIrArchivoCierres").addEventListener("click", () => {
+    if (typeof window.NEXUS_VE_NAV === "function") window.NEXUS_VE_NAV("archivo");
+  });
+
+  root.querySelector("#btnCerrarVisorCapCaja").addEventListener("click", () => {
     modalVisorCap.classList.add("hidden");
   });
   modalVisorCap.addEventListener("click", (e) => {
     if (e.target === modalVisorCap) modalVisorCap.classList.add("hidden");
   });
 
-  async function abrirVisorComprobanteGasto(compId, titulo = "Comprobante de Gasto") {
-    const body = root.querySelector("#bodyVisorCapGasto");
-    const btnDesc = root.querySelector("#btnDescargarCapGasto");
-    root.querySelector("#titVisorCapGasto").textContent = titulo;
+  async function abrirVisorComprobante(compId, titulo = "Comprobante") {
+    const body = root.querySelector("#bodyVisorCapCaja");
+    const btnDesc = root.querySelector("#btnDescargarCapCaja");
+    root.querySelector("#titVisorCapCaja").textContent = titulo;
     body.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
     modalVisorCap.classList.remove("hidden");
 
     try {
-      let data = cacheComprobantesGasto.get(compId);
+      let data = cacheComprobantes.get(compId);
       if (!data) {
         const snap = await getDoc(doc(refs.comprobantes(), compId));
         if (!snap.exists()) {
@@ -333,11 +317,11 @@ export async function mount(root, state) {
           return;
         }
         data = snap.data();
-        cacheComprobantesGasto.set(compId, data);
+        cacheComprobantes.set(compId, data);
       }
       btnDesc.href = data.dataUrl;
-      btnDesc.download = data.nombreArchivo || `${compId}.jpg`;
-      if (data.tipoArchivo === "pdf") {
+      btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
+      if (data.tipoArchivo === "pdf" || data.tipo === "pdf") {
         body.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
       } else {
         body.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
@@ -465,103 +449,123 @@ export async function mount(root, state) {
     }
   });
 
-  function filtrarNotasPorRango(notasRaw) {
-    const validas = notasRaw.filter((n) => !n.anulada);
-    if (rangoActual === "jornada") return validas.filter((n) => !n.cierreId);
-    const desdeTs = inicioRangoTs(rangoActual);
-    if (!desdeTs) return validas;
-    return validas.filter((n) => Number(n.creadoTs || 0) >= desdeTs);
-  }
-
-  function filtrarGastosPorRango(gastosRaw) {
-    if (rangoActual === "jornada") return gastosRaw.filter((g) => !g.cierreId);
-    const desdeTs = inicioRangoTs(rangoActual);
-    if (!desdeTs) return gastosRaw;
-    return gastosRaw.filter((g) => Number(g.creadoTs || 0) >= desdeTs);
-  }
-
-  function obtenerAbonosEnRango(notasRaw) {
+  function obtenerAbonosJornada(notasRaw) {
     const ultimoCierreTs = cierres[0]?.cerradoTs || 0;
-    const desdeTs = inicioRangoTs(rangoActual);
-
     const lista = [];
     for (const n of notasRaw) {
       if (n.anulada || !Array.isArray(n.abonos)) continue;
       for (const ab of n.abonos) {
         const ts = Number(ab.ts || 0);
-        let incluir = false;
-        if (rangoActual === "jornada") {
-          incluir = ab.cierreId === null || (ab.cierreId === undefined && (!ultimoCierreTs || ts > ultimoCierreTs));
-        } else {
-          incluir = !desdeTs || ts >= desdeTs;
-        }
-        if (incluir) {
-          const monto = Number(ab.montoUsd || 0);
-          const sobre = Number(ab.sobrepagoUsd || 0);
-          lista.push({
-            notaId: n.id,
-            folio: n.folio || n.id,
-            clienteNombre: n.cliente?.nombre || "Consumidor Final",
-            montoUsd: monto,
-            sobrepagoUsd: sobre,
-            totalFisicoUsd: Number((monto + sobre).toFixed(2)),
-            metodo: ab.metodo || "Efectivo USD",
-            referencia: ab.referencia || "",
-            usandoSaldoFavor: Boolean(ab.usandoSaldoFavor),
-            fechaHoraTxt: ab.fechaHoraTxt || formatearFechaHora(ts, ab.fechaIso),
-            usuario: ab.usuario || "Admin",
-            ts
-          });
-        }
+        const incluir = ab.cierreId === null || (ab.cierreId === undefined && (!ultimoCierreTs || ts > ultimoCierreTs));
+        if (!incluir) continue;
+        const monto = Number(ab.montoUsd || 0);
+        const sobre = Number(ab.sobrepagoUsd || 0);
+        lista.push({
+          notaId: n.id,
+          folio: n.folio || n.id,
+          clienteNombre: n.cliente?.nombre || "Consumidor Final",
+          montoUsd: monto,
+          sobrepagoUsd: sobre,
+          totalFisicoUsd: Number((monto + sobre).toFixed(2)),
+          montoBs: Number(ab.montoBs || 0),
+          metodo: ab.metodo || "Efectivo USD",
+          referencia: ab.referencia || "",
+          comprobanteId: ab.comprobanteId || "",
+          usandoSaldoFavor: Boolean(ab.usandoSaldoFavor),
+          fechaHoraTxt: ab.fechaHoraTxt || formatearFechaHora(ts, ab.fechaIso),
+          usuario: ab.usuario || "Admin",
+          ts
+        });
       }
     }
     return lista.sort((a, b) => (b.ts || 0) - (a.ts || 0));
   }
 
-  function calcularDesgloseMetodos(notasRango, abonosRango, gastosRango) {
+  function calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy) {
     const mapa = new Map();
-    const sumar = (metodo, delta) => {
-      const m = metodo || "Efectivo USD";
-      const val = Number(delta || 0);
-      if (Math.abs(val) < 0.005) return;
-      mapa.set(m, Number(((mapa.get(m) || 0) + val).toFixed(2)));
+    const asegurar = (met) => {
+      const m = met || "Efectivo USD";
+      if (!mapa.has(m)) {
+        mapa.set(m, { metodo: m, totalUsd: 0, totalBs: 0, movimientos: [] });
+      }
+      return mapa.get(m);
     };
 
-    for (const n of notasRango) {
-      if (Array.isArray(n.pagos)) {
-        for (const p of n.pagos) {
-          if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
-          sumar(p.metodo, p.montoUsd);
-        }
+    for (const n of notasHoy) {
+      if (!Array.isArray(n.pagos)) continue;
+      for (const p of n.pagos) {
+        if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
+        const val = Number(p.montoUsd || 0);
+        const valBs = Number(p.montoBs || 0);
+        if (Math.abs(val) < 0.005 && Math.abs(valBs) < 0.01) continue;
+        const entry = asegurar(p.metodo);
+        entry.totalUsd = Number((entry.totalUsd + val).toFixed(2));
+        if (esMetodoBs(p.metodo) && valBs > 0) entry.totalBs = Number((entry.totalBs + valBs).toFixed(2));
+        entry.movimientos.push({
+          tipo: "venta",
+          titulo: `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`,
+          referencia: p.referencia || "",
+          montoUsd: val,
+          montoBs: esMetodoBs(p.metodo) ? valBs : 0,
+          comprobanteId: p.comprobanteId || "",
+          hora: formatearFechaHora(n.creadoTs, n.fechaIso)
+        });
       }
     }
-    for (const a of abonosRango) {
-      if (!a.usandoSaldoFavor) sumar(a.metodo, a.totalFisicoUsd);
+
+    for (const a of abonosHoy) {
+      if (a.usandoSaldoFavor) continue;
+      const entry = asegurar(a.metodo);
+      entry.totalUsd = Number((entry.totalUsd + a.totalFisicoUsd).toFixed(2));
+      if (esMetodoBs(a.metodo) && a.montoBs > 0) entry.totalBs = Number((entry.totalBs + a.montoBs).toFixed(2));
+      entry.movimientos.push({
+        tipo: "abono",
+        titulo: `Abono Nota #${a.folio} • ${a.clienteNombre}`,
+        referencia: a.referencia || "",
+        montoUsd: a.totalFisicoUsd,
+        montoBs: esMetodoBs(a.metodo) ? a.montoBs : 0,
+        comprobanteId: a.comprobanteId || "",
+        hora: a.fechaHoraTxt
+      });
     }
-    for (const g of gastosRango) {
-      sumar(g.metodo, -Number(g.montoUsd || 0));
+
+    for (const g of gastosHoy) {
+      const val = Number(g.montoUsd || 0);
+      if (val <= 0) continue;
+      const entry = asegurar(g.metodo);
+      entry.totalUsd = Number((entry.totalUsd - val).toFixed(2));
+      entry.movimientos.push({
+        tipo: "gasto",
+        titulo: `Gasto: ${g.motivo || "Salida"}`,
+        referencia: g.categoriaNombre || "",
+        montoUsd: -val,
+        montoBs: 0,
+        comprobanteId: g.comprobanteId || "",
+        hora: g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso)
+      });
     }
-    return Array.from(mapa.entries()).sort((a, b) => b[1] - a[1]);
+
+    return Array.from(mapa.values()).sort((a, b) => b.totalUsd - a.totalUsd);
   }
 
   function pintarCierre() {
     if (!wrapEl.isConnected) return;
     const tasas = getTasaActiva(state);
-    const notasAbiertas = todasNotas.filter((n) => !n.anulada && !n.cierreId);
-    root.querySelector("#cntNotasAbiertas").textContent = String(notasAbiertas.length);
+    const notasHoy = todasNotas.filter((n) => !n.anulada && !n.cierreId);
+    const abonosHoy = obtenerAbonosJornada(todasNotas);
+    const gastosHoy = todosGastos.filter((g) => !g.cierreId);
+
+    root.querySelector("#cntNotasAbiertas").textContent = String(notasHoy.length);
 
     const ultimoCierre = cierres[0];
     root.querySelector("#infoCierreReciente").textContent = ultimoCierre
       ? `Último cierre: ${ultimoCierre.fechaHoraTxt || ultimoCierre.fechaIso || ""} (Neto: $${Number(ultimoCierre.netoCajaUsd ?? ultimoCierre.totalVentasUsd ?? 0).toFixed(2)})`
       : "Aún no se ha realizado ningún cierre de caja.";
 
-    const notasRango = filtrarNotasPorRango(todasNotas);
-    const abonosRango = obtenerAbonosEnRango(todasNotas);
-    const gastosRango = filtrarGastosPorRango(todosGastos);
-    const desgloseMetodos = calcularDesgloseMetodos(notasRango, abonosRango, gastosRango);
+    const desglose = calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy);
 
-    const ventasUsd = notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
-    const pagosNotasRangoUsd = notasRango.reduce(
+    const ventasUsd = notasHoy.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
+    const pagosNotasUsd = notasHoy.reduce(
       (acc, n) => acc + (
         Array.isArray(n.pagos)
           ? n.pagos.reduce((s, p) => (p.usandoSaldoFavor || p.metodo === "Saldo a Favor" ? s : s + Number(p.montoUsd || 0)), 0)
@@ -569,149 +573,116 @@ export async function mount(root, state) {
       ),
       0
     );
-    const abonosEfectivoCajaUsd = abonosRango
-      .filter((a) => !a.usandoSaldoFavor)
-      .reduce((acc, a) => acc + a.totalFisicoUsd, 0);
-    const gastosUsd = gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
-    const totalCajaRealUsd = Number((pagosNotasRangoUsd + abonosEfectivoCajaUsd - gastosUsd).toFixed(2));
+    const abonosCajaUsd = abonosHoy.filter((a) => !a.usandoSaldoFavor).reduce((acc, a) => acc + a.totalFisicoUsd, 0);
+    const gastosUsd = gastosHoy.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
+    const totalCajaRealUsd = Number((pagosNotasUsd + abonosCajaUsd - gastosUsd).toFixed(2));
 
     root.querySelector("#kpiVentasUsd").textContent = `$${ventasUsd.toFixed(2)}`;
     root.querySelector("#kpiVentasBs").textContent = tasas.bcvActiva ? `Bs. ${(ventasUsd * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
-    root.querySelector("#kpiAbonosUsd").textContent = `$${abonosEfectivoCajaUsd.toFixed(2)}`;
-    root.querySelector("#kpiAbonosCount").textContent = `${abonosRango.length} abono(s)`;
+    root.querySelector("#kpiAbonosUsd").textContent = `$${abonosCajaUsd.toFixed(2)}`;
+    root.querySelector("#kpiAbonosCount").textContent = `${abonosHoy.length} abono(s)`;
     root.querySelector("#kpiGastosUsd").textContent = `-$${gastosUsd.toFixed(2)}`;
-    root.querySelector("#kpiGastosCount").textContent = `${gastosRango.length} salida(s)`;
+    root.querySelector("#kpiGastosCount").textContent = `${gastosHoy.length} salida(s)`;
     root.querySelector("#kpiCajaTotalUsd").textContent = `$${totalCajaRealUsd.toFixed(2)}`;
-    root.querySelector("#kpiNotasSub").textContent = `${notasRango.length} nota(s) emitida(s)`;
+    root.querySelector("#kpiNotasSub").textContent = `${notasHoy.length} nota(s) emitida(s)`;
 
-    root.querySelector("#gridMetodosCaja").innerHTML = desgloseMetodos.length
-      ? desgloseMetodos.map(([met, val]) => `
-        <div class="p-3 rounded-xl ${val >= 0 ? "bg-emerald-50/60 border-emerald-200" : "bg-rose-50/60 border-rose-200"} border flex items-center justify-between gap-2">
-          <span class="text-xs font-extrabold text-slate-800 truncate">${escaparHtml(met)}</span>
-          <span class="font-mono-ve text-sm font-extrabold ${val >= 0 ? "text-emerald-800" : "text-rose-700"}">${val < 0 ? "-" : ""}$${Math.abs(val).toFixed(2)}</span>
-        </div>
-      `).join("")
-      : `<div class="text-xs text-slate-400 py-3 col-span-full text-center">Sin movimientos registrados en este período.</div>`;
+    root.querySelector("#gridMetodosCaja").innerHTML = desglose.length
+      ? desglose.map((d) => {
+          const digital = esMetodoDigital(d.metodo);
+          const faltanCap = digital
+            ? d.movimientos.filter((m) => m.tipo !== "gasto" && !m.comprobanteId).length
+            : 0;
+          return `
+            <details class="rounded-xl ${d.totalUsd >= 0 ? "bg-emerald-50/50 border-emerald-200" : "bg-rose-50/50 border-rose-200"} border p-3">
+              <summary class="cursor-pointer flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-xs font-extrabold text-slate-900">${escaparHtml(d.metodo)}</span>
+                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${d.movimientos.length} mov.</span>
+                    ${faltanCap > 0 ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900">⚠️ ${faltanCap} sin capture</span>` : ""}
+                  </div>
+                  ${d.totalBs > 0 ? `<div class="font-mono-ve text-[11px] font-bold text-slate-600 mt-0.5">Bs. ${d.totalBs.toFixed(2)}</div>` : ""}
+                </div>
+                <span class="font-mono-ve text-sm font-extrabold ${d.totalUsd >= 0 ? "text-emerald-800" : "text-rose-700"} shrink-0">
+                  ${d.totalUsd < 0 ? "-" : ""}$${Math.abs(d.totalUsd).toFixed(2)}
+                </span>
+              </summary>
+              <div class="mt-2.5 pt-2 border-t border-slate-200/80 space-y-1.5 max-h-56 overflow-y-auto">
+                ${d.movimientos.map((m) => `
+                  <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                    <div class="min-w-0 flex-1">
+                      <div class="font-bold text-slate-900 truncate">${escaparHtml(m.titulo)}</div>
+                      <div class="text-[10px] text-slate-500 font-mono-ve truncate">
+                        ${escaparHtml(m.hora)}${m.referencia ? ` • Ref: ${escaparHtml(m.referencia)}` : ""}${m.montoBs > 0 ? ` • Bs. ${m.montoBs.toFixed(2)}` : ""}
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      ${m.comprobanteId
+                        ? `<button type="button" data-compid="${encodeURIComponent(m.comprobanteId)}" data-title="${encodeURIComponent(m.titulo)}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer">👁 Ver</button>`
+                        : (digital && m.tipo !== "gasto" ? `<span class="text-[10px] font-bold text-amber-700">Sin capture</span>` : "")}
+                      <span class="font-mono-ve font-extrabold ${m.montoUsd >= 0 ? "text-emerald-700" : "text-rose-700"}">
+                        ${m.montoUsd >= 0 ? "+" : "-"}$${Math.abs(m.montoUsd).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            </details>
+          `;
+        }).join("")
+      : `<div class="text-xs text-slate-400 py-3 col-span-full text-center">Sin movimientos registrados en la jornada actual.</div>`;
 
-    root.querySelector("#badgeAbonosCaja").textContent = String(abonosRango.length);
-    root.querySelector("#listaAbonosCaja").innerHTML = abonosRango.length
-      ? abonosRango.map((a) => `
+    root.querySelector("#badgeAbonosCaja").textContent = String(abonosHoy.length);
+    root.querySelector("#listaAbonosCaja").innerHTML = abonosHoy.length
+      ? abonosHoy.map((a) => `
         <div class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="min-w-0 flex-1">
-            <div class="font-extrabold text-slate-900">
-              ${escaparHtml(a.clienteNombre)} • <span class="font-mono-ve text-sky-900">Nota #${escaparHtml(a.folio)}</span>
-              ${a.sobrepagoUsd > 0.01 ? `<span class="text-[10px] font-bold text-emerald-700 ml-1">(+$${a.sobrepagoUsd.toFixed(2)} a favor)</span>` : ""}
+            <div class="flex items-center gap-1.5 flex-wrap font-extrabold text-slate-900">
+              <span>${escaparHtml(a.clienteNombre)} • <span class="font-mono-ve text-sky-900">Nota #${escaparHtml(a.folio)}</span></span>
+              ${a.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(a.comprobanteId)}" data-title="${encodeURIComponent(`Abono Nota #${a.folio}`)}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-white border border-sky-300 text-sky-900 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
             </div>
             <div class="text-[11px] text-slate-600 font-mono-ve">
-              ${escaparHtml(a.fechaHoraTxt)} • <strong>${escaparHtml(a.metodo)}</strong>${a.referencia ? ` (Ref: ${escaparHtml(a.referencia)})` : ""}
+              ${escaparHtml(a.fechaHoraTxt)} • <strong>${escaparHtml(a.metodo)}</strong>${a.referencia ? ` (Ref: ${escaparHtml(a.referencia)})` : ""}${a.montoBs > 0 && esMetodoBs(a.metodo) ? ` • Bs. ${a.montoBs.toFixed(2)}` : ""}
             </div>
           </div>
           <div class="font-mono-ve text-sm font-extrabold text-emerald-700 shrink-0">+$${a.totalFisicoUsd.toFixed(2)}</div>
         </div>
       `).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en este período.</div>`;
+      : `<div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en esta jornada.</div>`;
 
-    root.querySelector("#badgeGastosCaja").textContent = String(gastosRango.length);
-    root.querySelector("#listaGastosCaja").innerHTML = gastosRango.length
-      ? gastosRango.map((g) => {
-        const catBadge = g.categoriaNombre
-          ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>`
-          : "";
-        const btnCap = g.tieneCapture && g.comprobanteId
-          ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-gasto px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>`
-          : "";
-        return `
-          <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="min-w-0 flex-1 space-y-0.5">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                ${catBadge}
-                <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
-                ${btnCap}
-              </div>
-              <div class="text-[11px] text-slate-600 font-mono-ve">
-                ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong> • por ${escaparHtml(g.usuario || "Admin")}
-              </div>
+    root.querySelector("#badgeGastosCaja").textContent = String(gastosHoy.length);
+    root.querySelector("#listaGastosCaja").innerHTML = gastosHoy.length
+      ? gastosHoy.map((g) => `
+        <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
+              <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
+              ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
             </div>
-            <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
+            <div class="text-[11px] text-slate-600 font-mono-ve">
+              ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong> • por ${escaparHtml(g.usuario || "Admin")}
+            </div>
           </div>
-        `;
-      }).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en este período.</div>`;
-
-    root.querySelector("#listaCierres").innerHTML = cierres.length
-      ? cierres.slice(0, 20).map((ci) => {
-          const metodosCierre = ci.desgloseMetodos && typeof ci.desgloseMetodos === "object"
-            ? Object.entries(ci.desgloseMetodos)
-            : [];
-          const netoCi = Number(ci.netoCajaUsd ?? ci.totalVentasUsd ?? 0);
-          return `
-            <details class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-              <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span class="font-mono-ve font-extrabold text-slate-900">${escaparHtml(ci.id)}</span>
-                  <span class="text-slate-500 ml-2">${escaparHtml(ci.fechaHoraTxt || ci.fechaIso || "")} • ${ci.cantidadNotas || 0} notas • ${ci.cantidadAbonos || 0} abonos • ${ci.cantidadGastos || 0} salidas</span>
-                </div>
-                <div class="font-mono-ve font-extrabold text-emerald-800">
-                  Neto: $${netoCi.toFixed(2)}
-                </div>
-              </summary>
-              <div class="mt-2.5 pt-2.5 border-t border-slate-200 space-y-2">
-                <div class="flex flex-wrap gap-3 text-[11px] font-mono-ve font-bold text-slate-700">
-                  <span>Ventas: $${Number(ci.totalVentasUsd || 0).toFixed(2)}</span>
-                  <span class="text-sky-700">Abonos: +$${Number(ci.totalAbonosUsd || 0).toFixed(2)}</span>
-                  <span class="text-rose-700">Salidas: -$${Number(ci.totalGastosUsd || 0).toFixed(2)}</span>
-                  <span class="text-slate-500">Cerró: ${escaparHtml(ci.usuario || "Admin")}</span>
-                </div>
-                ${metodosCierre.length ? `
-                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    ${metodosCierre.map(([m, v]) => `
-                      <div class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1 text-[11px]">
-                        <span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span>
-                        <span class="font-mono-ve font-extrabold text-slate-900">$${Number(v || 0).toFixed(2)}</span>
-                      </div>
-                    `).join("")}
-                  </div>
-                ` : ""}
-              </div>
-            </details>
-          `;
-        }).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin cierres registrados aún.</div>`;
+          <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
+        </div>
+      `).join("")
+      : `<div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en esta jornada.</div>`;
   }
 
-  root.querySelector("#listaGastosCaja").addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-ver-cap-gasto");
+  wrapEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-ver-cap-caja");
     if (!btn) return;
-    abrirVisorComprobanteGasto(
+    abrirVisorComprobante(
       decodeURIComponent(btn.dataset.compid || ""),
-      decodeURIComponent(btn.dataset.title || "Comprobante de Gasto")
+      decodeURIComponent(btn.dataset.title || "Comprobante")
     );
   });
 
-  root.querySelector("#filtroRangoBtns").addEventListener("click", async (e) => {
-    const btn = e.target.closest(".btn-rango");
-    if (!btn) return;
-    rangoActual = btn.dataset.rango;
-    root.querySelectorAll(".btn-rango").forEach((b) => {
-      const act = b.dataset.rango === rangoActual;
-      b.className = act
-        ? "btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer"
-        : "btn-rango px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer";
-    });
-    if (rangoActual === "todo" && !archivoCompletoCargado) {
-      await cargarDatos(true);
-    } else {
-      pintarCierre();
-    }
-  });
-
   root.querySelector("#btnCerrarCaja").addEventListener("click", async () => {
-    const rangoPrevio = rangoActual;
-    rangoActual = "jornada";
     const abiertas = todasNotas.filter((n) => !n.anulada && !n.cierreId);
-    const abonosAbiertos = obtenerAbonosEnRango(todasNotas);
+    const abonosAbiertos = obtenerAbonosJornada(todasNotas);
     const gastosAbiertos = todosGastos.filter((g) => !g.cierreId);
-    rangoActual = rangoPrevio;
 
     if (!abiertas.length && !abonosAbiertos.length && !gastosAbiertos.length) {
       return alert("No hay notas, abonos ni salidas abiertas en la jornada actual para cerrar.");
@@ -727,12 +698,11 @@ export async function mount(root, state) {
       ),
       0
     );
-    const totalAbonos = abonosAbiertos
-      .filter((a) => !a.usandoSaldoFavor)
-      .reduce((acc, a) => acc + a.totalFisicoUsd, 0);
+    const totalAbonos = abonosAbiertos.filter((a) => !a.usandoSaldoFavor).reduce((acc, a) => acc + a.totalFisicoUsd, 0);
     const totalGastos = gastosAbiertos.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
     const netoCaja = Number((pagosVentas + totalAbonos - totalGastos).toFixed(2));
-    const desglose = Object.fromEntries(calcularDesgloseMetodos(abiertas, abonosAbiertos, gastosAbiertos));
+    const desgloseArr = calcularDesgloseDetallado(abiertas, abonosAbiertos, gastosAbiertos);
+    const desglose = Object.fromEntries(desgloseArr.map((d) => [d.metodo, d.totalUsd]));
 
     if (!confirm(`¿Cerrar caja?\n• Notas: ${abiertas.length} ($${totalVentas.toFixed(2)})\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto en caja: $${netoCaja.toFixed(2)}`)) {
       return;
@@ -749,44 +719,28 @@ export async function mount(root, state) {
       const nuevaJornadaId = obtenerFechaLocalIso(now + 86400000);
 
       const operaciones = [];
-
       const notasConAbonosAbiertos = new Set(abonosAbiertos.map((a) => a.notaId));
-      const idsNotasAActualizar = new Set([
-        ...abiertas.map((n) => n.id),
-        ...notasConAbonosAbiertos
-      ]);
+      const idsNotasAActualizar = new Set([...abiertas.map((n) => n.id), ...notasConAbonosAbiertos]);
 
       for (const notaId of idsNotasAActualizar) {
         const nota = todasNotas.find((x) => x.id === notaId);
         if (!nota) continue;
         const patch = {};
-
         if (!nota.cierreId && !nota.anulada) {
           patch.cierreId = cierreId;
           patch.cerradoEnTs = now;
         }
         if (notasConAbonosAbiertos.has(notaId) && Array.isArray(nota.abonos)) {
-          patch.abonos = nota.abonos.map((ab) => (
-            ab.cierreId === null || ab.cierreId === undefined ? { ...ab, cierreId } : ab
-          ));
+          patch.abonos = nota.abonos.map((ab) => (ab.cierreId === null || ab.cierreId === undefined ? { ...ab, cierreId } : ab));
           patch.tieneAbonosSinCerrar = false;
         }
-
         if (Object.keys(patch).length) {
-          operaciones.push({
-            ref: doc(refs.notasEntrega(), notaId),
-            data: patch,
-            merge: true
-          });
+          operaciones.push({ ref: doc(refs.notasEntrega(), notaId), data: patch, merge: true });
         }
       }
 
       for (const g of gastosAbiertos) {
-        operaciones.push({
-          ref: doc(refs.gastosCaja(), g.id),
-          data: { cierreId, cerradoEnTs: now },
-          merge: true
-        });
+        operaciones.push({ ref: doc(refs.gastosCaja(), g.id), data: { cierreId, cerradoEnTs: now }, merge: true });
       }
 
       operaciones.push({
@@ -811,16 +765,12 @@ export async function mount(root, state) {
         merge: false
       });
 
-      operaciones.push({
-        ref: refs.empresaRef,
-        data: { jornadaActivaId: nuevaJornadaId },
-        merge: true
-      });
+      operaciones.push({ ref: refs.empresaRef, data: { jornadaActivaId: nuevaJornadaId }, merge: true });
 
       await commitOperacionesEnLotes(operaciones);
       if (state.empresa) state.empresa.jornadaActivaId = nuevaJornadaId;
 
-      alert(`Caja cerrada (${cierreId}). Ventas, abonos y salidas quedaron archivados.`);
+      alert(`Caja cerrada (${cierreId}). Puedes consultar el historial completo en 📁 Archivo.`);
     } catch (err) {
       alert("Error al cerrar caja: " + err.message);
     } finally {
@@ -829,34 +779,15 @@ export async function mount(root, state) {
   });
 
   const onTasaChanged = () => {
-    if (!wrapEl.isConnected) return;
-    pintarCierre();
+    if (wrapEl.isConnected) pintarCierre();
   };
   window.addEventListener("ve-tasa-changed", onTasaChanged);
 
   function sincronizarDesdeLive() {
     if (!wrapEl.isConnected) return;
-    const liveNotas = state.live?.notasEntrega || [];
-    const liveGastos = state.live?.gastosCaja || [];
-    const liveCierres = state.live?.cierresCaja || [];
-
-    if (archivoCompletoCargado) {
-      todasNotas = liveNotas;
-      todosGastos = liveGastos;
-    } else {
-      const mapaN = new Map(todasNotas.map((n) => [n.id, n]));
-      for (const n of liveNotas) mapaN.set(n.id, n);
-      todasNotas = Array.from(mapaN.values());
-
-      const mapaG = new Map(todosGastos.map((g) => [g.id, g]));
-      for (const g of liveGastos) mapaG.set(g.id, g);
-      todosGastos = Array.from(mapaG.values()).sort((a, b) => (b.creadoTs || 0) - (a.creadoTs || 0));
-    }
-
-    if (liveCierres.length) {
-      cierres = [...liveCierres].sort((a, b) => (b.cerradoTs || 0) - (a.cerradoTs || 0));
-    }
-
+    todasNotas = state.live?.notasEntrega || todasNotas;
+    todosGastos = state.live?.gastosCaja || todosGastos;
+    cierres = [...(state.live?.cierresCaja || cierres)].sort((a, b) => Number(b.cerradoTs || 0) - Number(a.cerradoTs || 0));
     pintarCierre();
   }
 
@@ -864,50 +795,22 @@ export async function mount(root, state) {
     ? state.suscribir(["notasEntrega", "gastosCaja", "cierresCaja"], sincronizarDesdeLive)
     : null;
 
-  async function cargarDatos(cargarTodo = false) {
-    const hace90Dias = Date.now() - DIAS_90_MS;
-    const snapCierres = await getDocs(refs.cierresCaja());
-    cierres = snapCierres.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.cerradoTs || 0) - (a.cerradoTs || 0));
+  const [notasInit, gastosInit, cierresInit] = await Promise.all([
+    typeof state.obtenerNotas === "function" ? state.obtenerNotas() : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    typeof state.obtenerGastos === "function" ? state.obtenerGastos() : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    typeof state.obtenerCierres === "function" ? state.obtenerCierres() : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+  ]);
 
-    if (cargarTodo) {
-      const [snapNotas, snapGastos] = await Promise.all([
-        getDocs(refs.notasEntrega()),
-        getDocs(refs.gastosCaja())
-      ]);
-      todasNotas = snapNotas.docs.map((d) => ({ id: d.id, ...d.data() }));
-      todosGastos = snapGastos.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => (b.creadoTs || 0) - (a.creadoTs || 0));
-      archivoCompletoCargado = true;
-    } else {
-      const [snapRecientes, snapAbiertas, snapAbonosPend, snapGastosRec, snapGastosAbiertos] = await Promise.all([
-        getDocs(query(refs.notasEntrega(), where("creadoTs", ">=", hace90Dias))),
-        getDocs(query(refs.notasEntrega(), where("cierreId", "==", null))),
-        getDocs(query(refs.notasEntrega(), where("tieneAbonosSinCerrar", "==", true))),
-        getDocs(query(refs.gastosCaja(), where("creadoTs", ">=", hace90Dias))),
-        getDocs(query(refs.gastosCaja(), where("cierreId", "==", null)))
-      ]);
-
-      const mapaNotas = new Map();
-      for (const s of [snapRecientes, snapAbiertas, snapAbonosPend]) {
-        s.forEach((d) => mapaNotas.set(d.id, { id: d.id, ...d.data() }));
-      }
-      todasNotas = Array.from(mapaNotas.values());
-
-      const mapaGastos = new Map();
-      for (const s of [snapGastosRec, snapGastosAbiertos]) {
-        s.forEach((d) => mapaGastos.set(d.id, { id: d.id, ...d.data() }));
-      }
-      todosGastos = Array.from(mapaGastos.values())
-        .sort((a, b) => (b.creadoTs || 0) - (a.creadoTs || 0));
-    }
-
-    pintarCierre();
+  if (!wrapEl.isConnected) {
+    if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
+    return;
   }
 
-  await cargarDatos(false);
+  todasNotas = notasInit;
+  todosGastos = gastosInit;
+  cierres = [...cierresInit].sort((a, b) => Number(b.cerradoTs || 0) - Number(a.cerradoTs || 0));
+  pintarCierre();
 
   return () => {
     if (typeof unsubLive === "function") unsubLive();
