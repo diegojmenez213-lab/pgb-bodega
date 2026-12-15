@@ -16,21 +16,21 @@ const LOTE_BATCH_MAX = 400;
 
 const METODOS_PAGO = [
   "Efectivo USD",
-  "Efectivo EUR",
   "Pago Móvil Bs.",
   "Transferencia Bs.",
   "Zelle",
   "Binance USDT",
   "Punto de Venta Bs.",
+  "Efectivo EUR",
   "Efectivo Bs."
 ];
 
 const CATEGORIAS_GASTO = [
   { id: "gasolina_delivery", label: "⛽ Gasolina / Delivery" },
   { id: "publicidad", label: "📣 Publicidad / Ads" },
-  { id: "empaque", label: "📦 Bolsas / Cajas / Empaque" },
-  { id: "personal", label: "👤 Comisiones / Personal" },
-  { id: "alquiler_servicios", label: "🏪 Alquiler / Servicios" },
+  { id: "empaque", label: "📦 Bolsas / Cajas" },
+  { id: "personal", label: "👤 Personal / Comis." },
+  { id: "alquiler_servicios", label: "🏪 Alquiler / Serv." },
   { id: "otros", label: "🔧 Otros Gastos" }
 ];
 
@@ -45,7 +45,12 @@ function escaparHtml(str = "") {
 function getTasaActiva(state) {
   const t = state.tasas || {};
   const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
-  return { ...t, bcvActiva: Number(bcv || 0) };
+  return {
+    ...t,
+    bcvActiva: Number(bcv || 0),
+    usdtActiva: Number(t.usdt || 0),
+    eurActiva: Number(t.eur || 0)
+  };
 }
 
 function esMetodoDigital(metodo = "") {
@@ -148,34 +153,66 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <div id="panelNuevoGasto" class="hidden ve-card border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
-        <div class="flex items-center justify-between">
-          <div class="text-xs font-extrabold text-amber-950">Registrar Salida / Gasto Operativo</div>
-          <button type="button" id="btnCerrarPanelGasto" class="text-xs font-bold text-amber-900 cursor-pointer">✕</button>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <select id="gastoCategoria" class="sm:col-span-3 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-900">
-            ${CATEGORIAS_GASTO.map((c) => `<option value="${c.id}">${c.label}</option>`).join("")}
-          </select>
-          <select id="gastoMetodo" class="sm:col-span-3 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-bold">
-            ${METODOS_PAGO.map((m) => `<option value="${m}">${m}</option>`).join("")}
-          </select>
-          <input id="gastoMonto" type="text" inputmode="numeric" value="0.00" class="sm:col-span-2 bg-white border border-amber-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-extrabold text-right" />
-          <input id="gastoMotivo" type="text" placeholder="Concepto (ej. Gasolina delivery, publicidad...)" class="sm:col-span-4 bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold" />
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div class="flex items-center gap-2 flex-wrap">
-            ${esCapturesActivos ? `
-              <input id="gastoFileCap" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
-              <button type="button" id="btnAdjuntarCapGasto" class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold cursor-pointer">
-                📎 Adjuntar comprobante (JPG/PNG/PDF)
-              </button>
-              <span id="lblCapGastoInfo" class="text-[11px] font-bold text-emerald-800"></span>
-            ` : ""}
+      <!-- Panel limpio de Salida / Gasto con botones táctiles (sin <select> nativos) -->
+      <div id="panelNuevoGasto" class="hidden ve-card border-amber-300 bg-amber-50/70 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">Salida de Dinero • Movimiento</div>
+            <div class="text-sm font-extrabold text-amber-950">Registrar Gasto Operativo</div>
           </div>
-          <button id="btnGuardarGasto" type="button" class="px-4 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
-            ✓ Guardar Salida
-          </button>
+          <button type="button" id="btnCerrarPanelGasto" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white text-xs font-extrabold text-amber-950 flex items-center justify-center cursor-pointer">✕</button>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900">1. Categoría del Gasto</div>
+          <div id="gridCatsGastoCierre" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+            ${CATEGORIAS_GASTO.map((c, i) => `
+              <button type="button" data-gcat="${c.id}" class="btn-gcat-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-white border-amber-200 hover:border-amber-500 text-slate-800"}">
+                ${escaparHtml(c.label)}
+              </button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900">2. Cuenta / Gaveta de donde sale</div>
+          <div id="gridMetodosGastoCierre" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            ${METODOS_PAGO.map((m, i) => `
+              <button type="button" data-gmet="${escaparHtml(m)}" class="btn-gmet-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-amber-600 border-amber-600 text-white shadow-2xs" : "bg-white border-amber-200 hover:border-amber-500 text-slate-800"}">
+                ${escaparHtml(m)}
+              </button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
+          <div class="sm:col-span-4 p-2.5 rounded-xl bg-white border border-amber-200 flex flex-col justify-center">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[10px] font-extrabold uppercase text-slate-500">Monto USD ($)</label>
+              <input id="gastoMonto" type="text" inputmode="numeric" value="0.00" class="w-28 bg-slate-50 border border-amber-300 focus:border-slate-950 rounded-lg px-2.5 py-1 text-sm font-mono-ve font-extrabold text-right outline-none" />
+            </div>
+            <div id="gastoEquivLive" class="text-[10px] font-mono-ve font-bold text-slate-500 text-right mt-1">
+              Equiv.: 0.00 USDT
+            </div>
+          </div>
+
+          <div class="sm:col-span-8 flex flex-col justify-between gap-2">
+            <input id="gastoMotivo" type="text" placeholder="Concepto (ej. Gasolina para delivery, pago publicidad...)" class="w-full bg-white border border-amber-300 focus:border-slate-950 rounded-xl px-3 py-2.5 text-xs font-bold outline-none" />
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                ${esCapturesActivos ? `
+                  <input id="gastoFileCap" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
+                  <button type="button" id="btnAdjuntarCapGasto" class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold cursor-pointer">
+                    📎 Adjuntar comprobante
+                  </button>
+                  <span id="lblCapGastoInfo" class="text-[11px] font-bold text-emerald-800"></span>
+                ` : ""}
+              </div>
+              <button id="btnGuardarGasto" type="button" class="px-4 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+                ✓ Guardar Movimiento
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -245,7 +282,7 @@ export async function mount(root, state) {
           <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-900">Salidas / Gastos de Hoy</h2>
-              <p class="text-[11px] text-slate-500">Egresos categorizados descontados del cuadre.</p>
+              <p class="text-[11px] text-slate-500">Movimientos descontados con fecha, hora y equivalente USDT.</p>
             </div>
             <span id="badgeGastosCaja" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">0</span>
           </summary>
@@ -275,14 +312,55 @@ export async function mount(root, state) {
   let todosGastos = [];
   let cierres = [];
   let captureGastoDraft = null;
+  let gastoCatSeleccionada = CATEGORIAS_GASTO[0].id;
+  let gastoMetodoSeleccionado = METODOS_PAGO[0];
   const cacheComprobantes = new Map();
 
-  const gastoCatEl = root.querySelector("#gastoCategoria");
   const gastoMontoEl = root.querySelector("#gastoMonto");
   const gastoMotivoEl = root.querySelector("#gastoMotivo");
-  const gastoMetodoEl = root.querySelector("#gastoMetodo");
+  const gastoEquivEl = root.querySelector("#gastoEquivLive");
   const btnGuardarGasto = root.querySelector("#btnGuardarGasto");
   const modalVisorCap = root.querySelector("#modalVisorCapCaja");
+
+  function actualizarBotonesGastoCierreUI() {
+    root.querySelectorAll(".btn-gcat-cierre").forEach((btn) => {
+      const act = btn.dataset.gcat === gastoCatSeleccionada;
+      btn.className = act
+        ? "btn-gcat-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-slate-950 border-slate-950 text-white shadow-2xs"
+        : "btn-gcat-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-white border-amber-200 hover:border-amber-500 text-slate-800";
+    });
+    root.querySelectorAll(".btn-gmet-cierre").forEach((btn) => {
+      const act = btn.dataset.gmet === gastoMetodoSeleccionado;
+      btn.className = act
+        ? "btn-gmet-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-amber-600 border-amber-600 text-white shadow-2xs"
+        : "btn-gmet-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-white border-amber-200 hover:border-amber-500 text-slate-800";
+    });
+  }
+
+  function actualizarEquivalenciaGastoCierreLive() {
+    const monto = parseFloat(gastoMontoEl.value || "0") || 0;
+    const tasas = getTasaActiva(state);
+    const usdtVal = (tasas.bcvActiva > 0 && tasas.usdtActiva > 0 && esMetodoBs(gastoMetodoSeleccionado))
+      ? Number(((monto * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2))
+      : Number(monto.toFixed(2));
+    const bsVal = tasas.bcvActiva > 0 ? Number((monto * tasas.bcvActiva).toFixed(2)) : 0;
+    gastoEquivEl.textContent = `Equiv.: ${usdtVal.toFixed(2)} USDT${bsVal > 0 ? ` • Bs. ${bsVal.toFixed(2)}` : ""}`;
+  }
+
+  root.querySelector("#gridCatsGastoCierre").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-gcat-cierre");
+    if (!btn) return;
+    gastoCatSeleccionada = btn.dataset.gcat || CATEGORIAS_GASTO[0].id;
+    actualizarBotonesGastoCierreUI();
+  });
+
+  root.querySelector("#gridMetodosGastoCierre").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-gmet-cierre");
+    if (!btn) return;
+    gastoMetodoSeleccionado = btn.dataset.gmet || METODOS_PAGO[0];
+    actualizarBotonesGastoCierreUI();
+    actualizarEquivalenciaGastoCierreLive();
+  });
 
   root.querySelector("#btnIrArchivoCierres").addEventListener("click", () => {
     if (typeof window.NEXUS_VE_NAV === "function") window.NEXUS_VE_NAV("archivo");
@@ -327,7 +405,10 @@ export async function mount(root, state) {
 
   gastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(gastoMontoEl));
   gastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(gastoMontoEl));
-  gastoMontoEl.addEventListener("input", () => formatearEntradaMoneda(gastoMontoEl));
+  gastoMontoEl.addEventListener("input", () => {
+    formatearEntradaMoneda(gastoMontoEl);
+    actualizarEquivalenciaGastoCierreLive();
+  });
 
   if (esCapturesActivos) {
     const fileInp = root.querySelector("#gastoFileCap");
@@ -358,6 +439,8 @@ export async function mount(root, state) {
     const panel = root.querySelector("#panelNuevoGasto");
     panel.classList.toggle("hidden");
     if (!panel.classList.contains("hidden")) {
+      actualizarBotonesGastoCierreUI();
+      actualizarEquivalenciaGastoCierreLive();
       gastoMontoEl.focus();
       fijarCursorAlFinal(gastoMontoEl);
     }
@@ -370,8 +453,8 @@ export async function mount(root, state) {
   btnGuardarGasto.addEventListener("click", async () => {
     const monto = parseFloat(gastoMontoEl.value || "0");
     const motivo = gastoMotivoEl.value.trim();
-    const metodo = gastoMetodoEl.value;
-    const categoriaId = gastoCatEl.value;
+    const metodo = gastoMetodoSeleccionado;
+    const categoriaId = gastoCatSeleccionada;
     const catObj = CATEGORIAS_GASTO.find((c) => c.id === categoriaId) || CATEGORIAS_GASTO[5];
 
     if (monto <= 0) return alert("Ingresa un monto mayor a $0.00.");
@@ -386,6 +469,9 @@ export async function mount(root, state) {
       const fechaIso = obtenerFechaLocalIso(now);
       const fechaHoraTxt = formatearFechaHora(now);
       const tasas = getTasaActiva(state);
+      const montoUsdt = (tasas.bcvActiva > 0 && tasas.usdtActiva > 0 && esMetodoBs(metodo))
+        ? Number(((monto * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2))
+        : Number(monto.toFixed(2));
       const montoBsCalc = esMetodoBs(metodo) && tasas.bcvActiva > 0
         ? Number((monto * tasas.bcvActiva).toFixed(2))
         : 0;
@@ -399,6 +485,7 @@ export async function mount(root, state) {
           gastoId,
           metodo,
           montoUsd: Number(monto.toFixed(2)),
+          montoUsdt,
           montoBs: montoBsCalc,
           tipoArchivo: captureGastoDraft.tipo,
           nombreArchivo: captureGastoDraft.nombreArchivo,
@@ -406,6 +493,7 @@ export async function mount(root, state) {
           dataUrl: captureGastoDraft.dataUrl,
           creadoTs: now,
           fechaIso,
+          fechaHoraTxt,
           usuario: state.sesion?.usuario || "Administrador",
           creadoEn: serverTimestamp()
         });
@@ -416,8 +504,10 @@ export async function mount(root, state) {
         categoriaId: catObj.id,
         categoriaNombre: catObj.label,
         montoUsd: Number(monto.toFixed(2)),
+        montoUsdt,
         montoBs: montoBsCalc,
         tasaBcvUsada: tasas.bcvActiva || 0,
+        tasaUsdtUsada: tasas.usdtActiva || 0,
         metodo,
         motivo,
         tieneCapture: Boolean(comprobanteId),
@@ -438,6 +528,7 @@ export async function mount(root, state) {
       const infoLbl = root.querySelector("#lblCapGastoInfo");
       if (fileInp) fileInp.value = "";
       if (infoLbl) infoLbl.textContent = "";
+      actualizarEquivalenciaGastoCierreLive();
 
       root.querySelector("#panelNuevoGasto").classList.add("hidden");
     } catch (err) {
@@ -445,7 +536,7 @@ export async function mount(root, state) {
     } finally {
       if (root.isConnected) {
         btnGuardarGasto.disabled = false;
-        btnGuardarGasto.textContent = "✓ Guardar Salida";
+        btnGuardarGasto.textContent = "✓ Guardar Movimiento";
       }
     }
   });
@@ -546,6 +637,7 @@ export async function mount(root, state) {
             ? Number(g.montoBs)
             : (bcvActiva > 0 ? Number((val * bcvActiva).toFixed(2)) : 0))
         : 0;
+      const gastoUsdt = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : val;
 
       entry.totalUsd = Number((entry.totalUsd - val).toFixed(2));
       if (gastoBs > 0) {
@@ -553,8 +645,8 @@ export async function mount(root, state) {
       }
       entry.movimientos.push({
         tipo: "gasto",
-        titulo: `Gasto: ${g.motivo || "Salida"}`,
-        referencia: g.categoriaNombre || "",
+        titulo: `Gasto (${g.categoriaNombre || "Operativo"}): ${g.motivo || "Salida"}`,
+        referencia: `${gastoUsdt.toFixed(2)} USDT`,
         montoUsd: -val,
         montoBs: gastoBs > 0 ? -gastoBs : 0,
         comprobanteId: g.comprobanteId || "",
@@ -593,7 +685,7 @@ export async function mount(root, state) {
     );
     const abonosCajaUsd = abonosHoy.filter((a) => !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor").reduce((acc, a) => acc + a.totalFisicoUsd, 0);
     const gastosUsd = gastosHoy.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
-    const totalCajaRealUsd = Number((pagosNotasUsd + abonosCajaUsd - gastosUsd).toFixed(2));
+    const totalCajaRealUsd = Number((pagosVentas + abonosCajaUsd - gastosUsd).toFixed(2));
 
     root.querySelector("#kpiVentasUsd").textContent = `$${ventasUsd.toFixed(2)}`;
     const subVentasTxt = deliveriesHoyUsd > 0.005
@@ -634,7 +726,7 @@ export async function mount(root, state) {
                     <div class="min-w-0 flex-1">
                       <div class="font-bold text-slate-900 truncate">${escaparHtml(m.titulo)}</div>
                       <div class="text-[10px] text-slate-500 font-mono-ve truncate">
-                        ${escaparHtml(m.hora)}${m.referencia ? ` • Ref: ${escaparHtml(m.referencia)}` : ""}${Math.abs(m.montoBs) >= 0.01 ? ` • ${m.montoBs < 0 ? "-" : ""}Bs. ${Math.abs(m.montoBs).toFixed(2)}` : ""}
+                        ${escaparHtml(m.hora)}${m.referencia ? ` • ${m.tipo === "gasto" ? "" : "Ref: "}${escaparHtml(m.referencia)}` : ""}${Math.abs(m.montoBs) >= 0.01 ? ` • ${m.montoBs < 0 ? "-" : ""}Bs. ${Math.abs(m.montoBs).toFixed(2)}` : ""}
                       </div>
                     </div>
                     <div class="flex items-center gap-1.5 shrink-0">
@@ -673,21 +765,28 @@ export async function mount(root, state) {
 
     root.querySelector("#badgeGastosCaja").textContent = String(gastosHoy.length);
     root.querySelector("#listaGastosCaja").innerHTML = gastosHoy.length
-      ? gastosHoy.map((g) => `
-        <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="min-w-0 flex-1 space-y-0.5">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
-              <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
-              ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
+      ? gastosHoy.map((g) => {
+          const montoUsdVal = Number(g.montoUsd || 0);
+          const montoUsdtVal = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : montoUsdVal;
+          return `
+            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
+                  <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
+                  ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
+                </div>
+                <div class="text-[11px] text-slate-600 font-mono-ve">
+                  ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong> • ${montoUsdtVal.toFixed(2)} USDT${Number(g.montoBs || 0) > 0 && esMetodoBs(g.metodo) ? ` • Bs. ${Number(g.montoBs).toFixed(2)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="font-mono-ve text-sm font-extrabold text-rose-700">-$${montoUsdVal.toFixed(2)}</div>
+                <div class="font-mono-ve text-[10px] font-bold text-slate-500">-${montoUsdtVal.toFixed(2)} USDT</div>
+              </div>
             </div>
-            <div class="text-[11px] text-slate-600 font-mono-ve">
-              ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong>${Number(g.montoBs || 0) > 0 && esMetodoBs(g.metodo) ? ` • Bs. ${Number(g.montoBs).toFixed(2)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
-            </div>
-          </div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700 shrink-0">-$${Number(g.montoUsd || 0).toFixed(2)}</div>
-        </div>
-      `).join("")
+          `;
+        }).join("")
       : `<div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en esta jornada.</div>`;
   }
 
