@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
-  <meta id="veThemeColorMeta" name="theme-color" content="#0f172a" />
+  <meta id="veThemeColorMeta" name="theme-color" content="#090b0e" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NEXUS ERP" />
   <link rel="manifest" href="/manifest-ve.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="/api/pwa-icon?size=192" />
@@ -49,6 +49,104 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/ve-theme.css" />
+  <style>
+    /* Refinamiento visual estilo ERP moderno (PC y Móvil) manteniendo compatibilidad con ve-theme.css */
+    body {
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Sidebar oscura en PC con pestaña activa blanca redondeada */
+    @media (min-width: 1024px) {
+      .ve-sidebar {
+        background-color: #090b0e !important;
+        padding-right: 0 !important;
+        border-right: none !important;
+      }
+      .ve-brand {
+        margin-right: 0.75rem;
+      }
+      .ve-nav {
+        padding-right: 0 !important;
+        gap: 2px;
+      }
+      .ve-nav-group {
+        color: #64748b !important;
+        font-size: 10px !important;
+        letter-spacing: 0.08em;
+        margin-top: 14px;
+        margin-bottom: 4px;
+        padding-left: 14px;
+      }
+      .ve-nav-btn {
+        border-radius: 14px 0 0 14px !important;
+        margin-left: 10px;
+        padding: 10px 14px !important;
+        color: #94a3b8 !important;
+        font-weight: 600 !important;
+        font-size: 13px !important;
+        transition: background-color 0.16s ease, color 0.16s ease;
+      }
+      .ve-nav-btn:hover:not(.active) {
+        background-color: rgba(255, 255, 255, 0.06) !important;
+        color: #f8fafc !important;
+      }
+      .ve-nav-btn.active {
+        background-color: var(--ve-fondo, #f4f5f8) !important;
+        color: #0f172a !important;
+        font-weight: 800 !important;
+        box-shadow: -4px 0 14px rgba(0, 0, 0, 0.14);
+      }
+    }
+
+    /* Tarjetas limpias tipo Central */
+    .ve-card {
+      border-radius: 1.15rem !important;
+      border-color: rgba(203, 213, 225, 0.75) !important;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03), 0 4px 14px rgba(15, 23, 42, 0.02);
+    }
+
+    /* Cabecera superior limpia */
+    .ve-topbar {
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid rgba(203, 213, 225, 0.7) !important;
+    }
+
+    .ve-rate-pill {
+      border-radius: 9999px !important;
+      font-size: 11px;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .ve-rate-pill:active {
+      transform: scale(0.97);
+    }
+
+    /* Navegación móvil inferior más táctil y limpia */
+    @media (max-width: 1023px) {
+      .ve-bottom-nav {
+        background: rgba(255, 255, 255, 0.94) !important;
+        backdrop-filter: blur(12px);
+        border-top: 1px solid rgba(203, 213, 225, 0.85) !important;
+        padding-bottom: max(6px, env(safe-area-inset-bottom));
+      }
+      .ve-mob-btn {
+        border-radius: 12px;
+        transition: background-color 0.15s ease, color 0.15s ease;
+      }
+      .ve-mob-btn.active {
+        background-color: rgba(15, 23, 42, 0.06);
+      }
+      .ve-drawer-sheet {
+        border-radius: 1.5rem 1.5rem 0 0 !important;
+        padding-bottom: max(18px, env(safe-area-inset-bottom)) !important;
+      }
+      .ve-drawer-tile {
+        border-radius: 1rem !important;
+        padding: 12px !important;
+        font-weight: 700 !important;
+      }
+    }
+  </style>
 </head>
 <body>
   <div class="ve-shell">
@@ -777,7 +875,7 @@
           border-right-color: #161b22 !important;
         }
         .ve-nav-btn.active {
-          background-color: ${t.s} !important;
+          background-color: ${t.f} !important;
           color: ${t.p} !important;
           font-weight: 800 !important;
         }
