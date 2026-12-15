@@ -78,10 +78,10 @@
         <div class="ve-nav-group">Inventario</div>
         <button id="pcNavCatalogo" class="ve-nav-btn" data-route="catalogo"><span>📦</span> Inventario y Bodega</button>
         <button id="pcNavConteo" class="ve-nav-btn" data-route="conteo-bodega"><span>✅</span> Auditoría de Stock</button>
-        <button class="ve-nav-btn" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
+        <button id="pcNavArchivo" class="ve-nav-btn" data-route="archivo"><span>📁</span> Archivo</button>
 
         <div class="ve-nav-group">Administración</div>
-        <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Arqueo y Cierre</button>
+        <button class="ve-nav-btn" data-route="cierre-caja"><span>🔒</span> Cierre de Caja</button>
         <button class="ve-nav-btn" data-route="analitica"><span>📈</span> Analítica</button>
         <button class="ve-nav-btn" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
         <button class="ve-nav-btn" data-route="configuracion-logos"><span>⚙️</span> Configuración</button>
@@ -205,8 +205,8 @@
         <button class="ve-drawer-tile" data-route="cotizaciones"><span>📄</span> Cotizaciones</button>
         <button id="mobDrawerConteo" class="ve-drawer-tile" data-route="conteo-bodega"><span>✅</span> Auditoría Stock</button>
         <button class="ve-drawer-tile" data-route="clientes"><span>👥</span> Clientes</button>
-        <button class="ve-drawer-tile" data-route="inventario-planta"><span>📋</span> Ventas Realizadas</button>
-        <button class="ve-drawer-tile" data-route="cierre-caja"><span>🔒</span> Arqueo y Cierre</button>
+        <button id="mobDrawerArchivo" class="ve-drawer-tile" data-route="archivo"><span>📁</span> Archivo</button>
+        <button class="ve-drawer-tile" data-route="cierre-caja"><span>🔒</span> Cierre de Caja</button>
         <button class="ve-drawer-tile" data-route="analitica"><span>📈</span> Analítica</button>
         <button class="ve-drawer-tile" data-route="pedido-sugerido"><span>🧠</span> Pedido Sugerido</button>
         <button class="ve-drawer-tile" data-route="configuracion-logos"><span>⚙️</span> Configuración</button>
@@ -625,8 +625,9 @@
       "clientes": "Clientes",
       "catalogo": "Inventario",
       "conteo-bodega": "Auditoría de Stock",
-      "inventario-planta": "Ventas Realizadas",
-      "cierre-caja": "Arqueo y Cierre",
+      "archivo": "Archivo",
+      "inventario-planta": "Archivo",
+      "cierre-caja": "Cierre de Caja",
       "analitica": "Analítica de Negocio",
       "pedido-sugerido": "Pedido Sugerido",
       "configuracion-logos": "Configuración"
@@ -942,8 +943,9 @@
     }
 
     function marcarBotonActivo(route) {
+      const rutaNormalizada = route === "inventario-planta" ? "archivo" : route;
       document.querySelectorAll("[data-route]").forEach((btn) => {
-        const activa = btn.dataset.route === route;
+        const activa = btn.dataset.route === rutaNormalizada;
         btn.classList.toggle("active", activa);
       });
     }
@@ -954,6 +956,8 @@
         cerrarSesionVE();
         return;
       }
+
+      const rutaDestinoReal = route === "inventario-planta" ? "archivo" : route;
 
       if (typeof cleanupModuloActual === "function") {
         try { cleanupModuloActual(); } catch {}
@@ -966,44 +970,44 @@
       }
 
       const rutaAnterior = state.rutaActual;
-      if (rutaAnterior === "configuracion-logos" && route !== "configuracion-logos") {
+      if (rutaAnterior === "configuracion-logos" && rutaDestinoReal !== "configuracion-logos") {
         aplicarTemaEmpresa(obtenerTemaPreferidoActual());
         pintarMarcaEmpresa();
       }
 
       const mySeq = ++navSeq;
-      state.rutaActual = route;
-      marcarBotonActivo(route);
+      state.rutaActual = rutaDestinoReal;
+      marcarBotonActivo(rutaDestinoReal);
 
       if (pushHistory) {
         try {
-          history.pushState({ veRoute: route }, "", `#${route}`);
+          history.pushState({ veRoute: rutaDestinoReal }, "", `#${rutaDestinoReal}`);
         } catch {}
       }
 
       const root = document.getElementById("veModuleRoot");
       const host = document.createElement("div");
       host.className = "ve-mod-host";
-      host.innerHTML = `<div class="ve-card text-center py-10 text-slate-500 text-xs font-bold">Cargando ${NOMBRES_RUTAS[route] || route}...</div>`;
+      host.innerHTML = `<div class="ve-card text-center py-10 text-slate-500 text-xs font-bold">Cargando ${NOMBRES_RUTAS[rutaDestinoReal] || rutaDestinoReal}...</div>`;
       root.replaceChildren(host);
 
       let mod;
       try {
-        mod = await import(`./modules/${route}.js`);
+        mod = await import(`./modules/${rutaDestinoReal}.js`);
       } catch (err) {
         if (mySeq !== navSeq) return;
-        console.error(`Error importando módulo ${route}:`, err);
+        console.error(`Error importando módulo ${rutaDestinoReal}:`, err);
         host.innerHTML = `
           <div class="ve-card max-w-xl mx-auto text-center space-y-3 py-10">
             <div class="text-xs font-extrabold uppercase tracking-wider text-rose-500">Error de conexión</div>
-            <h2 class="text-lg font-extrabold text-slate-900">${NOMBRES_RUTAS[route] || route}</h2>
+            <h2 class="text-lg font-extrabold text-slate-900">${NOMBRES_RUTAS[rutaDestinoReal] || rutaDestinoReal}</h2>
             <p class="text-xs text-slate-500">No se pudo descargar el módulo. Verifica tu señal e intenta nuevamente.</p>
             <button type="button" id="btnReintentarMod" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
               ↻ Reintentar
             </button>
           </div>
         `;
-        host.querySelector("#btnReintentarMod")?.addEventListener("click", () => abrirModulo(route, { pushHistory: false }));
+        host.querySelector("#btnReintentarMod")?.addEventListener("click", () => abrirModulo(rutaDestinoReal, { pushHistory: false }));
         return;
       }
 
@@ -1017,18 +1021,18 @@
         }
       } catch (err) {
         if (mySeq !== navSeq) return;
-        console.error(`Error ejecutando módulo ${route}:`, err);
+        console.error(`Error ejecutando módulo ${rutaDestinoReal}:`, err);
         host.innerHTML = `
           <div class="ve-card max-w-xl mx-auto text-center space-y-3 py-10">
             <div class="text-xs font-extrabold uppercase tracking-wider text-amber-600">No se pudo sincronizar</div>
-            <h2 class="text-lg font-extrabold text-slate-900">${NOMBRES_RUTAS[route] || route}</h2>
+            <h2 class="text-lg font-extrabold text-slate-900">${NOMBRES_RUTAS[rutaDestinoReal] || rutaDestinoReal}</h2>
             <p class="text-xs text-slate-500">${escaparHtml(err?.message || "La carga tardó demasiado o hubo un corte de red.")}</p>
             <button type="button" id="btnReintentarMod" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
               ↻ Reintentar
             </button>
           </div>
         `;
-        host.querySelector("#btnReintentarMod")?.addEventListener("click", () => abrirModulo(route, { pushHistory: false }));
+        host.querySelector("#btnReintentarMod")?.addEventListener("click", () => abrirModulo(rutaDestinoReal, { pushHistory: false }));
       }
     }
 
@@ -1048,7 +1052,8 @@
         return;
       }
 
-      const rutaDestino = e.state?.veRoute;
+      const rutaRaw = e.state?.veRoute;
+      const rutaDestino = rutaRaw === "inventario-planta" ? "archivo" : rutaRaw;
       if (rutaDestino && NOMBRES_RUTAS[rutaDestino]) {
         abrirModulo(rutaDestino, { pushHistory: false });
       } else if (state.rutaActual !== "inicio") {
