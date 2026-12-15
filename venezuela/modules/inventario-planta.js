@@ -98,7 +98,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Filtros rápidos de estado (Comprobantes y Envíos) -->
       <div id="barraFiltrosRapidos" class="${(esEnviosActivos || esCapturesActivos) ? "" : "hidden "}flex flex-wrap items-center gap-1.5">
         <button type="button" data-frapido="todas" class="btn-filtro-rapido px-3 py-1.5 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
           Todas las notas
@@ -121,7 +120,6 @@ export async function mount(root, state) {
         ` : ""}
       </div>
 
-      <!-- Panel de edición financiera de nota activa -->
       <div id="panelEditarNota" class="hidden ve-card border-2 border-sky-400 bg-sky-50/40 p-4 space-y-3">
         <div class="flex items-center justify-between gap-2 border-b border-sky-200 pb-2">
           <div>
@@ -198,7 +196,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 1: Gestión de Guía y Envío Nacional / Delivery -->
     <div id="modalGestionEnvio" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -288,7 +285,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 2: Visor y Subida Diferida de Comprobantes de Pago (JPG / PNG / PDF) -->
     <div id="modalCapturesNota" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -513,7 +509,12 @@ export async function mount(root, state) {
       return alert("Solo se pueden editar notas de la jornada activa sin cerrar, sin anular y sin abonos registrados.");
     }
     notaEnEdicion = n;
-    itemsEdicion = (n.items || []).map((it) => ({ ...it }));
+    itemsEdicion = (n.items || []).map((it) => {
+      const pid = it.prodId || it.id;
+      const prodCat = catalogo.find((c) => c.id === pid);
+      const costoRef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(prodCat?.costoUsd || 0);
+      return { ...it, costoUsd: costoRef };
+    });
     pagosEdicion = (n.pagos && n.pagos.length)
       ? n.pagos.map((p) => ({ ...p }))
       : [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
@@ -629,6 +630,8 @@ export async function mount(root, state) {
     for (const it of itemsEdicion) {
       const pid = it.prodId || it.id;
       const cant = Math.max(1, Number(it.cantidad || 1));
+      const prodCat = catalogo.find((c) => c.id === pid);
+      const costoSeguro = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(prodCat?.costoUsd || 0);
 
       if (!usaDobleInventario) {
         const disp = pid && dispAlmRestantePorProd.has(pid) ? dispAlmRestantePorProd.get(pid) : null;
@@ -636,7 +639,7 @@ export async function mount(root, state) {
           avisosDivision.push(`${it.codigo || pid}: editando a ${cant} und (máximo disponible: ${disp} und)`);
         }
         if (disp !== null) dispAlmRestantePorProd.set(pid, Math.max(0, disp - cant));
-        itemsFinales.push({ ...it, cantidad: cant, origen: "almacen" });
+        itemsFinales.push({ ...it, costoUsd: costoSeguro, cantidad: cant, origen: "almacen" });
         continue;
       }
 
@@ -645,20 +648,20 @@ export async function mount(root, state) {
         if (cant > disp) {
           if (disp > 0) {
             const cantPlanta = cant - disp;
-            itemsFinales.push({ ...it, cantidad: disp, origen: "almacen" });
-            itemsFinales.push({ ...it, cantidad: cantPlanta, origen: "planta" });
+            itemsFinales.push({ ...it, costoUsd: costoSeguro, cantidad: disp, origen: "almacen" });
+            itemsFinales.push({ ...it, costoUsd: costoSeguro, cantidad: cantPlanta, origen: "planta" });
             dispAlmRestantePorProd.set(pid, 0);
             avisosDivision.push(`${it.codigo || pid}: ${disp} und ${lblAlm} + ${cantPlanta} und ${lblPla}`);
           } else {
-            itemsFinales.push({ ...it, cantidad: cant, origen: "planta" });
+            itemsFinales.push({ ...it, costoUsd: costoSeguro, cantidad: cant, origen: "planta" });
             avisosDivision.push(`${it.codigo || pid}: ${cant} und ${lblPla} (sin stock extra en ${lblAlm})`);
           }
         } else {
-          itemsFinales.push({ ...it, cantidad: cant, origen: "almacen" });
+          itemsFinales.push({ ...it, costoUsd: costoSeguro, cantidad: cant, origen: "almacen" });
           dispAlmRestantePorProd.set(pid, disp - cant);
         }
       } else {
-        itemsFinales.push({ ...it, cantidad: cant, origen: it.origen || "almacen" });
+        itemsFinales.push({ ...it, costoUsd: costoSeguro, cantidad: cant, origen: it.origen || "almacen" });
       }
     }
 
@@ -818,8 +821,15 @@ export async function mount(root, state) {
           }, { merge: true });
         }
 
+        const itemsEnriquecidos = itemsFinales.map((it) => {
+          const pid = it.prodId || it.id;
+          const pData = prodSnaps.get(pid)?.data() || {};
+          const costoDef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(pData.costoUsd || 0);
+          return { ...it, costoUsd: costoDef };
+        });
+
         const costoTotalUsd = Number(
-          itemsFinales.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0).toFixed(2)
+          itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0).toFixed(2)
         );
         const utilidadUsd = Number((subtotalProdUsd - costoTotalUsd).toFixed(2));
         const saldoPendienteUsd = esCre ? restante : 0;
@@ -834,7 +844,7 @@ export async function mount(root, state) {
         }
 
         tx.update(notaRef, {
-          items: itemsFinales,
+          items: itemsEnriquecidos,
           pagos: pagosLimpios,
           tieneCapturePago: capCount > 0,
           pagosConCaptureCount: capCount,
@@ -871,7 +881,6 @@ export async function mount(root, state) {
     }
   });
 
-  /* ===== Gestión de Comprobantes de Pago (Visor y Subida Diferida) ===== */
   async function mostrarArchivoEnVisor(compId, titulo = "Comprobante") {
     const visorBox = root.querySelector("#visorArchivoCapture");
     const contMedia = root.querySelector("#contVisorCaptureMedia");
@@ -1066,7 +1075,6 @@ export async function mount(root, state) {
     }
   });
 
-  /* ===== Gestión de Guías y Envíos ===== */
   function abrirModalEnvio(n) {
     notaEnvioActivo = n;
     const env = n.envio || {};
@@ -1327,7 +1335,7 @@ export async function mount(root, state) {
               <button type="button" class="btn-pdf-nota px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
                 PDF
               </button>
-              ${!n.anulada && !n.cierreId ? `
+              ${!n.anulada && !n.cierreId && !conAbonos ? `
                 <button type="button" class="btn-anular-nota px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
                   Anular
                 </button>
@@ -1355,6 +1363,9 @@ export async function mount(root, state) {
     } else if (e.target.closest(".btn-pdf-nota")) {
       abrirDocumentoPDF("nota", nota, state);
     } else if (e.target.closest(".btn-anular-nota")) {
+      if (tieneAbonosRegistrados(nota)) {
+        return alert("No se puede anular una nota que ya tiene abonos registrados.");
+      }
       const msgAnular = usaDobleInventario
         ? `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock de ${lblAlm}/${lblPla} y los saldos a favor aplicados.`
         : `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock al inventario y los saldos a favor aplicados.`;
@@ -1367,6 +1378,9 @@ export async function mount(root, state) {
           if (!snap.exists()) return;
           const nData = snap.data();
           if (nData.anulada || nData.cierreId) return;
+          if (tieneAbonosRegistrados(nData)) {
+            throw new Error("La nota ya tiene abonos registrados y no puede anularse.");
+          }
 
           const revertPorProd = new Map();
           for (const it of nData.items || []) {
