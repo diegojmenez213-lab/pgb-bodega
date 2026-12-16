@@ -21,16 +21,62 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
-function formatearEntradaMoneda(inputEl) {
-  const digitos = String(inputEl.value || "").replace(/\D/g, "");
-  const centavos = parseInt(digitos || "0", 10);
-  const valor = Number((centavos / 100).toFixed(2));
-  const texto = valor.toFixed(2);
+function parsearNumeroConComa(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  let s = String(raw ?? "").trim().replace(/\s+/g, "");
+  if (!s) return 0;
+  if (s.includes(",")) {
+    const partes = s.split(",");
+    const entera = partes[0].replace(/[^0-9-]/g, "");
+    const dec = (partes[1] || "").replace(/[^0-9]/g, "");
+    const n = parseFloat(`${entera || "0"}.${dec}`);
+    return Number.isFinite(n) ? n : 0;
+  }
+  const entera = s.replace(/[^0-9-]/g, "");
+  const n = parseFloat(entera || "0");
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
+  const num = Number(valor || 0);
+  if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
+    return forzarComa ? "0," : "0";
+  }
+  const redondeado = Math.round(num * 100) / 100;
+  const negativo = redondeado < 0;
+  const absVal = Math.abs(redondeado);
+  const enteraNum = Math.floor(absVal + 1e-9);
+  const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const decRaw = Math.round((absVal - enteraNum) * 100);
+
+  if (decRaw > 0) {
+    const decStr = String(decRaw).padStart(2, "0").replace(/0+$/, "");
+    return `${negativo ? "-" : ""}${enteraFmt},${decStr}`;
+  }
+  if (forzarComa) {
+    return `${negativo ? "-" : ""}${enteraFmt},`;
+  }
+  return `${negativo ? "-" : ""}${enteraFmt}`;
+}
+
+function formatearTextoEnInputConComa(inputEl) {
+  const raw = String(inputEl.value || "").replace(/[^0-9,]/g, "");
+  const primeraComa = raw.indexOf(",");
+  if (primeraComa >= 0) {
+    const parteEntera = raw.slice(0, primeraComa);
+    const parteDecimal = raw.slice(primeraComa + 1).replace(/,/g, "").slice(0, 2);
+    const enteraNum = parseInt(parteEntera || "0", 10) || 0;
+    const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    const texto = `${enteraFmt},${parteDecimal}`;
+    inputEl.value = texto;
+    const num = parsearNumeroConComa(texto);
+    return { valor: num, tieneComa: true, texto };
+  }
+
+  const enteraNum = parseInt(raw || "0", 10) || 0;
+  const texto = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   inputEl.value = texto;
-  requestAnimationFrame(() => {
-    try { inputEl.setSelectionRange(texto.length, texto.length); } catch {}
-  });
-  return valor;
+  return { valor: enteraNum, tieneComa: false, texto };
 }
 
 function fijarCursorAlFinal(inputEl) {
@@ -40,6 +86,19 @@ function fijarCursorAlFinal(inputEl) {
       inputEl.setSelectionRange(len, len);
     } catch {}
   });
+}
+
+function obtenerEtiquetaSaldoFavor(c) {
+  const monto = Number(c?.saldoAFavorUsd || 0);
+  if (monto <= 0.01) return "";
+  const modo = String(c?.saldoFavorTasaModo || "").toUpperCase();
+  const met = String(c?.saldoFavorMetodo || "").trim();
+  const esUsdt = modo === "USDT" || met.toLowerCase().includes("usdt");
+  const esEur = modo === "EUR" || met.toLowerCase().includes("eur");
+  const baseTxt = esUsdt
+    ? `${formatearMilesComa(monto)} USDT`
+    : (esEur ? `€${formatearMilesComa(monto)}` : `$${formatearMilesComa(monto)}`);
+  return met ? `${baseTxt} (${met})` : baseTxt;
 }
 
 export async function mount(root, state) {
@@ -88,8 +147,8 @@ export async function mount(root, state) {
           </div>
 
           <div>
-            <label class="text-[11px] font-bold text-slate-600 block mb-1">Límite de Crédito USD (0.00 = Sin tope)</label>
-            <input id="cliLimiteCred" type="text" inputmode="numeric" value="0.00" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
+            <label class="text-[11px] font-bold text-slate-600 block mb-1">Límite de Crédito USD (0 = Sin tope)</label>
+            <input id="cliLimiteCred" type="text" inputmode="decimal" value="0" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
           </div>
 
           <div class="${esModoCalzado ? "hidden" : ""}">
@@ -140,7 +199,7 @@ export async function mount(root, state) {
 
   limCredEl.addEventListener("focus", () => fijarCursorAlFinal(limCredEl));
   limCredEl.addEventListener("click", () => fijarCursorAlFinal(limCredEl));
-  limCredEl.addEventListener("input", () => formatearEntradaMoneda(limCredEl));
+  limCredEl.addEventListener("input", () => formatearTextoEnInputConComa(limCredEl));
 
   function actualizarBotonesTarifaCliUI() {
     if (esModoCalzado) return;
@@ -161,6 +220,7 @@ export async function mount(root, state) {
   });
 
   function obtenerDeudaCliente(docId) {
+    const porMoneda = { USDT: 0, USD_BCV: 0, EUR_BCV: 0 };
     let total = 0;
     let cantidadNotas = 0;
     for (const n of notasCache) {
@@ -169,11 +229,27 @@ export async function mount(root, state) {
       if (cliDoc !== docId) continue;
       const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
       if (saldo > 0.01) {
+        const mon = n.monedaCredito || "USDT";
+        porMoneda[mon] = Number(((porMoneda[mon] || 0) + saldo).toFixed(2));
         total += saldo;
         cantidadNotas++;
       }
     }
-    return { total: Number(total.toFixed(2)), cantidadNotas };
+
+    const partes = [];
+    if (porMoneda.USDT > 0.01) partes.push(`$${formatearMilesComa(porMoneda.USDT)} USDT`);
+    if (porMoneda.USD_BCV > 0.01) partes.push(`$${formatearMilesComa(porMoneda.USD_BCV)} BCV`);
+    if (porMoneda.EUR_BCV > 0.01) partes.push(`€${formatearMilesComa(porMoneda.EUR_BCV)}`);
+
+    const resumenTexto = partes.length
+      ? partes.join(" + ")
+      : `$${formatearMilesComa(total)}`;
+
+    return {
+      total: Number(total.toFixed(2)),
+      cantidadNotas,
+      resumenTexto
+    };
   }
 
   function abrirForm(cli = null) {
@@ -184,7 +260,7 @@ export async function mount(root, state) {
     root.querySelector("#cliNombre").value = cli?.nombre || "";
     root.querySelector("#cliTel").value = cli?.telefono || "";
     root.querySelector("#cliDir").value = cli?.direccion || "";
-    limCredEl.value = Number(cli?.limiteCreditoUsd || 0).toFixed(2);
+    limCredEl.value = formatearMilesComa(Number(cli?.limiteCreditoUsd || 0));
     tarifaSeleccionada = cli?.tarifa || "detal";
     root.querySelector("#cliFactor").value = cli?.factorPersonalizado || cli?.ultimoMultiplicador || fMayor;
     actualizarBotonesTarifaCliUI();
@@ -201,7 +277,20 @@ export async function mount(root, state) {
     const nombre = root.querySelector("#cliNombre").value.trim();
     if (!docId || !nombre) return alert("Completa Cédula/RIF y Nombre.");
 
-    const limiteCreditoUsd = Math.max(0, parseFloat(limCredEl.value || "0") || 0);
+    // Bloquea creación duplicada si la cédula/RIF ya existe
+    if (!editId) {
+      const yaExiste = clientes.find((c) => normalizarIdVE(c.id || c.documento) === docId);
+      if (yaExiste) {
+        return alert(
+          `Ya existe un cliente registrado con esa cédula/RIF:\n\n` +
+          `• Cédula / RIF: ${yaExiste.id}\n` +
+          `• Nombre: ${yaExiste.nombre || "---"}\n\n` +
+          `Si deseas modificar sus datos, usa el botón "Editar" en su tarjeta.`
+        );
+      }
+    }
+
+    const limiteCreditoUsd = Math.max(0, parsearNumeroConComa(limCredEl.value));
     const tarifa = esModoCalzado ? "detal" : tarifaSeleccionada;
     const factorBase = esModoCalzado
       ? 1
@@ -274,7 +363,7 @@ export async function mount(root, state) {
 
     listaEl.innerHTML = filtrados.map((c) => {
       const deuda = obtenerDeudaCliente(c.id);
-      const saldoFavor = Number(c.saldoAFavorUsd || 0);
+      const etiquetaFavor = obtenerEtiquetaSaldoFavor(c);
       const limiteCred = Number(c.limiteCreditoUsd || 0);
       const multActual = Number(c.ultimoMultiplicador || c.factorPersonalizado || 0);
 
@@ -295,17 +384,17 @@ export async function mount(root, state) {
               ${badgeTarifa}
               ${deuda.total > 0.01 ? `
                 <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
-                  Debe $${deuda.total.toFixed(2)} (${deuda.cantidadNotas} ${deuda.cantidadNotas === 1 ? "nota" : "notas"})
+                  Debe ${escaparHtml(deuda.resumenTexto)} (${deuda.cantidadNotas} ${deuda.cantidadNotas === 1 ? "nota" : "notas"})
                 </span>
               ` : ""}
-              ${saldoFavor > 0.01 ? `
+              ${etiquetaFavor ? `
                 <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                  A favor $${saldoFavor.toFixed(2)}
+                  A favor ${escaparHtml(etiquetaFavor)}
                 </span>
               ` : ""}
               ${limiteCred > 0 ? `
                 <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">
-                  Tope $${limiteCred.toFixed(2)}
+                  Tope $${formatearMilesComa(limiteCred)}
                 </span>
               ` : ""}
             </div>
@@ -332,8 +421,18 @@ export async function mount(root, state) {
       abrirForm(cli);
     } else if (e.target.closest(".btn-del")) {
       const deuda = obtenerDeudaCliente(id);
-      const aviso = deuda.total > 0.01
-        ? `¡Atención! ${cli?.nombre || id} tiene una deuda activa de $${deuda.total.toFixed(2)}. Su deuda se mantendrá en Cuentas por Cobrar y, si lo registras de nuevo o entras a Cuentas por Cobrar, podrás decidir si cambiar su nombre allí. ¿Borrar del catálogo de clientes?`
+      const etiquetaFavor = obtenerEtiquetaSaldoFavor(cli);
+      const alertas = [];
+
+      if (deuda.total > 0.01) {
+        alertas.push(`• Tiene una deuda activa de ${deuda.resumenTexto} (${deuda.cantidadNotas} nota(s)). Su deuda seguirá en Cuentas por Cobrar.`);
+      }
+      if (etiquetaFavor) {
+        alertas.push(`• Tiene un SALDO A FAVOR de ${etiquetaFavor}. Si borras este cliente, perderás ese saldo a favor permanentemente.`);
+      }
+
+      const aviso = alertas.length
+        ? `¡Atención! ${cli?.nombre || id} (${id}):\n\n${alertas.join("\n")}\n\n¿Seguro que deseas borrarlo del catálogo de clientes?`
         : `¿Borrar a ${cli?.nombre || id} (${id}) del catálogo de clientes?`;
       if (!confirm(aviso)) return;
       await deleteDoc(doc(refs.clientes(), id));
