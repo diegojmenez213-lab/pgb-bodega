@@ -1835,15 +1835,21 @@ export async function mount(root, state) {
     if (saldoFavorDisponible > 0.01) {
       const cliNombre = nomEl.value.trim() || cli?.nombre || docId;
       const tasas = getTasaActiva(state);
+      const origenModo = cli?.saldoFavorTasaModo === "USDT" ? "USDT" : (cli?.saldoFavorTasaModo === "EUR" ? "EUR" : "BCV");
+      const metOrigen = cli?.saldoFavorMetodo || (origenModo === "USDT" ? "Binance USDT" : "Pago Móvil Bs.");
+      const tasaDiaOrigen = origenModo === "USDT"
+        ? Number(tasas.usdtActiva || tasas.bcvActiva || 0)
+        : (origenModo === "EUR" ? Number(tasas.eurActiva || tasas.bcvActiva || 0) : Number(tasas.bcvActiva || 0));
+      const bsActualizados = tasaDiaOrigen > 0 ? Number((saldoFavorDisponible * tasaDiaOrigen).toFixed(2)) : 0;
+
       const convFavor = convertirUsdAMoneda(saldoFavorDisponible, monedaVistaFavor, tasas);
-      const convBs = convertirUsdAMoneda(saldoFavorDisponible, "BS", tasas);
       const convUsdt = convertirUsdAMoneda(saldoFavorDisponible, "USDT", tasas);
       const convEur = convertirUsdAMoneda(saldoFavorDisponible, "EUR", tasas);
 
       root.querySelector("#txtSaldoFavor").textContent =
-        `${cliNombre} tiene un saldo a favor de $${formatearMilesComa(saldoFavorDisponible)} (${convFavor.texto}).`;
+        `${cliNombre} tiene un saldo a favor de $${formatearMilesComa(saldoFavorDisponible)} por ${metOrigen} (${convFavor.texto}).`;
       root.querySelector("#equivSaldoFavor").textContent =
-        `Equivalencia del día: ${convBs.texto} • ${convUsdt.texto}${convEur.ok ? ` • ${convEur.texto}` : ""}`;
+        `A tasa ${origenModo} del día: ${bsActualizados > 0 ? `Bs. ${formatearMilesComa(bsActualizados)}` : "Bs. --"} • ${convUsdt.texto}${convEur.ok ? ` • ${convEur.texto}` : ""}`;
       root.querySelector("#subSaldoFavor").textContent = usarSaldoFavorEnNota
         ? "Se descontará automáticamente del total de esta nota."
         : "Quedará intacto para después y se cobrará la nota aparte.";
@@ -3209,6 +3215,19 @@ export async function mount(root, state) {
           }
         }
 
+        let sobrepagoMetodo = "";
+        let sobrepagoTasaModo = tarifaVentaModo;
+        if (sobrepagoGenerado > 0.01 && pagosAjustados.length) {
+          const pagoOrigenSobrepago =
+            [...pagosAjustados].reverse().find((p) => Number(p.montoUsd || 0) > 0) || pagosAjustados[0];
+          sobrepagoMetodo = pagoOrigenSobrepago?.metodo || "Efectivo USD";
+          sobrepagoTasaModo = esMetodoBs(sobrepagoMetodo)
+            ? (pagoOrigenSobrepago?.tasaBsModo || tarifaVentaModo || "BCV")
+            : (String(sobrepagoMetodo).toLowerCase().includes("usdt")
+                ? "USDT"
+                : (esMetodoEur(sobrepagoMetodo) ? "EUR" : tarifaVentaModo));
+        }
+
         const deltasPorProd = new Map();
         for (const it of itemsFinales) {
           const pid = it.prodId || it.id;
@@ -3306,6 +3325,8 @@ export async function mount(root, state) {
           saldoFavorAplicadoUsd: descuentoReal,
           saldoFavorDejadoAparte: !usarSaldoFavorEnNota && cliFavorFresco > 0.01,
           sobrepagoUsd: sobrepagoGenerado,
+          sobrepagoMetodo,
+          sobrepagoTasaModo,
           esCredito: esCredito && saldoPendienteUsd > 0.01,
           monedaCredito: esCredito && saldoPendienteUsd > 0.01 ? monedaCredito : "USDT",
           diasCredito: esCredito ? diasCredito : 0,
@@ -3338,17 +3359,21 @@ export async function mount(root, state) {
             0,
             Number((cliFavorFresco - descuentoReal + sobrepagoGenerado).toFixed(2))
           );
-          tx.set(
-            doc(refs.clientes(), docCli),
-            {
-              documento: docCli,
-              nombre: nomCli,
-              saldoAFavorUsd: nuevoSaldoFavorCli,
-              ultimoMultiplicador: esModoCalzado ? 1 : factorActual,
-              actualizadoEn: serverTimestamp()
-            },
-            { merge: true }
-          );
+          const payloadCli = {
+            documento: docCli,
+            nombre: nomCli,
+            saldoAFavorUsd: nuevoSaldoFavorCli,
+            ultimoMultiplicador: esModoCalzado ? 1 : factorActual,
+            actualizadoEn: serverTimestamp()
+          };
+          if (sobrepagoGenerado > 0.01) {
+            payloadCli.saldoFavorMetodo = sobrepagoMetodo;
+            payloadCli.saldoFavorTasaModo = sobrepagoTasaModo;
+          } else if (nuevoSaldoFavorCli <= 0.01) {
+            payloadCli.saldoFavorMetodo = "";
+            payloadCli.saldoFavorTasaModo = "";
+          }
+          tx.set(doc(refs.clientes(), docCli), payloadCli, { merge: true });
         }
 
         const stockActualizado = [];
