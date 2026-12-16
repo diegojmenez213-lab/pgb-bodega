@@ -32,6 +32,73 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function parsearNumeroConComa(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  let s = String(raw ?? "").trim().replace(/\s+/g, "");
+  if (!s) return 0;
+  if (s.includes(",")) {
+    const partes = s.split(",");
+    const entera = partes[0].replace(/[^0-9-]/g, "");
+    const dec = (partes[1] || "").replace(/[^0-9]/g, "");
+    const n = parseFloat(`${entera || "0"}.${dec}`);
+    return Number.isFinite(n) ? n : 0;
+  }
+  const entera = s.replace(/[^0-9-]/g, "");
+  const n = parseFloat(entera || "0");
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
+  const num = Number(valor || 0);
+  if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
+    return forzarComa ? "0," : "0";
+  }
+  const redondeado = Math.round(num * 100) / 100;
+  const negativo = redondeado < 0;
+  const absVal = Math.abs(redondeado);
+  const enteraNum = Math.floor(absVal + 1e-9);
+  const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const decRaw = Math.round((absVal - enteraNum) * 100);
+
+  if (decRaw > 0) {
+    const decStr = String(decRaw).padStart(2, "0").replace(/0+$/, "");
+    return `${negativo ? "-" : ""}${enteraFmt},${decStr}`;
+  }
+  if (forzarComa) {
+    return `${negativo ? "-" : ""}${enteraFmt},`;
+  }
+  return `${negativo ? "-" : ""}${enteraFmt}`;
+}
+
+function formatearTextoEnInputConComa(inputEl) {
+  const raw = String(inputEl.value || "").replace(/[^0-9,]/g, "");
+  const primeraComa = raw.indexOf(",");
+  if (primeraComa >= 0) {
+    const parteEntera = raw.slice(0, primeraComa);
+    const parteDecimal = raw.slice(primeraComa + 1).replace(/,/g, "").slice(0, 2);
+    const enteraNum = parseInt(parteEntera || "0", 10) || 0;
+    const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    const texto = `${enteraFmt},${parteDecimal}`;
+    inputEl.value = texto;
+    const num = parsearNumeroConComa(texto);
+    return { valor: num, tieneComa: true, texto };
+  }
+
+  const enteraNum = parseInt(raw || "0", 10) || 0;
+  const texto = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  inputEl.value = texto;
+  return { valor: enteraNum, tieneComa: false, texto };
+}
+
+function fijarCursorAlFinal(inputEl) {
+  requestAnimationFrame(() => {
+    try {
+      const len = inputEl.value.length;
+      inputEl.setSelectionRange(len, len);
+    } catch {}
+  });
+}
+
 function normalizarTexto(txt) {
   return String(txt || "")
     .toLowerCase()
@@ -107,7 +174,7 @@ export async function mount(root, state) {
             <div>
               <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">Presupuesto de Compra ($)</label>
               <div class="flex gap-1.5">
-                <input id="sugPresupuestoUsd" type="number" min="0" step="10" placeholder="Ej: 1500" class="w-full bg-emerald-50/50 border border-emerald-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-extrabold text-slate-900 outline-none focus:border-emerald-700" />
+                <input id="sugPresupuestoUsd" type="text" inputmode="decimal" placeholder="Ej: 1.500" class="w-full bg-emerald-50/50 border border-emerald-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-extrabold text-right text-slate-900 outline-none focus:border-emerald-700" />
                 <button id="btnAplicarPresupuesto" type="button" class="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer shrink-0">
                   Ajustar
                 </button>
@@ -193,6 +260,15 @@ export async function mount(root, state) {
   const presupuestoEl = root.querySelector("#sugPresupuestoUsd");
   const listaEl = root.querySelector("#listaSugerido");
   const btnRecargarEl = root.querySelector("#btnRecargarSug");
+
+  if (presupuestoEl) {
+    presupuestoEl.addEventListener("focus", () => fijarCursorAlFinal(presupuestoEl));
+    presupuestoEl.addEventListener("click", () => fijarCursorAlFinal(presupuestoEl));
+    presupuestoEl.addEventListener("input", () => {
+      if (!presupuestoEl.value.trim()) return;
+      formatearTextoEnInputConComa(presupuestoEl);
+    });
+  }
 
   function poblarSelectorFiltro() {
     if (!root.isConnected) return;
@@ -305,7 +381,7 @@ export async function mount(root, state) {
       const stockPlanta = Math.max(0, Number(p.stockPlanta || 0));
       const plantaSinStock = Boolean(p.plantaSinStock);
       const costoUsd = Math.max(0, Number(p.costoUsd || 0));
-      const precioFijo = Number(p.precioVentaFijoUsd || 0);
+      const precioFijo = Number(p.precioVentaUsdt || p.precioVentaFijoUsd || 0);
       const precioVentaRef = precioFijo > 0 ? precioFijo : Number((costoUsd * fDetal).toFixed(2));
       const gananciaUnitRef = Math.max(0, Number((precioVentaRef - costoUsd).toFixed(2)));
       const capitalCongeladoUsd = Number((stockAlmacen * costoUsd).toFixed(2));
@@ -332,7 +408,7 @@ export async function mount(root, state) {
             pedirNecesario: 0,
             pedirFinal: 0,
             diasStockActual: null,
-            motivo: `Tienes ${stockAlmacen} und sin vender en 30 días ($${capitalCongeladoUsd.toFixed(2)} de capital congelado). No volver a pedir; conviene liquidar o promocionar.`
+            motivo: `Tienes ${stockAlmacen} und sin vender en 30 días ($${formatearMilesComa(capitalCongeladoUsd)} de capital congelado). No volver a pedir; conviene liquidar o promocionar.`
           });
         } else {
           sin_movimiento.push({
@@ -428,7 +504,7 @@ export async function mount(root, state) {
         const tagUrgencia = esQuiebreUrgente
           ? "🚨 Agotado hoy con demanda activa."
           : `Quedan ${stockAlmacen} und (~${diasStockActual} días de cobertura).`;
-        motivo = `${tagUrgencia} Vendiste ${v.vendidos30d} und en 30d (utilidad real: $${v.utilidadUsd30d.toFixed(2)}). Reponer ${pedirNecesario} und cubre ${diasCob}d y proyecta +$${Number((pedirNecesario * gananciaUnitRef).toFixed(2)).toFixed(2)} de ganancia.`;
+        motivo = `${tagUrgencia} Vendiste ${v.vendidos30d} und en 30d (utilidad real: $${formatearMilesComa(v.utilidadUsd30d)}). Reponer ${pedirNecesario} und cubre ${diasCob}d y proyecta +$${formatearMilesComa(pedirNecesario * gananciaUnitRef)} de ganancia.`;
       }
 
       pedir.push({
@@ -498,14 +574,14 @@ export async function mount(root, state) {
         notasValidas30d === 0
           ? `Aún no hay ventas válidas registradas en los últimos 30 días. Cuando factures notas en Caja, aquí verás automáticamente qué reponer y cuánto invertir.`
           : `Se analizaron <strong>${notasValidas30d} nota(s) válida(s)</strong> de los últimos 30 días (${totalVendidosGrupo} und vendidas ${ambitoTxt}) para proyectar <strong>${diasCob} días</strong> de inventario. ` +
-            `Se sugiere pedir <strong>${pedir.length} producto(s)</strong> (${totalUndPedir} und por <strong>$${inversionEstimadaUsd.toFixed(2)}</strong> costo)` +
+            `Se sugiere pedir <strong>${pedir.length} producto(s)</strong> (${totalUndPedir} und por <strong>$${formatearMilesComa(inversionEstimadaUsd)}</strong> costo)` +
             (agotados_planta.length ? `, hay <strong>${agotados_planta.length} producto(s) agotados en Planta</strong>` : "") +
             (top1 ? ` y tu mayor rotación es <strong>${escaparHtml(top1.codigo)}</strong> (${top1.vendidos30d} und).` : ".");
 
       root.querySelector("#kpiGridSug").innerHTML = `
         <div class="bg-white rounded-xl border border-slate-200 p-2.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión Est. Pedido</div>
-          <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${inversionEstimadaUsd.toFixed(2)}</div>
+          <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${formatearMilesComa(inversionEstimadaUsd)}</div>
         </div>
         <div class="bg-white rounded-xl border border-slate-200 p-2.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Unidades a Pedir</div>
@@ -533,24 +609,24 @@ export async function mount(root, state) {
       root.querySelector("#txtExplicacionSug").innerHTML =
         notasValidas30d === 0
           ? `Aún no hay ventas válidas registradas en los últimos 30 días. En cuanto factures en Caja, el sistema te dirá exactamente en qué modelos y tallas conviene reinvertir tu capital.`
-          : `Con base en <strong>${notasValidas30d} venta(s)</strong> (${totalVendidosGrupo} und) de los últimos 30 días para cubrir <strong>${diasCob} días</strong>: conviene invertir <strong>$${inversionEstimadaUsd.toFixed(2)}</strong> en <strong>${totalUndPedir} und</strong> (ganancia proyectada: <strong class="text-emerald-700">+$${gananciaProyPedidoUsd.toFixed(2)}</strong>). ` +
+          : `Con base en <strong>${notasValidas30d} venta(s)</strong> (${totalVendidosGrupo} und) de los últimos 30 días para cubrir <strong>${diasCob} días</strong>: conviene invertir <strong>$${formatearMilesComa(inversionEstimadaUsd)}</strong> en <strong>${totalUndPedir} und</strong> (ganancia proyectada: <strong class="text-emerald-700">+$${formatearMilesComa(gananciaProyPedidoUsd)}</strong>). ` +
             (totalCapitalEstancadoUsd > 0
-              ? `Tienes <strong class="text-rose-700">$${totalCapitalEstancadoUsd.toFixed(2)} congelados</strong> en ${estancado.length} variante(s) sin movimiento — evita recomprar esos modelos hasta rotarlos.`
+              ? `Tienes <strong class="text-rose-700">$${formatearMilesComa(totalCapitalEstancadoUsd)} congelados</strong> en ${estancado.length} variante(s) sin movimiento — evita recomprar esos modelos hasta rotarlos.`
               : "") +
             (top1 ? ` Mayor rotación: <strong>${escaparHtml(topLabel)}</strong> (${top1.vendidos30d} und).` : "");
 
       root.querySelector("#kpiGridSug").innerHTML = `
         <div class="bg-white rounded-xl border border-slate-200 p-2.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión del Pedido</div>
-          <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${inversionEstimadaUsd.toFixed(2)}</div>
+          <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${formatearMilesComa(inversionEstimadaUsd)}</div>
         </div>
         <div class="bg-white rounded-xl border border-emerald-200 p-2.5">
           <div class="text-[10px] font-extrabold uppercase text-emerald-700">Ganancia Proyectada</div>
-          <div class="font-mono-ve text-sm font-extrabold text-emerald-700">+$${gananciaProyPedidoUsd.toFixed(2)}</div>
+          <div class="font-mono-ve text-sm font-extrabold text-emerald-700">+$${formatearMilesComa(gananciaProyPedidoUsd)}</div>
         </div>
         <div class="bg-white rounded-xl border border-rose-200 p-2.5">
           <div class="text-[10px] font-extrabold uppercase text-rose-700">Capital Estancado (30d)</div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700">$${totalCapitalEstancadoUsd.toFixed(2)}</div>
+          <div class="font-mono-ve text-sm font-extrabold text-rose-700">$${formatearMilesComa(totalCapitalEstancadoUsd)}</div>
         </div>
         <div class="bg-white rounded-xl border border-slate-200 p-2.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Unidades a Pedir</div>
@@ -625,7 +701,7 @@ export async function mount(root, state) {
         ? `
           <div class="text-right px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200">
             <div class="text-[9px] font-extrabold uppercase text-rose-700">Congelado</div>
-            <div class="font-mono-ve text-xs font-extrabold text-rose-800">$${Number(it.capitalCongeladoUsd || 0).toFixed(2)}</div>
+            <div class="font-mono-ve text-xs font-extrabold text-rose-800">$${formatearMilesComa(it.capitalCongeladoUsd)}</div>
           </div>
         `
         : "";
@@ -640,8 +716,8 @@ export async function mount(root, state) {
                 ${it.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(it.colorProducto)}</span>` : ""}
                 ${usaDobleInventario && it.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(it.proveedor)}</span>` : ""}
                 ${!usaDobleInventario && it.categoria && it.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(it.categoria)}</span>` : ""}
-                <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${it.costoUsd.toFixed(2)}</span>
-                ${!usaDobleInventario ? `<span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">Venta: $${it.precioVentaRef.toFixed(2)}</span>` : ""}
+                <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${formatearMilesComa(it.costoUsd)}</span>
+                ${!usaDobleInventario ? `<span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">Venta: $${formatearMilesComa(it.precioVentaRef)}</span>` : ""}
                 ${it.vendidos30d > 0 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">Vendidos 30d: ${it.vendidos30d}</span>` : ""}
               </div>
               <div class="text-xs font-bold text-slate-800 mt-0.5">${escaparHtml(it.descripcion || "")}</div>
@@ -670,8 +746,8 @@ export async function mount(root, state) {
                 </div>
                 <div class="text-right min-w-[74px]">
                   <div class="text-[9px] font-extrabold uppercase text-slate-400">Inversión</div>
-                  <div class="txt-sub-pedir font-mono-ve text-xs font-extrabold text-slate-950">$${Number(it.subtotalUsd || 0).toFixed(2)}</div>
-                  ${!usaDobleInventario ? `<div class="txt-gan-pedir font-mono-ve text-[10px] font-bold text-emerald-700">+$${Number(it.gananciaProyectadaUsd || 0).toFixed(2)}</div>` : ""}
+                  <div class="txt-sub-pedir font-mono-ve text-xs font-extrabold text-slate-950">$${formatearMilesComa(it.subtotalUsd)}</div>
+                  ${!usaDobleInventario ? `<div class="txt-gan-pedir font-mono-ve text-[10px] font-bold text-emerald-700">+$${formatearMilesComa(it.gananciaProyectadaUsd)}</div>` : ""}
                 </div>
               ` : ""}
             </div>
@@ -691,9 +767,9 @@ export async function mount(root, state) {
 
   if (!usaDobleInventario) {
     root.querySelector("#btnAplicarPresupuesto")?.addEventListener("click", () => {
-      const maxPresupuesto = Number(parseFloat(presupuestoEl?.value || "0") || 0);
+      const maxPresupuesto = parsearNumeroConComa(presupuestoEl?.value);
       if (maxPresupuesto <= 0) {
-        return alert("Ingresa un presupuesto en USD mayor a 0 (ej. 1500).");
+        return alert("Ingresa un presupuesto en USD mayor a 0 (ej. 1.500).");
       }
 
       cantPedirManual.clear();
@@ -725,7 +801,7 @@ export async function mount(root, state) {
       }
 
       const invertido = Number((maxPresupuesto - restante).toFixed(2));
-      presupuestoAplicadoInfo = `💰 Presupuesto de $${maxPresupuesto.toFixed(2)} distribuido: $${invertido.toFixed(2)} en ${totalProdsAsig} variante(s) (${totalUndsAsig} und) priorizando mayor ganancia y urgencia.`;
+      presupuestoAplicadoInfo = `💰 Presupuesto de $${formatearMilesComa(maxPresupuesto)} distribuido: $${formatearMilesComa(invertido)} en ${totalProdsAsig} variante(s) (${totalUndsAsig} und) priorizando mayor ganancia y urgencia.`;
       tabActiva = "pedir";
       recalcularYRenderizar();
     });
@@ -752,9 +828,9 @@ export async function mount(root, state) {
         item.subtotalUsd = Number((val * item.costoUsd).toFixed(2));
         item.gananciaProyectadaUsd = Number((val * item.gananciaUnitRef).toFixed(2));
         const subEl = card.querySelector(".txt-sub-pedir");
-        if (subEl) subEl.textContent = `$${item.subtotalUsd.toFixed(2)}`;
+        if (subEl) subEl.textContent = `$${formatearMilesComa(item.subtotalUsd)}`;
         const ganEl = card.querySelector(".txt-gan-pedir");
-        if (ganEl) ganEl.textContent = `+$${item.gananciaProyectadaUsd.toFixed(2)}`;
+        if (ganEl) ganEl.textContent = `+$${formatearMilesComa(item.gananciaProyectadaUsd)}`;
       }
       calcularAnalisis();
     }
@@ -924,17 +1000,21 @@ export async function mount(root, state) {
 
     try {
       const hace31Dias = Date.now() - DIAS_31_MS;
-      const [listaCat, snapNotas] = await Promise.all([
+      const [listaCat, listaNotasRaw] = await Promise.all([
         typeof state.obtenerCatalogo === "function"
           ? state.obtenerCatalogo({ forzar })
           : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-        getDocs(query(refs.notasEntrega(), where("creadoTs", ">=", hace31Dias)))
+        typeof state.obtenerNotas === "function"
+          ? state.obtenerNotas({ forzar })
+          : getDocs(query(refs.notasEntrega(), where("creadoTs", ">=", hace31Dias))).then((s) =>
+              s.docs.map((d) => ({ id: d.id, ...d.data() }))
+            )
       ]);
 
       if (!root.isConnected) return;
 
       catalogo = listaCat;
-      notas = snapNotas.docs.map((d) => ({ id: d.id, ...d.data() }));
+      notas = listaNotasRaw.filter((n) => obtenerTsNota(n) >= hace31Dias);
       cantPedirManual.clear();
       presupuestoAplicadoInfo = "";
       poblarSelectorFiltro();
