@@ -564,11 +564,13 @@ export async function mount(root, state) {
   let catalogo = [];
   let gastos = [];
   let cierres = [];
+  let clientes = [];
 
   let notaEnEdicion = null;
   let itemsEdicion = [];
   let pagosEdicion = [];
   let modoExcedenteEdit = "vuelto";
+  let nombreEditadoManualEnModal = false;
   let guardandoEdicion = false;
   let notaEnvioActivo = null;
   let envTipoDraft = "nacional";
@@ -595,6 +597,26 @@ export async function mount(root, state) {
     const esCre = root.querySelector("#editCondicion").value === "credito";
     const wrapDias = root.querySelector("#wrapEditDiasCredito");
     if (wrapDias) wrapDias.classList.toggle("hidden", !esCre);
+  }
+
+  function buscarClientePorDocumentoFlexible(rawDoc) {
+    const limpio = String(rawDoc || "").trim().toUpperCase();
+    if (!limpio) return null;
+    const norm = normalizarIdVE(limpio);
+    const soloDigitos = limpio.replace(/\D/g, "");
+
+    return (
+      clientes.find((c) => {
+        const cid = String(c.id || "").trim().toUpperCase();
+        const cdoc = String(c.documento || "").trim().toUpperCase();
+        const cNorm = normalizarIdVE(cid || cdoc);
+        if (norm && (cid === norm || cdoc === norm || cNorm === norm)) return true;
+        if (soloDigitos.length >= 6 && (cid.replace(/\D/g, "") === soloDigitos || cdoc.replace(/\D/g, "") === soloDigitos)) {
+          return true;
+        }
+        return false;
+      }) || null
+    );
   }
 
   function actualizarEtiquetasRangoUI() {
@@ -1089,6 +1111,7 @@ export async function mount(root, state) {
       ? n.pagos.map((p) => ({ ...p }))
       : [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
     modoExcedenteEdit = Number(n.sobrepagoUsd || 0) > 0.01 ? "favor" : "vuelto";
+    nombreEditadoManualEnModal = false;
 
     const docActual = n.cliente?.documento && n.cliente.documento !== "V-00000000" ? n.cliente.documento : "";
     const nomActual = n.cliente?.nombre && n.cliente.nombre !== "Consumidor Final" ? n.cliente.nombre : "";
@@ -1110,6 +1133,7 @@ export async function mount(root, state) {
     itemsEdicion = [];
     pagosEdicion = [];
     modoExcedenteEdit = "vuelto";
+    nombreEditadoManualEnModal = false;
     root.querySelector("#panelEditarNota").classList.add("hidden");
   }
 
@@ -1118,7 +1142,19 @@ export async function mount(root, state) {
     actualizarVisibilidadDiasCreditoEdit();
     calcularResumenEdicion();
   });
-  root.querySelector("#editCliDoc").addEventListener("input", calcularResumenEdicion);
+
+  root.querySelector("#editCliNom").addEventListener("input", () => {
+    nombreEditadoManualEnModal = true;
+  });
+
+  root.querySelector("#editCliDoc").addEventListener("input", (e) => {
+    const inpNom = root.querySelector("#editCliNom");
+    const cli = buscarClientePorDocumentoFlexible(e.target.value);
+    if (cli && cli.nombre && (!nombreEditadoManualEnModal || !inpNom.value.trim())) {
+      inpNom.value = cli.nombre;
+    }
+    calcularResumenEdicion();
+  });
 
   root.querySelector("#listaItemsEditar").addEventListener("focusin", (e) => {
     if (e.target.classList.contains("inp-eprec")) fijarCursorAlFinal(e.target);
@@ -2250,17 +2286,19 @@ export async function mount(root, state) {
   });
 
   async function cargarDatos(forzar = false) {
-    const [listaNotas, listaCat, listaGastos, listaCierres] = await Promise.all([
+    const [listaNotas, listaCat, listaGastos, listaCierres, listaClientes] = await Promise.all([
       typeof state.obtenerNotas === "function" ? state.obtenerNotas({ forzar }) : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       typeof state.obtenerCatalogo === "function" ? state.obtenerCatalogo({ forzar }) : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       typeof state.obtenerGastos === "function" ? state.obtenerGastos({ forzar }) : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      typeof state.obtenerCierres === "function" ? state.obtenerCierres({ forzar }) : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+      typeof state.obtenerCierres === "function" ? state.obtenerCierres({ forzar }) : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      typeof state.obtenerClientes === "function" ? state.obtenerClientes({ forzar }) : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
     ]);
     if (!root.isConnected) return;
     notas = [...listaNotas].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
     catalogo = listaCat;
     gastos = [...listaGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
     cierres = [...listaCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+    clientes = Array.isArray(listaClientes) ? listaClientes : [];
     if (notaCapturesActiva) {
       const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
       if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
@@ -2271,12 +2309,13 @@ export async function mount(root, state) {
   root.querySelector("#btnRecargarArchivo").addEventListener("click", () => cargarDatos(true));
 
   const unsubLive = typeof state.suscribir === "function"
-    ? state.suscribir(["notasEntrega", "catalogo", "gastosCaja", "cierresCaja", "empresa"], () => {
+    ? state.suscribir(["notasEntrega", "catalogo", "gastosCaja", "cierresCaja", "clientes", "empresa"], () => {
         if (!root.isConnected) return;
         notas = [...(state.live?.notasEntrega || notas)].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
         catalogo = state.live?.catalogo || catalogo;
         gastos = [...(state.live?.gastosCaja || gastos)].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
         cierres = [...(state.live?.cierresCaja || cierres)].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+        clientes = state.live?.clientes || clientes;
         if (notaCapturesActiva) {
           const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
           if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
