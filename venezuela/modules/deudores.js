@@ -200,11 +200,12 @@ function convertirMontoDeudaABs(montoDeuda, monedaDeuda, tasas) {
   return Number((val * tasaDest).toFixed(2));
 }
 
-function convertirBsAUsdReferencia(bsPuente, tasas) {
+function convertirBsAUsdtReferencia(bsPuente, tasas) {
   const bs = Math.max(0, Number(bsPuente || 0));
-  const tasaRef = Number(tasas.bcvActiva || tasas.usdtActiva || 0);
-  if (tasaRef <= 0) return 0;
-  return Number((bs / tasaRef).toFixed(2));
+  const tUsdt = Number(tasas.usdtActiva || 0);
+  if (tUsdt > 0) return Number((bs / tUsdt).toFixed(2));
+  const tRef = Number(tasas.bcvActiva || 0);
+  return tRef > 0 ? Number((bs / tRef).toFixed(2)) : 0;
 }
 
 function convertirSaldoFavorAMonedaDeuda(montoFavor, monedaDeuda, tasas, origenFavorModo = "BCV") {
@@ -266,12 +267,11 @@ function calcularConversionPuente(montoIngresado, metodo, monedaDeuda, tasas) {
     descuentoDeuda = Number(val.toFixed(2));
   }
 
-  // En caja, $10 entregados en Efectivo USD, Zelle o Binance USDT entran como $10 exactos (sin inflarlos dividiendo entre BCV)
   let equivalenteUsd = 0;
   if (!esMetodoBs(metodo) && !esMetodoEur(metodo)) {
     equivalenteUsd = Number(val.toFixed(2));
   } else if (bsPuente > 0) {
-    equivalenteUsd = convertirBsAUsdReferencia(bsPuente, tasas);
+    equivalenteUsd = convertirBsAUsdtReferencia(bsPuente, tasas);
   } else {
     equivalenteUsd = Number(val.toFixed(2));
   }
@@ -393,7 +393,7 @@ export async function mount(root, state) {
         </div>
         <div class="flex flex-wrap gap-2 text-xs font-extrabold">
           <div class="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-mono-ve">
-            Total por Cobrar: <span id="sumTotalDeudaUsd">$0</span>
+            Total por Cobrar: <span id="sumTotalDeudaUsd">0 USDT</span>
           </div>
           <div id="pillPorVencer" class="hidden px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 font-mono-ve">
             Por vencer ≤3d: <span id="sumPorVencer">0</span>
@@ -492,9 +492,11 @@ export async function mount(root, state) {
       g.saldosPorMoneda[monCred] = Number(((g.saldosPorMoneda[monCred] || 0) + saldo).toFixed(2));
 
       const bsNota = convertirMontoDeudaABs(saldo, monCred, tasas);
-      const usdRefNota = bsNota > 0 ? convertirBsAUsdReferencia(bsNota, tasas) : saldo;
+      const usdtRefNota = monCred === "USDT"
+        ? Number(saldo.toFixed(2))
+        : (bsNota > 0 ? convertirBsAUsdtReferencia(bsNota, tasas) : Number(saldo.toFixed(2)));
       g.totalSaldoBs = Number((g.totalSaldoBs + bsNota).toFixed(2));
-      g.totalSaldoUsd = Number((g.totalSaldoUsd + usdRefNota).toFixed(2));
+      g.totalSaldoUsd = Number((g.totalSaldoUsd + usdtRefNota).toFixed(2));
 
       g.maxDias = Math.max(g.maxDias, dias);
       if (porVencer) g.tienePorVencer = true;
@@ -526,14 +528,15 @@ export async function mount(root, state) {
     const usdt = Number(g.saldosPorMoneda?.USDT || 0);
     const usdBcv = Number(g.saldosPorMoneda?.USD_BCV || 0);
     const eurBcv = Number(g.saldosPorMoneda?.EUR_BCV || 0);
-    if (usdt > 0.01) partes.push(`$${formatearMilesComa(usdt)} USDT`);
+    if (usdt > 0.01) partes.push(`${formatearMilesComa(usdt)} USDT`);
     if (usdBcv > 0.01) partes.push(`$${formatearMilesComa(usdBcv)} BCV`);
     if (eurBcv > 0.01) partes.push(`€${formatearMilesComa(eurBcv)}`);
     if (partes.length === 1) {
       if (eurBcv > 0.01) return `€${formatearMilesComa(eurBcv)}`;
-      return `$${formatearMilesComa(usdt + usdBcv)}`;
+      if (usdt > 0.01) return `${formatearMilesComa(usdt)} USDT`;
+      return `$${formatearMilesComa(usdBcv)}`;
     }
-    return partes.join(" + ") || `$${formatearMilesComa(g.totalSaldoUsd)}`;
+    return partes.join(" + ") || `${formatearMilesComa(g.totalSaldoUsd)} USDT`;
   }
 
   function actualizarPreviewFila(rowEl, monedaDeuda) {
@@ -617,7 +620,7 @@ export async function mount(root, state) {
     const cntVencidas = gruposDeudores.filter((g) => g.tieneVencida).length;
     const cntCriticos30 = gruposDeudores.filter((g) => g.tieneMas30).length;
 
-    root.querySelector("#sumTotalDeudaUsd").textContent = `$${formatearMilesComa(totalCartera)}`;
+    root.querySelector("#sumTotalDeudaUsd").textContent = `${formatearMilesComa(totalCartera)} USDT`;
 
     const pPv = root.querySelector("#pillPorVencer");
     if (cntPorVencer > 0) { pPv.classList.remove("hidden"); root.querySelector("#sumPorVencer").textContent = String(cntPorVencer); }
@@ -816,7 +819,7 @@ export async function mount(root, state) {
                     ${abonos.length
                       ? abonos.map((ab) => {
                         const eqTxt = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
-                          ? ` • ~$${formatearMilesComa(ab.montoUsdEquivalente)} USD`
+                          ? ` • ~${formatearMilesComa(ab.montoUsdEquivalente)} USDT`
                           : "";
                         const tasaTxt = Number(ab.tasaUsdtUsada || 0) > 0
                           ? ` • Tasa USDT: ${formatearMilesComa(ab.tasaUsdtUsada)}`
@@ -959,7 +962,7 @@ export async function mount(root, state) {
           } else if (esMetodoEur(metodo) && monCred === "EUR_BCV") {
             sobrepagoUsdRef = sobrepagoEnMoneda;
           } else {
-            sobrepagoUsdRef = convertirBsAUsdReferencia(convertirMontoDeudaABs(sobrepagoEnMoneda, monCred, tasas), tasas);
+            sobrepagoUsdRef = convertirBsAUsdtReferencia(convertirMontoDeudaABs(sobrepagoEnMoneda, monCred, tasas), tasas);
           }
         }
         const nuevoSaldo = Math.max(0, Number((saldoActual - abonoAplicadoANota).toFixed(2)));
@@ -1144,7 +1147,7 @@ export async function mount(root, state) {
           );
           const aplicadoUsdEquiv = esDivisaUsd
             ? Number((convInicial.equivalenteUsd * (bsAplicadoNota / bsTotalEntregado)).toFixed(2))
-            : convertirBsAUsdReferencia(bsAplicadoNota, tasas);
+            : convertirBsAUsdtReferencia(bsAplicadoNota, tasas);
 
           bsRestante = Number((bsRestante - bsAplicadoNota).toFixed(2));
           let bsTotalRegistroNota = bsAplicadoNota;
@@ -1152,7 +1155,7 @@ export async function mount(root, state) {
           if (esUltima && bsRestante > 0.5) {
             sobrepagoFavorUsd = esDivisaUsd
               ? Number((convInicial.equivalenteUsd * (bsRestante / bsTotalEntregado)).toFixed(2))
-              : convertirBsAUsdReferencia(bsRestante, tasas);
+              : convertirBsAUsdtReferencia(bsRestante, tasas);
             bsTotalRegistroNota = Number((bsAplicadoNota + bsRestante).toFixed(2));
             bsRestante = 0;
           }
