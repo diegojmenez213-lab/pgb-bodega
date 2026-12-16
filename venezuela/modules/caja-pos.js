@@ -1630,39 +1630,70 @@ export async function mount(root, state) {
     const descuento = montoDescuentoFavorActual();
     const objetivo = montoObjetivoHoy();
 
+    const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
+    const usdt = Number(tasas.usdtActiva || tasas.usdt || 0);
+    const eur = Number(tasas.eurActiva || tasas.eur || 0);
+
     const filaSubProd = root.querySelector("#filaSubtotalProductos");
     const filaEnvio = root.querySelector("#filaCargoEnvio");
     if (envioUsd > 0.005) {
       filaSubProd.classList.remove("hidden");
       filaEnvio.classList.remove("hidden");
-      root.querySelector("#posSubtotalProdUsd").textContent = `$${subProd.toFixed(2)}`;
+      root.querySelector("#posSubtotalProdUsd").textContent = `${tarifaVentaModo === "EUR" ? "€" : "$"}${subProd.toFixed(2)}`;
       root.querySelector("#lblCargoEnvio").textContent = tipoEntrega === "delivery"
         ? "Delivery local"
         : `Flete ${agenciaNacional}`;
-      root.querySelector("#posCargoEnvioUsd").textContent = `+$${envioUsd.toFixed(2)}`;
+      root.querySelector("#posCargoEnvioUsd").textContent = `+${tarifaVentaModo === "EUR" ? "€" : "$"}${envioUsd.toFixed(2)}`;
     } else {
       filaSubProd.classList.add("hidden");
       filaEnvio.classList.add("hidden");
     }
 
     const lblBcv = root.querySelector("#lblTasaBcvPos");
-    if (lblBcv) lblBcv.textContent = tasas.etiquetaBcv || "BCV Hoy";
-
     const lblTotalPrincipal = root.querySelector("#lblTotalPrincipal");
-    if (lblTotalPrincipal) {
-      if (tarifaVentaModo === "BCV") lblTotalPrincipal.textContent = `TOTAL (${tasas.etiquetaBcv || "BCV"})`;
-      else if (tarifaVentaModo === "EUR") lblTotalPrincipal.textContent = "TOTAL EUR BCV";
-      else lblTotalPrincipal.textContent = "TOTAL USD (USDT)";
+
+    let totalBsCalculado = 0;
+    let refUsdtCalculado = 0;
+    let refEurCalculado = 0;
+
+    if (tarifaVentaModo === "EUR") {
+      if (lblBcv) lblBcv.textContent = "EUR";
+      if (lblTotalPrincipal) lblTotalPrincipal.textContent = "TOTAL EUR (+5)";
+      root.querySelector("#posTotalUsd").textContent = `€${total.toFixed(2)}`;
+      totalBsCalculado = eur > 0 ? Number((total * eur).toFixed(2)) : 0;
+      refEurCalculado = Number(total.toFixed(2));
+      refUsdtCalculado = (totalBsCalculado > 0 && usdt > 0)
+        ? Number((totalBsCalculado / usdt).toFixed(2))
+        : Number(total.toFixed(2));
+    } else if (tarifaVentaModo === "BCV") {
+      if (lblBcv) lblBcv.textContent = tasas.etiquetaBcv || "BCV Hoy";
+      if (lblTotalPrincipal) lblTotalPrincipal.textContent = `TOTAL (${tasas.etiquetaBcv || "BCV"})`;
+      root.querySelector("#posTotalUsd").textContent = `$${total.toFixed(2)}`;
+      totalBsCalculado = bcv > 0 ? Number((total * bcv).toFixed(2)) : 0;
+      refUsdtCalculado = (totalBsCalculado > 0 && usdt > 0)
+        ? Number((totalBsCalculado / usdt).toFixed(2))
+        : Number(total.toFixed(2));
+      refEurCalculado = (totalBsCalculado > 0 && eur > 0)
+        ? Number((totalBsCalculado / eur).toFixed(2))
+        : 0;
+    } else {
+      if (lblBcv) lblBcv.textContent = tasas.etiquetaBcv || "BCV Hoy";
+      if (lblTotalPrincipal) lblTotalPrincipal.textContent = "TOTAL USD (USDT)";
+      root.querySelector("#posTotalUsd").textContent = `$${total.toFixed(2)}`;
+      totalBsCalculado = bcv > 0 ? Number((total * bcv).toFixed(2)) : 0;
+      refUsdtCalculado = Number(total.toFixed(2));
+      refEurCalculado = (totalBsCalculado > 0 && eur > 0)
+        ? Number((totalBsCalculado / eur).toFixed(2))
+        : 0;
     }
 
-    root.querySelector("#posTotalUsd").textContent = tarifaVentaModo === "EUR"
-      ? `€${total.toFixed(2)}`
-      : `$${total.toFixed(2)}`;
-
-    const tasaParaBs = tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.bcvActiva;
-    root.querySelector("#posTotalBs").textContent = tasaParaBs ? `Bs. ${(total * tasaParaBs).toFixed(2)}` : "Bs. --";
-    root.querySelector("#posTotalUsdt").textContent = convertirUsdAMoneda(total, "USDT", tasas).texto;
-    root.querySelector("#posTotalEur").textContent = convertirUsdAMoneda(total, "EUR", tasas).texto;
+    root.querySelector("#posTotalBs").textContent = (tarifaVentaModo === "EUR" ? eur > 0 : bcv > 0)
+      ? `Bs. ${totalBsCalculado.toFixed(2)}`
+      : "Bs. --";
+    root.querySelector("#posTotalUsdt").textContent = `${refUsdtCalculado.toFixed(2)} USDT`;
+    root.querySelector("#posTotalEur").textContent = (tarifaVentaModo === "EUR" || (totalBsCalculado > 0 && eur > 0))
+      ? `€ ${refEurCalculado.toFixed(2)}`
+      : "€ --";
 
     const filaDesc = root.querySelector("#filaDescuentoFavor");
     const filaNeto = root.querySelector("#filaNetoPagar");
@@ -1690,8 +1721,8 @@ export async function mount(root, state) {
     if (excedente > 0.01) {
       panelVuelto.classList.remove("hidden");
       root.querySelector("#posVueltoUsd").textContent = `$${excedente.toFixed(2)}`;
-      root.querySelector("#posVueltoBs").textContent = tasas.bcvActiva
-        ? `Bs. ${(excedente * tasas.bcvActiva).toFixed(2)} (${tasas.etiquetaBcv})`
+      root.querySelector("#posVueltoBs").textContent = bcv > 0
+        ? `Bs. ${(excedente * bcv).toFixed(2)} (${tasas.etiquetaBcv || "BCV Hoy"})`
         : "Bs. --";
       actualizarBotonesExcedente();
     } else {
@@ -1816,7 +1847,6 @@ export async function mount(root, state) {
     });
   }
 
-  // Solo asigna el restante actual al método recién agregado; nunca divide ni altera otros métodos ya puestos
   root.querySelector("#selectorBotonesPago").addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-met-toggle");
     if (!btn) return;
@@ -2013,7 +2043,6 @@ export async function mount(root, state) {
     renderTotalesYRestante(tasas);
   }
 
-  // Actualiza totales y restante sin tocar los montos ya ingresados en otros métodos
   function recalcularYRenderPagos(preserveFocus = false) {
     if (preserveFocus) {
       sincronizarValoresEnDomSinDestruirFoco();
