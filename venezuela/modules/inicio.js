@@ -39,6 +39,33 @@ function fmtUsd(n) {
   return `$${formatearMilesComa(n)}`;
 }
 
+function getTasaActiva(state) {
+  const t = state.tasas || {};
+  const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
+  return {
+    ...t,
+    bcvActiva: Number(bcv || 0),
+    usdtActiva: Number(t.usdt || 0),
+    eurActiva: Number(t.eur || 0)
+  };
+}
+
+function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
+  const val = Math.max(0, Number(saldo || 0));
+  if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
+  const tUsdt = Number(tasas.usdtActiva || 0);
+  if (tUsdt <= 0) return Number(val.toFixed(2));
+  if (monedaDeuda === "EUR_BCV") {
+    const tEur = Number(tasas.eurActiva || 0);
+    return tEur > 0 ? Number(((val * tEur) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+  }
+  if (monedaDeuda === "USD_BCV") {
+    const tBcv = Number(tasas.bcvActiva || 0);
+    return tBcv > 0 ? Number(((val * tBcv) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+  }
+  return Number(val.toFixed(2));
+}
+
 function esGastoCajaOperativa(g) {
   if (!g) return true;
   if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
@@ -113,6 +140,10 @@ export async function mount(root, state) {
   );
   const nombreEmpresa = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Central";
   const semanaInicial = obtenerDatosSemanaCaracas();
+
+  let cacheCatalogo = [];
+  let cacheNotas = [];
+  let cacheGastos = [];
 
   root.innerHTML = `
     <div id="inicioWrap" class="space-y-6 max-w-7xl mx-auto pb-6">
@@ -449,7 +480,12 @@ export async function mount(root, state) {
 
   function pintarDashboardConDatos(catalogo = [], notas = [], gastos = []) {
     if (!root.isConnected) return;
+    cacheCatalogo = catalogo;
+    cacheNotas = notas;
+    cacheGastos = gastos;
+
     const semana = obtenerDatosSemanaCaracas();
+    const tasas = getTasaActiva(state);
     const mapaDias = new Map(semana.dias.map((d) => [d.iso, { ...d, totalUsd: 0, cantidadVentas: 0 }]));
 
     const nomEmpActual = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Central";
@@ -466,7 +502,7 @@ export async function mount(root, state) {
     let hoyNotas = 0;
     let semanaTotal = 0;
     let sinComprobante = 0;
-    let carteraActivaUsd = 0;
+    let carteraActivaUsdt = 0;
     let vencidas30 = 0;
     const ahora = Date.now();
 
@@ -478,7 +514,9 @@ export async function mount(root, state) {
       const saldoPend = Number(n.saldoPendienteUsd ?? (n.esCredito ? total : 0) ?? 0);
 
       if (saldoPend > 0.01) {
-        carteraActivaUsd += saldoPend;
+        carteraActivaUsdt = Number(
+          (carteraActivaUsdt + convertirSaldoAUsdt(saldoPend, n.monedaCredito || "USDT", tasas)).toFixed(2)
+        );
         const baseTs = Number(n.creadoTs || 0);
         const dias = baseTs ? (ahora - baseTs) / 86400000 : 0;
         if (dias >= 30 || (n.venceTs && ahora > n.venceTs && dias >= 30)) {
@@ -545,8 +583,8 @@ export async function mount(root, state) {
 
     root.querySelector("#subCardVentasHoy").textContent = `${hoyNotas} venta(s) • ${fmtUsd(hoyTotal)}`;
     root.querySelector("#subCardInventario").textContent = `${catalogo.length} ítems • ${unidadesTotales} und`;
-    root.querySelector("#subCardDeudores").textContent = carteraActivaUsd > 0.01
-      ? `${fmtUsd(carteraActivaUsd)} por cobrar${vencidas30 > 0 ? ` (${vencidas30} +30d)` : ""}`
+    root.querySelector("#subCardDeudores").textContent = carteraActivaUsdt > 0.01
+      ? `${formatearMilesComa(carteraActivaUsdt)} USDT por cobrar${vencidas30 > 0 ? ` (${vencidas30} +30d)` : ""}`
       : "Cartera al día";
 
     renderGraficaSemanal(diasActualizados);
@@ -586,6 +624,12 @@ export async function mount(root, state) {
 
   root.querySelector("#btnRefrescarInicio")?.addEventListener("click", () => cargarDashboard(true));
 
+  const onTasaChanged = () => {
+    if (!root.isConnected) return;
+    pintarDashboardConDatos(cacheCatalogo, cacheNotas, cacheGastos);
+  };
+  window.addEventListener("ve-tasa-changed", onTasaChanged);
+
   const unsubLive = typeof state.suscribir === "function"
     ? state.suscribir(["catalogo", "notasEntrega", "gastosCaja", "empresa"], () => {
         if (!root.isConnected) return;
@@ -601,5 +645,6 @@ export async function mount(root, state) {
 
   return () => {
     if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
   };
 }
