@@ -995,10 +995,12 @@ export async function mount(root, state) {
     );
     const cargoEnvioFijo = Number(notaEnEdicion?.montoEnvioUsd || 0);
     const totalUsd = Number((subtotalProdUsd + cargoEnvioFijo).toFixed(2));
+    const docAnterior = normalizarIdVE(notaEnEdicion?.cliente?.documento || "");
     const docCli = normalizarIdVE(root.querySelector("#editCliDoc")?.value || notaEnEdicion?.cliente?.documento || "");
     const esClienteReal = Boolean(docCli && docCli !== "V-00000000");
+    const mismoCliente = Boolean(esClienteReal && docCli === docAnterior);
     const descFavorPrevio = Number(notaEnEdicion?.saldoFavorAplicadoUsd || 0);
-    const descFavorNuevo = esClienteReal ? Math.min(descFavorPrevio, totalUsd) : 0;
+    const descFavorNuevo = mismoCliente ? Math.min(descFavorPrevio, totalUsd) : 0;
     const objetivoHoy = Math.max(0, Number((totalUsd - descFavorNuevo).toFixed(2)));
     const pagadoHoy = Number(pagosEdicion.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0).toFixed(2));
     const restante = Math.max(0, Number((objetivoHoy - pagadoHoy).toFixed(2)));
@@ -1009,6 +1011,7 @@ export async function mount(root, state) {
     const partesMeta = [];
     if (cargoEnvioFijo > 0.005) partesMeta.push(`Incluye envío: $${formatearMilesComa(cargoEnvioFijo)}`);
     if (descFavorNuevo > 0.01) partesMeta.push(`Saldo a favor: -$${formatearMilesComa(descFavorNuevo)} • Neto: $${formatearMilesComa(objetivoHoy)}`);
+    else if (descFavorPrevio > 0.01 && !mismoCliente) partesMeta.push("Al cambiar de cliente se devuelve el saldo a favor previo al cliente original.");
     root.querySelector("#editNetoMeta").textContent = partesMeta.join(" • ");
 
     root.querySelector("#editLblRestante").textContent = esCre ? "Quedará a crédito:" : "Restante por cubrir:";
@@ -1265,7 +1268,26 @@ export async function mount(root, state) {
     const res = calcularResumenEdicion();
     const { subtotalProdUsd, totalUsd, descFavorNuevo, restante, excedente, esCre } = res;
     const diasCre = esCre ? Math.max(1, parseInt(root.querySelector("#editDiasCredito").value, 10) || 15) : 0;
-    const tasa = Number(notaEnEdicion.tasaBcvUsada || state.tasas?.bcvHoy || 0);
+
+    const tarifaNota = notaEnEdicion.tarifaVentaModo || "BCV";
+    const tasaBcv = Number(notaEnEdicion.tasaBcvUsada || state.tasas?.bcvHoy || 0);
+    const tasaUsdt = Number(notaEnEdicion.tasaUsdtUsada || state.tasas?.usdt || 0);
+    const tasaEur = Number(notaEnEdicion.tasaEurUsada || state.tasas?.eur || 0);
+    const tasaCanal = tarifaNota === "EUR"
+      ? (tasaEur > 0 ? tasaEur : tasaBcv)
+      : (tarifaNota === "USDT" ? (tasaUsdt > 0 ? tasaUsdt : tasaBcv) : (tasaBcv > 0 ? tasaBcv : tasaUsdt));
+
+    const tasaParaPagoEdit = (p) => {
+      const m = String(p.metodo || "").toLowerCase();
+      if (m.includes("eur")) return tasaEur > 0 ? tasaEur : tasaCanal;
+      if (m.includes("bs")) {
+        const modoBs = p.tasaBsModo || tarifaNota || "BCV";
+        if (modoBs === "EUR") return tasaEur > 0 ? tasaEur : tasaBcv;
+        if (modoBs === "USDT") return tasaUsdt > 0 ? tasaUsdt : tasaBcv;
+        return tasaBcv > 0 ? tasaBcv : tasaUsdt;
+      }
+      return tasaCanal;
+    };
 
     if (!esCre && restante > 0.01) {
       return alert(`Faltan $${formatearMilesComa(restante)} por cubrir o cambia la condición a Crédito.`);
@@ -1278,8 +1300,9 @@ export async function mount(root, state) {
       .filter((p) => Number(p.montoUsd) > 0 || Boolean(p.comprobanteId))
       .map((p) => {
         const usd = Number(Number(p.montoUsd || 0).toFixed(2));
-        const bsCalc = tasa > 0 ? Number((usd * tasa).toFixed(2)) : Number(p.montoBs || 0);
-        return {
+        const tPago = tasaParaPagoEdit(p);
+        const bsCalc = tPago > 0 ? Number((usd * tPago).toFixed(2)) : Number(p.montoBs || 0);
+        const obj = {
           metodo: p.metodo,
           montoUsd: usd,
           montoBs: bsCalc,
@@ -1289,6 +1312,10 @@ export async function mount(root, state) {
           captureTipo: p.captureTipo || "",
           captureNombre: p.captureNombre || ""
         };
+        if (String(p.metodo || "").toLowerCase().includes("bs")) {
+          obj.tasaBsModo = p.tasaBsModo || tarifaNota;
+        }
+        return obj;
       });
 
     const vueltoEntregadoUsd = excedente > 0.01 && modoExcedenteEdit === "vuelto" ? excedente : 0;
@@ -1306,10 +1333,22 @@ export async function mount(root, state) {
         const desc = Math.min(pagosLimpios[i].montoUsd, porRestar);
         pagosLimpios[i].recibidoUsd = pagosLimpios[i].montoUsd;
         pagosLimpios[i].montoUsd = Number((pagosLimpios[i].montoUsd - desc).toFixed(2));
-        if (tasa > 0) pagosLimpios[i].montoBs = Number((pagosLimpios[i].montoUsd * tasa).toFixed(2));
+        const tPago = tasaParaPagoEdit(pagosLimpios[i]);
+        if (tPago > 0) pagosLimpios[i].montoBs = Number((pagosLimpios[i].montoUsd * tPago).toFixed(2));
         porRestar = Number((porRestar - desc).toFixed(2));
       }
       pagosLimpios = pagosLimpios.filter((p) => p.montoUsd > 0.005 || Boolean(p.comprobanteId));
+    }
+
+    let sobrepagoMetodo = "";
+    let sobrepagoTasaModo = tarifaNota;
+    if (sobrepagoNuevo > 0.01 && pagosLimpios.length) {
+      const pagoOrigen = [...pagosLimpios].reverse().find((p) => Number(p.montoUsd || 0) > 0) || pagosLimpios[0];
+      sobrepagoMetodo = pagoOrigen?.metodo || "Efectivo USD";
+      const metLow = String(sobrepagoMetodo).toLowerCase();
+      sobrepagoTasaModo = metLow.includes("bs")
+        ? (pagoOrigen?.tasaBsModo || tarifaNota || "BCV")
+        : (metLow.includes("usdt") ? "USDT" : (metLow.includes("eur") ? "EUR" : tarifaNota));
     }
 
     guardandoEdicion = true;
@@ -1391,26 +1430,50 @@ export async function mount(root, state) {
 
         if (esClienteRealAnterior && docAnterior === docEditado && cliAnteriorRef) {
           const deltaFavor = descPrev - sobrePrev - descFavorNuevo + sobrepagoNuevo;
-          tx.set(cliAnteriorRef, {
+          const nuevoFavor = Math.max(0, Number((favorAnteriorCli + deltaFavor).toFixed(2)));
+          const payloadCli = {
             documento: docEditado,
             nombre: nomEditado,
-            saldoAFavorUsd: Math.max(0, Number((favorAnteriorCli + deltaFavor).toFixed(2))),
+            saldoAFavorUsd: nuevoFavor,
             actualizadoEn: serverTimestamp()
-          }, { merge: true });
+          };
+          if (sobrepagoNuevo > 0.01) {
+            payloadCli.saldoFavorMetodo = sobrepagoMetodo;
+            payloadCli.saldoFavorTasaModo = sobrepagoTasaModo;
+          } else if (nuevoFavor <= 0.01) {
+            payloadCli.saldoFavorMetodo = "";
+            payloadCli.saldoFavorTasaModo = "";
+          }
+          tx.set(cliAnteriorRef, payloadCli, { merge: true });
         } else {
           if (esClienteRealAnterior && cliAnteriorRef && (descPrev > 0.01 || sobrePrev > 0.01)) {
-            tx.set(cliAnteriorRef, {
-              saldoAFavorUsd: Math.max(0, Number((favorAnteriorCli + descPrev - sobrePrev).toFixed(2))),
+            const nuevoFavorAnt = Math.max(0, Number((favorAnteriorCli + descPrev - sobrePrev).toFixed(2)));
+            const payloadAnt = {
+              saldoAFavorUsd: nuevoFavorAnt,
               actualizadoEn: serverTimestamp()
-            }, { merge: true });
+            };
+            if (nuevoFavorAnt <= 0.01) {
+              payloadAnt.saldoFavorMetodo = "";
+              payloadAnt.saldoFavorTasaModo = "";
+            }
+            tx.set(cliAnteriorRef, payloadAnt, { merge: true });
           }
           if (esClienteRealEdit && cliNuevoRef) {
-            tx.set(cliNuevoRef, {
+            const nuevoFavorNew = Math.max(0, Number((favorNuevoCli - descFavorNuevo + sobrepagoNuevo).toFixed(2)));
+            const payloadNew = {
               documento: docEditado,
               nombre: nomEditado,
-              saldoAFavorUsd: Math.max(0, Number((favorNuevoCli - descFavorNuevo + sobrepagoNuevo).toFixed(2))),
+              saldoAFavorUsd: nuevoFavorNew,
               actualizadoEn: serverTimestamp()
-            }, { merge: true });
+            };
+            if (sobrepagoNuevo > 0.01) {
+              payloadNew.saldoFavorMetodo = sobrepagoMetodo;
+              payloadNew.saldoFavorTasaModo = sobrepagoTasaModo;
+            } else if (nuevoFavorNew <= 0.01) {
+              payloadNew.saldoFavorMetodo = "";
+              payloadNew.saldoFavorTasaModo = "";
+            }
+            tx.set(cliNuevoRef, payloadNew, { merge: true });
           }
         }
 
@@ -1444,6 +1507,8 @@ export async function mount(root, state) {
           utilidadUsd,
           saldoFavorAplicadoUsd: descFavorNuevo,
           sobrepagoUsd: sobrepagoNuevo,
+          sobrepagoMetodo,
+          sobrepagoTasaModo,
           esCredito: esCreditoFinal,
           diasCredito: esCreditoFinal ? diasCre : 0,
           venceTs,
@@ -2298,10 +2363,16 @@ export async function mount(root, state) {
           }
 
           if (cliRef) {
-            tx.set(cliRef, {
-              saldoAFavorUsd: Math.max(0, Number((cliFavorActual + descFavor - sobrepago).toFixed(2))),
+            const nuevoFavorRev = Math.max(0, Number((cliFavorActual + descFavor - sobrepago).toFixed(2)));
+            const payloadRev = {
+              saldoAFavorUsd: nuevoFavorRev,
               actualizadoEn: serverTimestamp()
-            }, { merge: true });
+            };
+            if (nuevoFavorRev <= 0.01) {
+              payloadRev.saldoFavorMetodo = "";
+              payloadRev.saldoFavorTasaModo = "";
+            }
+            tx.set(cliRef, payloadRev, { merge: true });
           }
 
           tx.update(nRef, {
