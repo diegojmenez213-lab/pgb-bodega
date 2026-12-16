@@ -3,12 +3,12 @@ import {
   db,
   getTenantRefs,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   query,
   where,
   writeBatch,
-  runTransaction,
   serverTimestamp,
   obtenerFechaLocalIso,
   procesarArchivoComprobante
@@ -82,16 +82,62 @@ function esGastoCajaOperativa(g) {
   return true;
 }
 
-function formatearEntradaMoneda(inputEl) {
-  const digitos = String(inputEl.value || "").replace(/\D/g, "");
-  const centavos = parseInt(digitos || "0", 10);
-  const valor = Number((centavos / 100).toFixed(2));
-  const texto = valor.toFixed(2);
+function parsearNumeroConComa(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  let s = String(raw ?? "").trim().replace(/\s+/g, "");
+  if (!s) return 0;
+  if (s.includes(",")) {
+    const partes = s.split(",");
+    const entera = partes[0].replace(/[^0-9-]/g, "");
+    const dec = (partes[1] || "").replace(/[^0-9]/g, "");
+    const n = parseFloat(`${entera || "0"}.${dec}`);
+    return Number.isFinite(n) ? n : 0;
+  }
+  const entera = s.replace(/[^0-9-]/g, "");
+  const n = parseFloat(entera || "0");
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
+  const num = Number(valor || 0);
+  if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
+    return forzarComa ? "0," : "0";
+  }
+  const redondeado = Math.round(num * 100) / 100;
+  const negativo = redondeado < 0;
+  const absVal = Math.abs(redondeado);
+  const enteraNum = Math.floor(absVal + 1e-9);
+  const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const decRaw = Math.round((absVal - enteraNum) * 100);
+
+  if (decRaw > 0) {
+    const decStr = String(decRaw).padStart(2, "0").replace(/0+$/, "");
+    return `${negativo ? "-" : ""}${enteraFmt},${decStr}`;
+  }
+  if (forzarComa) {
+    return `${negativo ? "-" : ""}${enteraFmt},`;
+  }
+  return `${negativo ? "-" : ""}${enteraFmt}`;
+}
+
+function formatearTextoEnInputConComa(inputEl) {
+  const raw = String(inputEl.value || "").replace(/[^0-9,]/g, "");
+  const primeraComa = raw.indexOf(",");
+  if (primeraComa >= 0) {
+    const parteEntera = raw.slice(0, primeraComa);
+    const parteDecimal = raw.slice(primeraComa + 1).replace(/,/g, "").slice(0, 2);
+    const enteraNum = parseInt(parteEntera || "0", 10) || 0;
+    const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    const texto = `${enteraFmt},${parteDecimal}`;
+    inputEl.value = texto;
+    const num = parsearNumeroConComa(texto);
+    return { valor: num, tieneComa: true, texto };
+  }
+
+  const enteraNum = parseInt(raw || "0", 10) || 0;
+  const texto = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   inputEl.value = texto;
-  requestAnimationFrame(() => {
-    try { inputEl.setSelectionRange(texto.length, texto.length); } catch {}
-  });
-  return valor;
+  return { valor: enteraNum, tieneComa: false, texto };
 }
 
 function fijarCursorAlFinal(inputEl) {
@@ -197,7 +243,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cierre de Caja (Jornada Actual)</h1>
-          <p class="text-xs text-slate-500">Arqueo en vivo de hoy (Pagos de Notas + Envíos + Abonos − Salidas de Caja Operativa). Gastos de Capital Externo se reportan aparte sin afectar la caja.</p>
+          <p class="text-xs text-slate-500">Arqueo en vivo de la jornada (Cobros de Notas + Abonos − Salidas de Caja Operativa). Gastos de Capital Externo se reportan aparte sin afectar la caja.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button id="btnIrArchivoCierre" type="button" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -222,23 +268,23 @@ export async function mount(root, state) {
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas Hoy (Facturado)</div>
-          <div id="ccVentasUsd" class="text-xl font-mono-ve font-extrabold text-slate-950 mt-1">$0.00</div>
-          <div id="ccVentasBs" class="text-[11px] font-mono-ve text-slate-500 mt-0.5">Bs. 0.00</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas Facturadas</div>
+          <div id="ccVentasUsd" class="text-xl font-mono-ve font-extrabold text-slate-950 mt-1">$0</div>
+          <div id="ccVentasBs" class="text-[11px] font-mono-ve text-slate-500 mt-0.5">Cobrado en notas: $0</div>
         </div>
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-sky-700">Abonos Hoy</div>
-          <div id="ccAbonosUsd" class="text-xl font-mono-ve font-extrabold text-sky-800 mt-1">$0.00</div>
+          <div class="text-[10px] font-extrabold uppercase text-sky-700">Abonos Cobrados</div>
+          <div id="ccAbonosUsd" class="text-xl font-mono-ve font-extrabold text-sky-800 mt-1">$0</div>
           <div id="ccAbonosCount" class="text-[11px] text-slate-500 mt-0.5">0 abono(s)</div>
         </div>
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-rose-700">Salidas Caja Operativa</div>
-          <div id="ccGastosUsd" class="text-xl font-mono-ve font-extrabold text-rose-700 mt-1">-$0.00</div>
+          <div id="ccGastosUsd" class="text-xl font-mono-ve font-extrabold text-rose-700 mt-1">-$0</div>
           <div id="ccGastosCount" class="text-[11px] text-slate-500 mt-0.5">0 salida(s)</div>
         </div>
         <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
           <div class="text-[10px] font-extrabold uppercase text-emerald-800">Neto Real en Caja</div>
-          <div id="ccNetoUsd" class="text-xl font-mono-ve font-extrabold text-emerald-950 mt-1">$0.00</div>
+          <div id="ccNetoUsd" class="text-xl font-mono-ve font-extrabold text-emerald-950 mt-1">$0</div>
           <div id="ccResumenCount" class="text-[11px] text-emerald-800 font-semibold mt-0.5">0 nota(s)</div>
         </div>
       </div>
@@ -250,7 +296,7 @@ export async function mount(root, state) {
             <p class="text-[11px] text-slate-500">Toca cualquier método para ver ingresos, gastos descontados en ese método y comprobantes. Gastos de Capital Externo no restan de caja.</p>
           </div>
           <div id="resumenBsTotalCaja" class="text-xs font-mono-ve font-extrabold text-slate-800 bg-slate-100 px-3 py-1.5 rounded-xl">
-            Total Bs. en Caja: Bs. 0.00
+            Total Bs. en Caja: Bs. 0
           </div>
         </div>
         <div id="ccMetodos" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
@@ -260,7 +306,7 @@ export async function mount(root, state) {
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div class="ve-card p-4 space-y-2.5">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-900">Abonos Cobrados Hoy</h2>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-900">Abonos Cobrados en Jornada</h2>
             <span id="badgeAbonosHoy" class="text-[11px] font-mono-ve font-extrabold text-sky-800">0</span>
           </div>
           <div id="listaAbonosHoy" class="space-y-2 max-h-64 overflow-y-auto text-xs">
@@ -270,7 +316,7 @@ export async function mount(root, state) {
 
         <div class="ve-card p-4 space-y-2.5">
           <div class="flex items-center justify-between">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-rose-800">Salidas / Gastos de Hoy</h2>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-rose-800">Salidas / Gastos Pendientes</h2>
             <span id="badgeGastosHoy" class="text-[11px] font-mono-ve font-extrabold text-rose-700">0</span>
           </div>
           <div id="listaGastosHoy" class="space-y-2 max-h-64 overflow-y-auto text-xs">
@@ -329,10 +375,10 @@ export async function mount(root, state) {
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <label id="lblMontoGasto" class="text-[10px] font-extrabold uppercase text-slate-700">3. Monto USD ($) *</label>
-              <input id="gastoMonto" type="text" inputmode="numeric" value="0.00" class="w-36 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-1.5 text-sm font-mono-ve font-extrabold text-right outline-none" />
+              <input id="gastoMonto" type="text" inputmode="decimal" value="0" class="w-36 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-1.5 text-sm font-mono-ve font-extrabold text-right outline-none" />
             </div>
             <div id="gastoEquivLive" class="text-[11px] font-mono-ve font-bold text-slate-500 text-right">
-              Equiv. al momento: 0.00 USDT
+              Equiv. al momento: 0 USDT
             </div>
           </div>
 
@@ -597,14 +643,14 @@ export async function mount(root, state) {
   }
 
   function actualizarEquivalenciaGastoLive() {
-    const montoIngresado = parseFloat(gastoMontoEl.value || "0") || 0;
+    const montoIngresado = parsearNumeroConComa(gastoMontoEl.value);
     const tasas = getTasaActiva(state);
     const conv = calcularConversionGasto(montoIngresado, gastoMetodoSeleccionado, tasas);
 
     if (esMetodoBs(gastoMetodoSeleccionado)) {
-      gastoEquivEl.textContent = `Al momento: $${conv.montoUsd.toFixed(2)} BCV • ${conv.montoUsdt.toFixed(2)} USDT`;
+      gastoEquivEl.textContent = `Al momento: $${formatearMilesComa(conv.montoUsd)} BCV • ${formatearMilesComa(conv.montoUsdt)} USDT`;
     } else {
-      gastoEquivEl.textContent = `Al momento: ${conv.montoUsdt.toFixed(2)} USDT${conv.montoBs > 0 ? ` • Bs. ${conv.montoBs.toFixed(2)}` : ""}`;
+      gastoEquivEl.textContent = `Al momento: ${formatearMilesComa(conv.montoUsdt)} USDT${conv.montoBs > 0 ? ` • Bs. ${formatearMilesComa(conv.montoBs)}` : ""}`;
     }
   }
 
@@ -633,7 +679,7 @@ export async function mount(root, state) {
   gastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(gastoMontoEl));
   gastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(gastoMontoEl));
   gastoMontoEl.addEventListener("input", () => {
-    formatearEntradaMoneda(gastoMontoEl);
+    formatearTextoEnInputConComa(gastoMontoEl);
     actualizarEquivalenciaGastoLive();
   });
 
@@ -643,7 +689,7 @@ export async function mount(root, state) {
     gastoCatSeleccionada = categoriasGastoLista[0]?.id || "bolsas";
     gastoMetodoSeleccionado = METODOS_PAGO[0];
     gastoOrigenSeleccionado = "caja_operativa";
-    gastoMontoEl.value = "0.00";
+    gastoMontoEl.value = "0";
     root.querySelector("#gastoMotivo").value = "";
     if (gastoFileEl) {
       gastoFileEl.value = "";
@@ -708,13 +754,13 @@ export async function mount(root, state) {
 
   root.querySelector("#formGasto").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const montoIngresado = parseFloat(gastoMontoEl.value || "0");
+    const montoIngresado = parsearNumeroConComa(gastoMontoEl.value);
     const motivo = root.querySelector("#gastoMotivo").value.trim();
     const metodo = gastoMetodoSeleccionado;
     const catObj = categoriasGastoLista.find((c) => c.id === gastoCatSeleccionada) || categoriasGastoLista[0] || { id: "otros", label: "Otros" };
     const esExterno = gastoOrigenSeleccionado === "capital_externo";
 
-    if (montoIngresado <= 0) return alert("Ingresa un monto mayor a 0.00.");
+    if (montoIngresado <= 0) return alert("Ingresa un monto mayor a 0.");
     if (!motivo) return alert("Escribe el concepto del gasto.");
 
     const btn = root.querySelector("#btnGuardarGasto");
@@ -831,19 +877,16 @@ export async function mount(root, state) {
       }
     }
 
-    const gastosHoy = gastos.filter((g) => {
-      if (g.cierreId) return false;
-      return (g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "")) === hoyLocal;
-    });
+    const gastosHoy = gastos.filter((g) => !g.cierreId);
 
     const gastosCajaOperativa = gastosHoy.filter(esGastoCajaOperativa);
     const gastosCapitalExterno = gastosHoy.filter((g) => !esGastoCajaOperativa(g));
 
-    const totalVentasUsd = Number(notasPendientes.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
-    const totalVentasBs = Number(
+    const totalVentasFacturadasUsd = Number(notasPendientes.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
+    const totalCobradoNotasUsd = Number(
       notasPendientes.reduce((acc, n) => {
-        const bsPagos = (n.pagos || []).reduce((s, p) => s + Number(p.montoBs || 0), 0);
-        return acc + (bsPagos > 0 ? bsPagos : Number(n.totalUsd || 0) * Number(n.tasaBcvUsada || 0));
+        const sumaPagos = (n.pagos || []).reduce((s, p) => s + Number(p.montoUsd || 0), 0);
+        return acc + sumaPagos;
       }, 0).toFixed(2)
     );
     const totalEnviosUsd = Number(
@@ -861,7 +904,7 @@ export async function mount(root, state) {
       gastosCapitalExterno.reduce((acc, g) => acc + calcularEquivalentesGasto(g, tasas).usdOperativo, 0).toFixed(2)
     );
 
-    const netoUsd = Number((totalVentasUsd + totalAbonosUsd - totalGastosOperativosUsd).toFixed(2));
+    const netoUsd = Number((totalCobradoNotasUsd + totalAbonosUsd - totalGastosOperativosUsd).toFixed(2));
 
     const porMetodo = new Map();
     const asegurarMetodo = (met) => {
@@ -957,8 +1000,8 @@ export async function mount(root, state) {
       gastosHoy,
       gastosCajaOperativa,
       gastosCapitalExterno,
-      totalVentasUsd,
-      totalVentasBs,
+      totalVentasUsd: totalVentasFacturadasUsd,
+      totalCobradoNotasUsd,
       totalEnviosUsd,
       totalAbonosUsd,
       totalGastosUsd: totalGastosOperativosUsd,
@@ -987,11 +1030,11 @@ export async function mount(root, state) {
         const usdtAbs = Math.abs(Number(m.eqUsdt || 0));
         const bcvAbs = Math.abs(Number(m.eqBcv || 0));
         const montoPrincipalGasto = rec.esBs && bsAbs > 0
-          ? `-Bs. ${bsAbs.toFixed(2)}`
-          : `-$${Math.abs(Number(m.montoUsd || 0)).toFixed(2)}`;
+          ? `-Bs. ${formatearMilesComa(bsAbs)}`
+          : `-$${formatearMilesComa(Math.abs(Number(m.montoUsd || 0)))}`;
         const subRefGasto = rec.esBs
-          ? `Ref.: ${usdtAbs.toFixed(2)} USDT • $${bcvAbs.toFixed(2)} BCV`
-          : (bsAbs > 0 ? `-Bs. ${bsAbs.toFixed(2)}` : "");
+          ? `Ref.: ${formatearMilesComa(usdtAbs)} USDT • $${formatearMilesComa(bcvAbs)} BCV`
+          : (bsAbs > 0 ? `-Bs. ${formatearMilesComa(bsAbs)}` : "");
 
         return `
           <div class="p-2 rounded-xl bg-rose-50/70 border border-rose-200 flex items-center justify-between gap-2 text-xs">
@@ -1009,8 +1052,8 @@ export async function mount(root, state) {
 
       const sinCap = esCapturesActivos && !m.comprobanteId;
       const montoPrincipalIng = rec.esBs && Number(m.montoBs || 0) > 0
-        ? `Bs. ${Number(m.montoBs).toFixed(2)}`
-        : `$${Number(m.montoUsd || 0).toFixed(2)}`;
+        ? `Bs. ${formatearMilesComa(m.montoBs)}`
+        : `$${formatearMilesComa(m.montoUsd)}`;
 
       return `
         <div class="p-2 rounded-xl bg-white border ${sinCap ? "border-amber-300" : "border-slate-200"} flex items-center justify-between gap-2 text-xs">
@@ -1021,7 +1064,7 @@ export async function mount(root, state) {
               ${m.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">Ref: ${escaparHtml(m.referencia)}</span>` : ""}
               ${sinCap ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900">Sin capture</span>` : ""}
             </div>
-            <div class="text-[10px] font-mono-ve text-slate-500">${escaparHtml(m.hora)}${rec.esBs && Number(m.montoUsd || 0) > 0 ? ` • $${Number(m.montoUsd).toFixed(2)} USD` : ""}</div>
+            <div class="text-[10px] font-mono-ve text-slate-500">${escaparHtml(m.hora)}${rec.esBs && Number(m.montoUsd || 0) > 0 ? ` • $${formatearMilesComa(m.montoUsd)} USD` : ""}</div>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             ${m.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(m.comprobanteId)}" data-title="${encodeURIComponent(`${rec.metodo} • Nota #${m.folio}`)}" class="btn-ver-cap-cc px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-extrabold cursor-pointer">👁 Ver capture</button>` : ""}
@@ -1032,11 +1075,11 @@ export async function mount(root, state) {
     }).join("");
 
     const totalPrincipalMetodo = rec.esBs
-      ? `Bs. ${rec.totalBs.toFixed(2)}`
-      : `$${rec.totalUsd.toFixed(2)}`;
+      ? `Bs. ${formatearMilesComa(rec.totalBs)}`
+      : `$${formatearMilesComa(rec.totalUsd)}`;
 
     const equivsMetodoBs = rec.esBs
-      ? `<span class="ml-2 font-mono-ve text-[11px] font-bold text-slate-600">(${usdtActiva > 0 ? `${(rec.totalBs / usdtActiva).toFixed(2)} USDT` : "---"} • ${bcvActiva > 0 ? `$${(rec.totalBs / bcvActiva).toFixed(2)} BCV` : "---"})</span>`
+      ? `<span class="ml-2 font-mono-ve text-[11px] font-bold text-slate-600">(${usdtActiva > 0 ? `${formatearMilesComa(rec.totalBs / usdtActiva)} USDT` : "---"} • ${bcvActiva > 0 ? `$${formatearMilesComa(rec.totalBs / bcvActiva)} BCV` : "---"})</span>`
       : "";
 
     box.innerHTML = `
@@ -1065,26 +1108,26 @@ export async function mount(root, state) {
       ? `Último cierre: ${ultimo.fechaHoraTxt || ultimo.fechaIso || ultimo.id}`
       : "Aún no se ha realizado ningún cierre de caja.";
 
-    root.querySelector("#ccVentasUsd").textContent = `$${datos.totalVentasUsd.toFixed(2)}`;
+    root.querySelector("#ccVentasUsd").textContent = `$${formatearMilesComa(datos.totalVentasUsd)}`;
     root.querySelector("#ccVentasBs").textContent = esEnviosActivos && datos.totalEnviosUsd > 0
-      ? `Bs. ${datos.totalVentasBs.toFixed(2)} • Incl. $${datos.totalEnviosUsd.toFixed(2)} envío`
-      : `Bs. ${datos.totalVentasBs.toFixed(2)}`;
+      ? `Cobrado en notas: $${formatearMilesComa(datos.totalCobradoNotasUsd)} • Incl. $${formatearMilesComa(datos.totalEnviosUsd)} envío`
+      : `Cobrado en notas: $${formatearMilesComa(datos.totalCobradoNotasUsd)}`;
 
-    root.querySelector("#ccAbonosUsd").textContent = `$${datos.totalAbonosUsd.toFixed(2)}`;
+    root.querySelector("#ccAbonosUsd").textContent = `$${formatearMilesComa(datos.totalAbonosUsd)}`;
     root.querySelector("#ccAbonosCount").textContent = `${datos.abonosHoy.length} abono(s)`;
 
-    root.querySelector("#ccGastosUsd").textContent = `-$${datos.totalGastosUsd.toFixed(2)}`;
+    root.querySelector("#ccGastosUsd").textContent = `-$${formatearMilesComa(datos.totalGastosUsd)}`;
     const txtExt = datos.totalGastosExternosUsd > 0
-      ? ` • +$${datos.totalGastosExternosUsd.toFixed(2)} Cap. Externo`
+      ? ` • +$${formatearMilesComa(datos.totalGastosExternosUsd)} Cap. Externo`
       : "";
     root.querySelector("#ccGastosCount").textContent = `${datos.gastosCajaOperativa.length} de caja${txtExt}`;
 
-    root.querySelector("#ccNetoUsd").textContent = `$${datos.netoUsd.toFixed(2)}`;
-    root.querySelector("#ccResumenCount").textContent = `${datos.notasPendientes.length} nota(s) • Cobros notas: $${datos.totalVentasUsd.toFixed(2)}`;
+    root.querySelector("#ccNetoUsd").textContent = `$${formatearMilesComa(datos.netoUsd)}`;
+    root.querySelector("#ccResumenCount").textContent = `${datos.notasPendientes.length} nota(s) • Cobros notas: $${formatearMilesComa(datos.totalCobradoNotasUsd)}`;
 
-    const bsEquivUsdt = usdtActiva > 0 ? `${(datos.totalBsEnCaja / usdtActiva).toFixed(2)} USDT` : "---";
-    const bsEquivBcv = bcvActiva > 0 ? `$${(datos.totalBsEnCaja / bcvActiva).toFixed(2)} BCV` : "---";
-    root.querySelector("#resumenBsTotalCaja").textContent = `Total Bs. en Caja: Bs. ${datos.totalBsEnCaja.toFixed(2)} (${bsEquivUsdt} • ${bsEquivBcv})`;
+    const bsEquivUsdt = usdtActiva > 0 ? `${formatearMilesComa(datos.totalBsEnCaja / usdtActiva)} USDT` : "---";
+    const bsEquivBcv = bcvActiva > 0 ? `$${formatearMilesComa(datos.totalBsEnCaja / bcvActiva)} BCV` : "---";
+    root.querySelector("#resumenBsTotalCaja").textContent = `Total Bs. en Caja: Bs. ${formatearMilesComa(datos.totalBsEnCaja)} (${bsEquivUsdt} • ${bsEquivBcv})`;
 
     const metodosActivos = Array.from(datos.porMetodo.values()).filter(
       (m) => Math.abs(m.totalUsd) > 0.005 || Math.abs(m.totalBs) > 0.005 || m.movimientos.length > 0
@@ -1103,12 +1146,12 @@ export async function mount(root, state) {
           const activo = metodoSeleccionadoDetalle === m.metodo;
 
           const montoPrincipalCard = m.esBs
-            ? `Bs. ${m.totalBs.toFixed(2)}`
-            : `$${m.totalUsd.toFixed(2)}`;
+            ? `Bs. ${formatearMilesComa(m.totalBs)}`
+            : `$${formatearMilesComa(m.totalUsd)}`;
 
           const subTextoCard = m.esBs
-            ? `${usdtActiva > 0 ? `${(m.totalBs / usdtActiva).toFixed(2)} USDT` : "---"} • ${bcvActiva > 0 ? `$${(m.totalBs / bcvActiva).toFixed(2)} BCV` : "---"}`
-            : (m.totalBs > 0 ? `Bs. ${m.totalBs.toFixed(2)}` : "");
+            ? `${usdtActiva > 0 ? `${formatearMilesComa(m.totalBs / usdtActiva)} USDT` : "---"} • ${bcvActiva > 0 ? `$${formatearMilesComa(m.totalBs / bcvActiva)} BCV` : "---"}`
+            : (m.totalBs > 0 ? `Bs. ${formatearMilesComa(m.totalBs)}` : "");
 
           return `
             <button type="button" data-met="${encodeURIComponent(m.metodo)}" class="btn-card-met p-3 rounded-xl border text-left cursor-pointer transition ${
@@ -1148,7 +1191,7 @@ export async function mount(root, state) {
             </div>
             <div class="flex items-center gap-2 shrink-0">
               ${a.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(a.comprobanteId)}" data-title="${encodeURIComponent(`Abono Nota #${a.folio}`)}" class="btn-ver-cap-cc px-2 py-1 rounded-lg bg-white border border-sky-300 text-sky-900 text-[10px] font-extrabold cursor-pointer">👁</button>` : ""}
-              <span class="font-mono-ve font-extrabold text-emerald-700">+$${a.montoUsd.toFixed(2)}</span>
+              <span class="font-mono-ve font-extrabold text-emerald-700">+$${formatearMilesComa(a.montoUsd)}</span>
             </div>
           </div>
         `).join("");
@@ -1160,11 +1203,11 @@ export async function mount(root, state) {
           const eq = calcularEquivalentesGasto(g, datos.tasas);
           const esExterno = !esGastoCajaOperativa(g);
           const montoGrande = eq.esBs
-            ? `-Bs. ${eq.bs.toFixed(2)}`
-            : `-$${eq.usdOperativo.toFixed(2)}`;
+            ? `-Bs. ${formatearMilesComa(eq.bs)}`
+            : `-$${formatearMilesComa(eq.usdOperativo)}`;
           const detalleSub = eq.esBs
-            ? `Ref.: ${eq.eqUsdt.toFixed(2)} USDT • $${eq.eqBcv.toFixed(2)} BCV`
-            : `${eq.eqUsdt.toFixed(2)} USDT${eq.bs > 0 ? ` • Bs. ${eq.bs.toFixed(2)}` : ""}`;
+            ? `Ref.: ${formatearMilesComa(eq.eqUsdt)} USDT • $${formatearMilesComa(eq.eqBcv)} BCV`
+            : `${formatearMilesComa(eq.eqUsdt)} USDT${eq.bs > 0 ? ` • Bs. ${formatearMilesComa(eq.bs)}` : ""}`;
 
           return `
             <div class="p-2.5 rounded-xl ${esExterno ? "bg-slate-50 border border-slate-300" : "bg-amber-50/60 border border-amber-200"} flex items-center justify-between gap-2">
@@ -1242,7 +1285,7 @@ export async function mount(root, state) {
       return alert("No hay ventas, abonos ni salidas pendientes por cerrar en esta jornada.");
     }
 
-    if (!confirm(`¿Cerrar la caja de la jornada ${datos.jornadaActiva}?\n\n• Ventas: $${datos.totalVentasUsd.toFixed(2)}\n• Abonos: +$${datos.totalAbonosUsd.toFixed(2)}\n• Salidas Caja Operativa: -$${datos.totalGastosUsd.toFixed(2)}${datos.totalGastosExternosUsd > 0 ? `\n• Gastos Capital Externo (aparte): $${datos.totalGastosExternosUsd.toFixed(2)}` : ""}\n• Neto en caja: $${datos.netoUsd.toFixed(2)}`)) {
+    if (!confirm(`¿Cerrar la caja de la jornada ${datos.jornadaActiva}?\n\n• Facturado: $${formatearMilesComa(datos.totalVentasUsd)}\n• Cobrado en notas: $${formatearMilesComa(datos.totalCobradoNotasUsd)}\n• Abonos: +$${formatearMilesComa(datos.totalAbonosUsd)}\n• Salidas Caja Operativa: -$${formatearMilesComa(datos.totalGastosUsd)}${datos.totalGastosExternosUsd > 0 ? `\n• Gastos Capital Externo (aparte): $${formatearMilesComa(datos.totalGastosExternosUsd)}` : ""}\n• Neto en caja: $${formatearMilesComa(datos.netoUsd)}`)) {
       return;
     }
 
@@ -1295,6 +1338,7 @@ export async function mount(root, state) {
         cerradoTs: now,
         fechaHoraTxt: formatearFechaHora(now),
         totalVentasUsd: datos.totalVentasUsd,
+        totalCobradoNotasUsd: datos.totalCobradoNotasUsd,
         totalAbonosUsd: datos.totalAbonosUsd,
         totalGastosUsd: datos.totalGastosUsd,
         totalGastosExternosUsd: datos.totalGastosExternosUsd,
@@ -1345,6 +1389,11 @@ export async function mount(root, state) {
 
   await cargarDatos();
 
+  const onTasaChanged = () => {
+    if (root.isConnected) render();
+  };
+  window.addEventListener("ve-tasa-changed", onTasaChanged);
+
   const unsubLive = typeof state.suscribir === "function"
     ? state.suscribir(["notasEntrega", "gastosCaja", "cierresCaja", "empresa"], () => {
         if (!root.isConnected) return;
@@ -1357,5 +1406,6 @@ export async function mount(root, state) {
 
   return () => {
     if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
   };
 }
