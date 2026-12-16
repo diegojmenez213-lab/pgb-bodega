@@ -41,6 +41,15 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function normalizarTextoComparacion(str = "") {
+  return String(str || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+}
+
 function labelMonedaDeuda(mon = "USDT") {
   if (mon === "USD_BCV") return "USD BCV";
   if (mon === "EUR_BCV") return "EUR BCV";
@@ -1150,7 +1159,8 @@ export async function mount(root, state) {
   root.querySelector("#editCliDoc").addEventListener("input", (e) => {
     const inpNom = root.querySelector("#editCliNom");
     const cli = buscarClientePorDocumentoFlexible(e.target.value);
-    if (cli && cli.nombre && (!nombreEditadoManualEnModal || !inpNom.value.trim())) {
+    if (cli && cli.nombre) {
+      nombreEditadoManualEnModal = false;
       inpNom.value = cli.nombre;
     }
     calcularResumenEdicion();
@@ -1226,6 +1236,17 @@ export async function mount(root, state) {
     const docEditado = normalizarIdVE(root.querySelector("#editCliDoc").value) || "V-00000000";
     const nomEditado = root.querySelector("#editCliNom").value.trim() || "Consumidor Final";
     const esClienteRealEdit = Boolean(docEditado && docEditado !== "V-00000000");
+
+    const cliRegistrado = esClienteRealEdit ? buscarClientePorDocumentoFlexible(docEditado) : null;
+    if (cliRegistrado && cliRegistrado.nombre) {
+      if (normalizarTextoComparacion(nomEditado) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
+        return alert(
+          `El nombre del cliente no corresponde a la cédula registrada.\n\n` +
+          `• Cédula / RIF: ${cliRegistrado.id || docEditado}\n` +
+          `• Nombre registrado: ${cliRegistrado.nombre}`
+        );
+      }
+    }
 
     const res = calcularResumenEdicion();
     const { subtotalProdUsd, totalUsd, descFavorNuevo, restante, excedente, esCre } = res;
