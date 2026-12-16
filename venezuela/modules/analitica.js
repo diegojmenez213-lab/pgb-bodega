@@ -31,6 +31,34 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
+  const num = Number(valor || 0);
+  if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
+    return forzarComa ? "0," : "0";
+  }
+  const redondeado = Math.round(num * 100) / 100;
+  const negativo = redondeado < 0;
+  const absVal = Math.abs(redondeado);
+  const enteraNum = Math.floor(absVal + 1e-9);
+  const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const decRaw = Math.round((absVal - enteraNum) * 100);
+
+  if (decRaw > 0) {
+    const decStr = String(decRaw).padStart(2, "0").replace(/0+$/, "");
+    return `${negativo ? "-" : ""}${enteraFmt},${decStr}`;
+  }
+  if (forzarComa) {
+    return `${negativo ? "-" : ""}${enteraFmt},`;
+  }
+  return `${negativo ? "-" : ""}${enteraFmt}`;
+}
+
+function esGastoCajaOperativa(g) {
+  if (!g) return true;
+  if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
+  return true;
+}
+
 function diasEntre(inicioTs, finTs) {
   if (!inicioTs || !finTs) return 0;
   return Math.max(0, (finTs - inicioTs) / 86400000);
@@ -200,26 +228,26 @@ export async function mount(root, state) {
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Vendido</div>
-          <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">$0.00</div>
+          <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">$0</div>
           <div id="kpiNotasCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 notas • 0 unds</div>
         </div>
 
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión / Costo</div>
-          <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">$0.00</div>
+          <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">$0</div>
           <div id="kpiGastosSubKpi" class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
         </div>
 
         <div id="cardGananciaNeta" class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
           <div class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta Real</div>
-          <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0.00</div>
+          <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0</div>
           <div id="kpiGananciaDetalle" class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Utilidad real del rango</div>
         </div>
 
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Neto Real</div>
-          <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0.0%</div>
-          <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: $0.00</div>
+          <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0%</div>
+          <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: $0</div>
         </div>
       </div>
 
@@ -230,9 +258,10 @@ export async function mount(root, state) {
             <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-950">
               Gastos Operativos Descontados en el Período
             </h2>
+            <p id="subOrigenGastosAnalitica" class="text-[11px] font-bold text-slate-700 mt-0.5"></p>
             <p id="subBalanceDeliveryGasolina" class="text-[11px] font-semibold text-slate-600 mt-0.5"></p>
           </div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-$0.00</div>
+          <div class="font-mono-ve text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-$0</div>
         </div>
         <div id="gridCategoriasGastosAnalitica" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
       </div>
@@ -510,7 +539,7 @@ export async function mount(root, state) {
   function formatearValorMetrica(val, metrica = metricaActiva) {
     const num = Number(val || 0);
     if (metrica === "unidades") return `${Math.round(num)} und`;
-    return `$${num.toFixed(2)}`;
+    return `$${formatearMilesComa(num)}`;
   }
 
   function detectarValoresUnicos(campo) {
@@ -716,6 +745,12 @@ export async function mount(root, state) {
     const totalInversion = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
     const utilidadBruta = Number(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0).toFixed(2));
     const totalGastosOperativos = Number(gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2));
+    const totalGastosCajaOp = Number(
+      gastosRango.filter(esGastoCajaOperativa).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
+    );
+    const totalGastosCapExt = Number(
+      gastosRango.filter((g) => !esGastoCajaOperativa(g)).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
+    );
     const gananciaNetaReal = Number((utilidadBruta + totalEnviosCobrados - totalGastosOperativos).toFixed(2));
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
     const margenNetoPct = totalVendido > 0 ? (gananciaNetaReal / totalVendido) * 100 : 0;
@@ -727,16 +762,16 @@ export async function mount(root, state) {
       if (saldo > 0.01) carteraActivaUsd += saldo;
     }
 
-    root.querySelector("#kpiVendidoUsd").textContent = `$${totalVendido.toFixed(2)}`;
+    root.querySelector("#kpiVendidoUsd").textContent = `$${formatearMilesComa(totalVendido)}`;
     root.querySelector("#kpiNotasCount").textContent = `${notasRango.length} nota(s) • ${totalUnidades} und`;
-    root.querySelector("#kpiInversionUsd").textContent = `$${totalInversion.toFixed(2)}`;
+    root.querySelector("#kpiInversionUsd").textContent = `$${formatearMilesComa(totalInversion)}`;
     root.querySelector("#kpiGastosSubKpi").textContent = totalGastosOperativos > 0.005
-      ? `Gastos operativos: -$${totalGastosOperativos.toFixed(2)}`
+      ? `Gastos totales: -$${formatearMilesComa(totalGastosOperativos)}`
       : "Costo mercancía vendida";
 
     const cardGanancia = root.querySelector("#cardGananciaNeta");
     const kpiGananciaEl = root.querySelector("#kpiGananciaUsd");
-    kpiGananciaEl.textContent = `${gananciaNetaReal < 0 ? "-" : ""}$${Math.abs(gananciaNetaReal).toFixed(2)}`;
+    kpiGananciaEl.textContent = `${gananciaNetaReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(gananciaNetaReal))}`;
     if (gananciaNetaReal >= 0) {
       cardGanancia.className = "ve-card p-3.5 border-emerald-200 bg-emerald-50/40";
       kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-emerald-700 mt-1";
@@ -746,30 +781,41 @@ export async function mount(root, state) {
     }
 
     if (totalGastosOperativos > 0.005 || totalEnviosCobrados > 0.005) {
-      const partesDet = [`Merc. $${utilidadBruta.toFixed(2)}`];
-      if (totalEnviosCobrados > 0.005) partesDet.push(`+ Envíos $${totalEnviosCobrados.toFixed(2)}`);
-      if (totalGastosOperativos > 0.005) partesDet.push(`− Gastos $${totalGastosOperativos.toFixed(2)}`);
+      const partesDet = [`Merc. $${formatearMilesComa(utilidadBruta)}`];
+      if (totalEnviosCobrados > 0.005) partesDet.push(`+ Envíos $${formatearMilesComa(totalEnviosCobrados)}`);
+      if (totalGastosOperativos > 0.005) partesDet.push(`− Gastos $${formatearMilesComa(totalGastosOperativos)}`);
       root.querySelector("#kpiGananciaDetalle").textContent = partesDet.join(" ");
     } else {
       root.querySelector("#kpiGananciaDetalle").textContent = "Utilidad real del rango";
     }
 
-    root.querySelector("#kpiMargenPct").textContent = `${margenNetoPct.toFixed(1)}%`;
-    root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: $${carteraActivaUsd.toFixed(2)}`;
+    root.querySelector("#kpiMargenPct").textContent = `${formatearMilesComa(margenNetoPct)}%`;
+    root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: $${formatearMilesComa(carteraActivaUsd)}`;
 
     const panelGastosOp = root.querySelector("#panelGastosOperativosAnalitica");
     if (gastosRango.length > 0) {
       panelGastosOp.classList.remove("hidden");
-      root.querySelector("#totalGastosAnaliticaBadge").textContent = `-$${totalGastosOperativos.toFixed(2)}`;
+      root.querySelector("#totalGastosAnaliticaBadge").textContent = `-$${formatearMilesComa(totalGastosOperativos)}`;
+
+      const subOrigenEl = root.querySelector("#subOrigenGastosAnalitica");
+      if (subOrigenEl) {
+        subOrigenEl.innerHTML =
+          `Caja Operativa: <strong class="text-rose-700">-$${formatearMilesComa(totalGastosCajaOp)}</strong>` +
+          (totalGastosCapExt > 0.005
+            ? ` • Capital Externo: <strong class="text-indigo-800">-$${formatearMilesComa(totalGastosCapExt)}</strong>`
+            : "");
+      }
 
       const porCategoria = new Map();
       let gastoGasolinaDelivery = 0;
 
       for (const g of gastosRango) {
-        const catId = g.categoriaId || "otros";
+        const catId = String(g.categoriaId || "otros").toLowerCase();
         const catLabel = g.categoriaNombre || "🔧 Otros Gastos";
         const monto = Number(g.montoUsd || 0);
-        if (catId === "gasolina_delivery") gastoGasolinaDelivery += monto;
+        if (catId === "delivery" || catId === "gasolina_moto" || catId === "gasolina_delivery") {
+          gastoGasolinaDelivery += monto;
+        }
         const rec = porCategoria.get(catLabel) || { label: catLabel, total: 0, count: 0 };
         rec.total = Number((rec.total + monto).toFixed(2));
         rec.count += 1;
@@ -779,9 +825,9 @@ export async function mount(root, state) {
       const subBalanceEl = root.querySelector("#subBalanceDeliveryGasolina");
       if (totalEnviosCobrados > 0.005 || gastoGasolinaDelivery > 0.005) {
         const difLogistica = Number((totalEnviosCobrados - gastoGasolinaDelivery).toFixed(2));
-        const difTxt = `${difLogistica >= 0 ? "+" : "-"}$${Math.abs(difLogistica).toFixed(2)}`;
+        const difTxt = `${difLogistica >= 0 ? "+" : "-"}$${formatearMilesComa(Math.abs(difLogistica))}`;
         const difCls = difLogistica >= 0 ? "text-emerald-700" : "text-rose-700";
-        subBalanceEl.innerHTML = `Envíos cobrados: <strong>$${totalEnviosCobrados.toFixed(2)}</strong> vs. Gasolina/Delivery: <strong>$${gastoGasolinaDelivery.toFixed(2)}</strong> • Balance: <strong class="${difCls}">${difTxt}</strong>`;
+        subBalanceEl.innerHTML = `Envíos cobrados: <strong>$${formatearMilesComa(totalEnviosCobrados)}</strong> vs. Delivery/Gasolina: <strong>$${formatearMilesComa(gastoGasolinaDelivery)}</strong> • Balance: <strong class="${difCls}">${difTxt}</strong>`;
       } else {
         subBalanceEl.textContent = `${gastosRango.length} salida(s) registrada(s) en ${rangoInfo.etiqueta}`;
       }
@@ -795,7 +841,7 @@ export async function mount(root, state) {
               <div class="font-extrabold text-slate-900 truncate">${escaparHtml(c.label)}</div>
               <div class="text-[10px] font-bold text-slate-500">${c.count} mov. • ${pct}% del gasto</div>
             </div>
-            <div class="font-mono-ve text-xs font-extrabold text-rose-700 shrink-0">-$${c.total.toFixed(2)}</div>
+            <div class="font-mono-ve text-xs font-extrabold text-rose-700 shrink-0">-$${formatearMilesComa(c.total)}</div>
           </div>
         `;
       }).join("");
@@ -1022,18 +1068,18 @@ export async function mount(root, state) {
         }
 
         const sumGReal = Number((sumGBruta + sumEnvios - sumGasOp).toFixed(2));
-        const retornoPct = sumC > 0 ? ((sumGBruta / sumC) * 100).toFixed(1) : "0.0";
+        const retornoNum = sumC > 0 ? (sumGBruta / sumC) * 100 : 0;
         if (sumGasOp > 0.005 || sumEnvios > 0.005) {
-          const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${sumEnvios.toFixed(2)}</strong> en envíos cobrados` : "";
-          const txtGas = sumGasOp > 0.005 ? ` − <strong>$${sumGasOp.toFixed(2)}</strong> en gastos operativos` : "";
-          insightEl.innerHTML = `Utilidad de mercancía: <strong>$${sumGBruta.toFixed(2)}</strong> (+${retornoPct}% sobre costo)${txtEnv}${txtGas} = <strong>ganancia neta real de ${sumGReal < 0 ? "-" : ""}$${Math.abs(sumGReal).toFixed(2)}</strong>.`;
+          const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${formatearMilesComa(sumEnvios)}</strong> en envíos cobrados` : "";
+          const txtGas = sumGasOp > 0.005 ? ` − <strong>$${formatearMilesComa(sumGasOp)}</strong> en gastos` : "";
+          insightEl.innerHTML = `Utilidad de mercancía: <strong>$${formatearMilesComa(sumGBruta)}</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas} = <strong>ganancia neta real de ${sumGReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(sumGReal))}</strong>.`;
         } else {
-          insightEl.innerHTML = `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${(100 + Number(retornoPct)).toFixed(1)}</strong> en ventas (retorno sobre costo: <strong>+${retornoPct}%</strong>).`;
+          insightEl.innerHTML = `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${formatearMilesComa(100 + retornoNum)}</strong> en ventas (retorno sobre costo: <strong>+${formatearMilesComa(retornoNum)}%</strong>).`;
         }
 
         if (tipoChart === "bar") {
           if (sumGasOp > 0.005) {
-            labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Gastos Operativos ($)", "Ganancia Neta ($)"];
+            labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Gastos ($)", "Ganancia Neta ($)"];
             datasetsChart = [{
               label: "Totales USD",
               data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGasOp.toFixed(2)), sumGReal],
@@ -1071,7 +1117,7 @@ export async function mount(root, state) {
           ];
           if (sumGasOp > 0.005) {
             datasetsChart.push({
-              label: "Gastos Operativos ($)",
+              label: "Gastos ($)",
               data: bucketKeys.map((k) => Number((sGastos.get(k) || 0).toFixed(2))),
               borderColor: "#d97706",
               backgroundColor: "rgba(217, 119, 6, 0.10)",
@@ -1121,7 +1167,7 @@ export async function mount(root, state) {
                     const val = Number(ctx.parsed.y || 0);
                     return esUnidades
                       ? `${ctx.dataset.label}: ${Math.round(val)} und`
-                      : `${ctx.dataset.label}: $${val.toFixed(2)}`;
+                      : `${ctx.dataset.label}: $${formatearMilesComa(val)}`;
                   }
                 }
               }
@@ -1136,7 +1182,7 @@ export async function mount(root, state) {
                 ticks: {
                   font: { size: 10, weight: "bold" },
                   callback(val) {
-                    return esUnidades ? `${val}` : `$${val}`;
+                    return esUnidades ? `${val}` : `$${formatearMilesComa(val)}`;
                   }
                 }
               }
@@ -1205,9 +1251,9 @@ export async function mount(root, state) {
             <div class="text-[11px] font-semibold text-slate-700 truncate mt-1">${escaparHtml(p.descripcion)}</div>
           </div>
           <div class="text-right font-mono-ve shrink-0">
-            <div class="text-xs font-extrabold text-slate-950">${p.cantidad} und • $${p.ventaUsd.toFixed(2)}</div>
+            <div class="text-xs font-extrabold text-slate-950">${p.cantidad} und • $${formatearMilesComa(p.ventaUsd)}</div>
             <div class="text-[10px] font-bold text-slate-500">
-              Costo: $${p.costoUsd.toFixed(2)} • <span class="text-emerald-700">Gan: +$${p.gananciaUsd.toFixed(2)}</span>
+              Costo: $${formatearMilesComa(p.costoUsd)} • <span class="text-emerald-700">Gan: +$${formatearMilesComa(p.gananciaUsd)}</span>
             </div>
           </div>
         </div>
@@ -1292,8 +1338,8 @@ export async function mount(root, state) {
             </div>
           </div>
           <div class="text-right shrink-0">
-            <div class="font-mono-ve text-xs font-extrabold text-rose-700">$${c.totalCreditoUsd.toFixed(2)}</div>
-            ${c.saldoPendienteUsd > 0.01 ? `<div class="font-mono-ve text-[10px] font-bold text-rose-900">Debe: $${c.saldoPendienteUsd.toFixed(2)}</div>` : `<div class="text-[10px] font-bold text-slate-500">Al día hoy</div>`}
+            <div class="font-mono-ve text-xs font-extrabold text-rose-700">$${formatearMilesComa(c.totalCreditoUsd)}</div>
+            ${c.saldoPendienteUsd > 0.01 ? `<div class="font-mono-ve text-[10px] font-bold text-rose-900">Debe: $${formatearMilesComa(c.saldoPendienteUsd)}</div>` : `<div class="text-[10px] font-bold text-slate-500">Al día hoy</div>`}
           </div>
         </div>
       `).join("")
@@ -1309,8 +1355,8 @@ export async function mount(root, state) {
             </div>
           </div>
           <div class="text-right shrink-0">
-            <div class="font-mono-ve text-xs font-extrabold text-emerald-800">$${c.totalCreditoUsd.toFixed(2)}</div>
-            ${c.saldoPendienteUsd > 0.01 ? `<div class="font-mono-ve text-[10px] font-bold text-amber-800">Pendiente: $${c.saldoPendienteUsd.toFixed(2)}</div>` : `<div class="text-[10px] font-bold text-emerald-700">Pagado</div>`}
+            <div class="font-mono-ve text-xs font-extrabold text-emerald-800">$${formatearMilesComa(c.totalCreditoUsd)}</div>
+            ${c.saldoPendienteUsd > 0.01 ? `<div class="font-mono-ve text-[10px] font-bold text-amber-800">Pendiente: $${formatearMilesComa(c.saldoPendienteUsd)}</div>` : `<div class="text-[10px] font-bold text-emerald-700">Pagado</div>`}
           </div>
         </div>
       `).join("")
@@ -1531,7 +1577,15 @@ export async function mount(root, state) {
 
     indexarCatalogoMeta(listaCat, listaProv);
 
-    if (cargarTodo) {
+    if (typeof state.obtenerNotas === "function" && typeof state.obtenerGastos === "function") {
+      const [listaNotas, listaGastos] = await Promise.all([
+        state.obtenerNotas({ forzar: cargarTodo }),
+        state.obtenerGastos({ forzar: cargarTodo })
+      ]);
+      todasNotas = listaNotas;
+      todosGastos = listaGastos;
+      archivoCompletoCargado = true;
+    } else if (cargarTodo) {
       const [snapNotas, snapGastos] = await Promise.all([
         getDocs(refs.notasEntrega()),
         getDocs(refs.gastosCaja())
