@@ -564,6 +564,7 @@ export async function mount(root, state) {
   const hoyLocalIso = obtenerFechaLocalIso();
   let tabActual = "ventas";
   let filtroRapido = "todas";
+  let rangoRapidoActivo = "hoy";
   let rangoDesdeIso = hoyLocalIso;
   let rangoHastaIso = hoyLocalIso;
   let calDesdeMes = hoyLocalIso.slice(0, 7);
@@ -602,6 +603,15 @@ export async function mount(root, state) {
     return emp?.logoUrl || "";
   }
 
+  function actualizarBotonesRangoRapidoUI() {
+    root.querySelectorAll(".btn-rango-rapido").forEach((btn) => {
+      const act = rangoRapidoActivo && btn.dataset.rango === rangoRapidoActivo;
+      btn.className = act
+        ? "btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
+        : "btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer";
+    });
+  }
+
   function actualizarVisibilidadDiasCreditoEdit() {
     const esCre = root.querySelector("#editCondicion").value === "credito";
     const wrapDias = root.querySelector("#wrapEditDiasCredito");
@@ -638,6 +648,7 @@ export async function mount(root, state) {
       else if (rangoHastaIso === hoy) lblH.textContent = `Hoy (${formatearCortaFecha(hoy)})`;
       else lblH.textContent = formatearCortaFecha(rangoHastaIso);
     }
+    actualizarBotonesRangoRapidoUI();
   }
 
   function construirHtmlSelectorRango(tipoExtremo, mesCursor, valorActual) {
@@ -725,6 +736,7 @@ export async function mount(root, state) {
     if (btnDia) {
       const ext = btnDia.dataset.ext;
       const iso = btnDia.dataset.iso || "";
+      rangoRapidoActivo = "";
       if (ext === "desde") {
         rangoDesdeIso = iso;
         if (!rangoHastaIso) rangoHastaIso = obtenerFechaLocalIso();
@@ -751,6 +763,7 @@ export async function mount(root, state) {
     btn.addEventListener("click", () => {
       const tipo = btn.dataset.rango;
       const hoy = obtenerFechaLocalIso();
+      rangoRapidoActivo = tipo || "";
       if (tipo === "hoy") {
         rangoDesdeIso = hoy;
         rangoHastaIso = hoy;
@@ -783,6 +796,7 @@ export async function mount(root, state) {
   });
 
   root.querySelector("#btnTodoRangoArchivo").addEventListener("click", () => {
+    rangoRapidoActivo = "todo";
     rangoDesdeIso = "";
     rangoHastaIso = "";
     busqEl.value = "";
