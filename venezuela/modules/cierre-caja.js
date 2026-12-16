@@ -3,16 +3,16 @@ import {
   db,
   getTenantRefs,
   doc,
-  getDoc,
   getDocs,
   setDoc,
+  query,
+  where,
   writeBatch,
+  runTransaction,
   serverTimestamp,
   obtenerFechaLocalIso,
   procesarArchivoComprobante
 } from "../core/db.js";
-
-const LOTE_BATCH_MAX = 400;
 
 const METODOS_PAGO = [
   "Efectivo USD",
@@ -55,26 +55,17 @@ function escaparHtml(str = "") {
 
 function getTasaActiva(state) {
   const t = state.tasas || {};
-  const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
+  const usaProxima = state.modoTasaBCV === "manana" && Boolean(t.bcvManana);
+  const bcv = usaProxima ? t.bcvManana : t.bcvHoy;
+  const etiquetaBcv = usaProxima ? (t.etiquetaProxima || "BCV Mañana") : "BCV Hoy";
   return {
     ...t,
     bcvActiva: Number(bcv || 0),
     usdtActiva: Number(t.usdt || 0),
-    eurActiva: Number(t.eur || 0)
+    eurActiva: Number(t.eur || 0),
+    modoTasaBCV: usaProxima ? "manana" : "hoy",
+    etiquetaBcv
   };
-}
-
-function esMetodoDigital(metodo = "") {
-  const m = String(metodo || "").toLowerCase();
-  return (
-    m.includes("móvil") ||
-    m.includes("movil") ||
-    m.includes("transferencia") ||
-    m.includes("zelle") ||
-    m.includes("binance") ||
-    m.includes("usdt") ||
-    m.includes("punto")
-  );
 }
 
 function esMetodoBs(metodo = "") {
@@ -85,6 +76,12 @@ function esMetodoEur(metodo = "") {
   return String(metodo || "").toLowerCase().includes("eur");
 }
 
+function esGastoCajaOperativa(g) {
+  if (!g) return true;
+  if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
+  return true;
+}
+
 function formatearEntradaMoneda(inputEl) {
   const digitos = String(inputEl.value || "").replace(/\D/g, "");
   const centavos = parseInt(digitos || "0", 10);
@@ -92,9 +89,7 @@ function formatearEntradaMoneda(inputEl) {
   const texto = valor.toFixed(2);
   inputEl.value = texto;
   requestAnimationFrame(() => {
-    try {
-      inputEl.setSelectionRange(texto.length, texto.length);
-    } catch {}
+    try { inputEl.setSelectionRange(texto.length, texto.length); } catch {}
   });
   return valor;
 }
@@ -108,8 +103,8 @@ function fijarCursorAlFinal(inputEl) {
   });
 }
 
-function formatearFechaHora(ts, fechaIso = "") {
-  if (!ts) return fechaIso || "---";
+function formatearFechaHora(ts) {
+  if (!ts) return "---";
   try {
     return new Intl.DateTimeFormat("es-VE", {
       timeZone: "America/Caracas",
@@ -121,314 +116,416 @@ function formatearFechaHora(ts, fechaIso = "") {
       hour12: true
     }).format(new Date(Number(ts)));
   } catch {
-    return fechaIso || "---";
+    return "---";
   }
 }
 
-async function commitOperacionesEnLotes(operaciones) {
-  for (let i = 0; i < operaciones.length; i += LOTE_BATCH_MAX) {
-    const slice = operaciones.slice(i, i + LOTE_BATCH_MAX);
-    const batch = writeBatch(db);
-    for (const op of slice) {
-      if (op.merge) batch.set(op.ref, op.data, { merge: true });
-      else batch.set(op.ref, op.data);
-    }
-    await batch.commit();
+function calcularEquivalentesGasto(g, tasas) {
+  const bcv = Number(tasas.bcvActiva || g.tasaBcvUsada || 0);
+  const usdt = Number(tasas.usdtActiva || g.tasaUsdtUsada || 0);
+  const eur = Number(tasas.eurActiva || g.tasaEurUsada || 0);
+  const monOrig = g.monedaOriginal || (esMetodoBs(g.metodo) ? "BS" : (esMetodoEur(g.metodo) ? "EUR" : "USD"));
+  const montoOrig = Number(g.montoOriginal ?? (monOrig === "BS" ? g.montoBs : g.montoUsd) ?? 0);
+
+  if (monOrig === "BS") {
+    const bs = Number((Number(g.montoBs || 0) > 0 ? g.montoBs : montoOrig).toFixed(2));
+    const eqBcv = Number(g.montoUsd || 0) > 0
+      ? Number(g.montoUsd)
+      : (bcv > 0 ? Number((bs / bcv).toFixed(2)) : 0);
+    const eqUsdt = Number(g.montoUsdt || 0) > 0
+      ? Number(g.montoUsdt)
+      : (usdt > 0 ? Number((bs / usdt).toFixed(2)) : eqBcv);
+    return {
+      esBs: true,
+      bs,
+      usdOperativo: eqBcv,
+      eqBcv,
+      eqUsdt
+    };
   }
+
+  if (monOrig === "EUR") {
+    const montoEur = Number(montoOrig.toFixed(2));
+    const bs = Number(g.montoBs || 0) > 0
+      ? Number(g.montoBs)
+      : (eur > 0 ? Number((montoEur * eur).toFixed(2)) : 0);
+    const eqBcv = Number(g.montoUsd || 0) > 0
+      ? Number(g.montoUsd)
+      : (bcv > 0 && bs > 0 ? Number((bs / bcv).toFixed(2)) : montoEur);
+    const eqUsdt = Number(g.montoUsdt || 0) > 0
+      ? Number(g.montoUsdt)
+      : (usdt > 0 && bs > 0 ? Number((bs / usdt).toFixed(2)) : montoEur);
+    return {
+      esBs: false,
+      bs,
+      usdOperativo: eqBcv,
+      eqBcv,
+      eqUsdt
+    };
+  }
+
+  const usdVal = Number((Number(g.montoUsd || 0) > 0 ? g.montoUsd : montoOrig).toFixed(2));
+  const eqUsdt = Number(g.montoUsdt || 0) > 0
+    ? Number(g.montoUsdt)
+    : (usdt > 0 && bcv > 0 ? Number(((usdVal * bcv) / usdt).toFixed(2)) : usdVal);
+  const bs = Number(g.montoBs || 0) > 0
+    ? Number(g.montoBs)
+    : (usdt > 0 && String(g.metodo || "").toLowerCase().includes("usdt")
+        ? Number((eqUsdt * usdt).toFixed(2))
+        : (bcv > 0 ? Number((usdVal * bcv).toFixed(2)) : 0));
+
+  return {
+    esBs: false,
+    bs,
+    usdOperativo: usdVal,
+    eqBcv: usdVal,
+    eqUsdt
+  };
 }
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
-  const esModoCalzado = Boolean(
-    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
-  );
   const esCapturesActivos = Boolean(
-    state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || esModoCalzado
+    state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || state.empresa?.modoCalzadoAccesorios
+  );
+  const esEnviosActivos = Boolean(
+    state.empresa?.enviosNacionales || state.empresa?.modulos?.enviosNacionales
   );
 
   root.innerHTML = `
-    <div id="cierreCajaWrap" class="space-y-4 max-w-6xl mx-auto">
+    <div class="space-y-4 max-w-6xl mx-auto">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cierre de Caja (Jornada Actual)</h1>
-          <p class="text-xs text-slate-500">
-            Arqueo en vivo de hoy (Pagos de Notas + Deliveries/Fletes + Abonos − Salidas). Toca cada método para auditar sus movimientos y comprobantes.
-          </p>
+          <p class="text-xs text-slate-500">Arqueo en vivo de hoy (Pagos de Notas + Envíos + Abonos − Salidas de Caja Operativa). Gastos de Capital Externo se reportan aparte sin afectar la caja.</p>
         </div>
-        <div class="flex flex-wrap gap-2">
-          <button id="btnIrArchivoCierres" type="button" class="px-3 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-extrabold cursor-pointer">
-            📁 Ver Archivo
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnIrArchivoCierre" type="button" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-extrabold cursor-pointer">
+            Ver Archivo
           </button>
-          <button id="btnToggleGasto" type="button" class="px-3.5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer">
+          <button id="btnAbrirGasto" type="button" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer">
             − Salida / Gasto
           </button>
-          <button id="btnCerrarCaja" type="button" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer">
-            🔒 Cerrar Caja (<span id="cntNotasAbiertas">0</span>)
+          <button id="btnEjecutarCierre" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer">
+            Cerrar Caja (<span id="cntPendientesCierre">0</span>)
           </button>
         </div>
       </div>
 
-      <!-- Panel limpio de Salida / Gasto con botones táctiles y editor de categorías -->
-      <div id="panelNuevoGasto" class="hidden ve-card border-amber-300 bg-amber-50/70 p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">Salida de Dinero • Movimiento</div>
-            <div class="text-sm font-extrabold text-amber-950">Registrar Gasto Operativo</div>
-          </div>
-          <button type="button" id="btnCerrarPanelGasto" class="w-8 h-8 rounded-full bg-white/80 hover:bg-white text-xs font-extrabold text-amber-950 flex items-center justify-center cursor-pointer">✕</button>
-        </div>
-
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900">1. Categoría del Gasto</div>
-            <button type="button" id="btnToggleEditCatsGastoCierre" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">
-              ⚙ Editar / Añadir
-            </button>
-          </div>
-          <div id="gridCatsGastoCierre" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5"></div>
-
-          <div id="panelEditCatsGastoCierre" class="hidden p-2.5 rounded-xl bg-white border border-amber-300 space-y-2">
-            <div class="text-[10px] font-extrabold uppercase text-slate-600">Modificar o añadir categorías de gasto</div>
-            <div id="listaEditCatsGastoCierre" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
-            <div class="flex items-center gap-1.5 pt-1">
-              <input id="inpNuevaCatGastoCierre" type="text" maxlength="48" placeholder="Nueva categoría (ej. Alquiler, Agua...)" class="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none focus:border-slate-950" />
-              <button type="button" id="btnAddCatGastoCierre" class="px-3 py-1.5 rounded-lg bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer shrink-0">+ Añadir</button>
-            </div>
-            <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-200">
-              <button type="button" id="btnCerrarEditCatsGastoCierre" class="px-2.5 py-1 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-700 cursor-pointer">Cerrar</button>
-              <button type="button" id="btnGuardarCatsGastoCierre" class="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer">✓ Guardar Lista</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="space-y-1.5">
-          <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900">2. ¿Cómo lo pagaste?</div>
-          <div id="gridMetodosGastoCierre" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            ${METODOS_PAGO.map((m, i) => `
-              <button type="button" data-gmet="${escaparHtml(m)}" class="btn-gmet-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-amber-600 border-amber-600 text-white shadow-2xs" : "bg-white border-amber-200 hover:border-amber-500 text-slate-800"}">
-                ${escaparHtml(m)}
-              </button>
-            `).join("")}
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
-          <div class="sm:col-span-5 p-2.5 rounded-xl bg-white border border-amber-200 flex flex-col justify-center">
-            <div class="flex items-center justify-between gap-2">
-              <label id="lblMontoGastoCierre" class="text-[10px] font-extrabold uppercase text-slate-600">Monto USD ($)</label>
-              <input id="gastoMonto" type="text" inputmode="numeric" value="0.00" class="w-32 bg-slate-50 border border-amber-300 focus:border-slate-950 rounded-lg px-2.5 py-1 text-sm font-mono-ve font-extrabold text-right outline-none" />
-            </div>
-            <div id="gastoEquivLive" class="text-[10px] font-mono-ve font-bold text-slate-500 text-right mt-1">
-              Al momento: 0.00 USDT
-            </div>
-          </div>
-
-          <div class="sm:col-span-7 flex flex-col justify-between gap-2">
-            <input id="gastoMotivo" type="text" placeholder="Concepto (ej. Gasolina moto delivery, pago publicidad...)" class="w-full bg-white border border-amber-300 focus:border-slate-950 rounded-xl px-3 py-2.5 text-xs font-bold outline-none" />
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 flex-wrap">
-                ${esCapturesActivos ? `
-                  <input id="gastoFileCap" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
-                  <button type="button" id="btnAdjuntarCapGasto" class="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold cursor-pointer">
-                    📎 Adjuntar comprobante
-                  </button>
-                  <span id="lblCapGastoInfo" class="text-[11px] font-bold text-emerald-800"></span>
-                ` : ""}
-              </div>
-              <button id="btnGuardarGasto" type="button" class="px-4 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
-                ✓ Guardar Movimiento
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="ve-card p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div id="estadoJornadaCierre" class="ve-card p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-2">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-          <span class="font-extrabold text-slate-800">Jornada Abierta en Vivo</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+          <span id="txtJornadaActiva" class="font-extrabold text-slate-900">Jornada Abierta en Vivo</span>
         </div>
-        <div id="infoCierreReciente" class="text-[11px] font-bold text-slate-500"></div>
+        <div id="txtUltimoCierre" class="text-[11px] text-slate-500 font-semibold"></div>
       </div>
 
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas Hoy (Facturado)</div>
-          <div id="kpiVentasUsd" class="font-mono-ve text-lg font-extrabold text-slate-900 mt-1">$0.00</div>
-          <div id="kpiVentasBs" class="font-mono-ve text-[11px] font-bold text-slate-500 mt-0.5">Bs. 0.00</div>
+          <div id="ccVentasUsd" class="text-xl font-mono-ve font-extrabold text-slate-950 mt-1">$0.00</div>
+          <div id="ccVentasBs" class="text-[11px] font-mono-ve text-slate-500 mt-0.5">Bs. 0.00</div>
         </div>
-
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Abonos Hoy</div>
-          <div id="kpiAbonosUsd" class="font-mono-ve text-lg font-extrabold text-sky-700 mt-1">$0.00</div>
-          <div id="kpiAbonosCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 abonos</div>
+          <div class="text-[10px] font-extrabold uppercase text-sky-700">Abonos Hoy</div>
+          <div id="ccAbonosUsd" class="text-xl font-mono-ve font-extrabold text-sky-800 mt-1">$0.00</div>
+          <div id="ccAbonosCount" class="text-[11px] text-slate-500 mt-0.5">0 abono(s)</div>
         </div>
-
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Salidas / Gastos Hoy</div>
-          <div id="kpiGastosUsd" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">-$0.00</div>
-          <div id="kpiGastosCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 salidas</div>
+          <div class="text-[10px] font-extrabold uppercase text-rose-700">Salidas Caja Operativa</div>
+          <div id="ccGastosUsd" class="text-xl font-mono-ve font-extrabold text-rose-700 mt-1">-$0.00</div>
+          <div id="ccGastosCount" class="text-[11px] text-slate-500 mt-0.5">0 salida(s)</div>
         </div>
-
         <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
           <div class="text-[10px] font-extrabold uppercase text-emerald-800">Neto Real en Caja</div>
-          <div id="kpiCajaTotalUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0.00</div>
-          <div id="kpiNotasSub" class="text-[11px] font-bold text-slate-500 mt-0.5">0 notas emitidas</div>
+          <div id="ccNetoUsd" class="text-xl font-mono-ve font-extrabold text-emerald-950 mt-1">$0.00</div>
+          <div id="ccResumenCount" class="text-[11px] text-emerald-800 font-semibold mt-0.5">0 nota(s)</div>
         </div>
       </div>
 
-      <div class="ve-card p-4 space-y-2.5 border-emerald-200">
-        <div>
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
-            Cuadre Real por Método de Pago (Pagos de Notas + Deliveries/Fletes + Abonos − Salidas)
-          </h2>
-          <p class="text-[11px] text-slate-500">
-            Toca cualquier método para desplegar los movimientos de hoy y revisar sus comprobantes.
-          </p>
+      <div class="ve-card p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Cuadre Real por Método de Pago (Caja Operativa)</h2>
+            <p class="text-[11px] text-slate-500">Toca cualquier método para ver ingresos, gastos descontados en ese método y comprobantes. Gastos de Capital Externo no restan de caja.</p>
+          </div>
+          <div id="resumenBsTotalCaja" class="text-xs font-mono-ve font-extrabold text-slate-800 bg-slate-100 px-3 py-1.5 rounded-xl">
+            Total Bs. en Caja: Bs. 0.00
+          </div>
         </div>
-        <div id="gridMetodosCaja" class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          <div class="text-xs text-slate-400 py-3 col-span-full text-center">Sin movimientos registrados en la jornada actual.</div>
-        </div>
+        <div id="ccMetodos" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
+        <div id="detalleMetodoCierre" class="hidden p-3.5 rounded-2xl bg-slate-50 border border-slate-300 space-y-2"></div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <details class="ve-card p-4 border-sky-200" open>
-          <summary class="cursor-pointer flex items-center justify-between gap-2">
-            <div>
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-900">Abonos Cobrados Hoy</h2>
-              <p class="text-[11px] text-slate-500">Cliente, nota, método, referencia y comprobante.</p>
-            </div>
-            <span id="badgeAbonosCaja" class="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px] font-extrabold">0</span>
-          </summary>
-          <div id="listaAbonosCaja" class="mt-3 space-y-1.5 max-h-72 overflow-y-auto">
-            <div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en esta jornada.</div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        <div class="ve-card p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-900">Abonos Cobrados Hoy</h2>
+            <span id="badgeAbonosHoy" class="text-[11px] font-mono-ve font-extrabold text-sky-800">0</span>
           </div>
-        </details>
+          <div id="listaAbonosHoy" class="space-y-2 max-h-64 overflow-y-auto text-xs">
+            <div class="text-slate-400 text-center py-6">Sin abonos cobrados en esta jornada.</div>
+          </div>
+        </div>
 
-        <details class="ve-card p-4 border-amber-200" open>
-          <summary class="cursor-pointer flex items-center justify-between gap-2">
-            <div>
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-900">Salidas / Gastos de Hoy</h2>
-              <p class="text-[11px] text-slate-500">Movimientos descontados con fecha, hora y equivalente USDT.</p>
-            </div>
-            <span id="badgeGastosCaja" class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">0</span>
-          </summary>
-          <div id="listaGastosCaja" class="mt-3 space-y-1.5 max-h-72 overflow-y-auto">
-            <div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en esta jornada.</div>
+        <div class="ve-card p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-rose-800">Salidas / Gastos de Hoy</h2>
+            <span id="badgeGastosHoy" class="text-[11px] font-mono-ve font-extrabold text-rose-700">0</span>
           </div>
-        </details>
+          <div id="listaGastosHoy" class="space-y-2 max-h-64 overflow-y-auto text-xs">
+            <div class="text-slate-400 text-center py-6">Sin salidas registradas en esta jornada.</div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div id="modalVisorCapCaja" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
+    <div id="modalGasto" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2.5 sm:p-4">
+      <div class="bg-white w-full max-w-md max-h-[92dvh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">Salida de Dinero • Movimiento</div>
+            <h3 class="text-sm font-extrabold text-slate-950">Registrar Gasto Operativo</h3>
+          </div>
+          <button type="button" id="btnCerrarModalGasto" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 flex items-center justify-center cursor-pointer">✕</button>
+        </div>
+
+        <form id="formGasto" class="p-4 space-y-3.5 overflow-y-auto flex-1 text-xs">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Categoría del Gasto</label>
+              <button type="button" id="btnToggleEditCatsGasto" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-extrabold cursor-pointer">
+                ⚙ Editar / Añadir
+              </button>
+            </div>
+
+            <div id="gridCatsGasto" class="grid grid-cols-2 gap-1.5"></div>
+
+            <div id="panelEditCatsGasto" class="hidden p-2.5 rounded-xl bg-slate-100 border border-slate-300 space-y-2">
+              <div class="text-[10px] font-extrabold uppercase text-slate-600">Modificar o añadir categorías de gasto</div>
+              <div id="listaEditCatsGasto" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+              <div class="flex items-center gap-1.5 pt-1">
+                <input id="inpNuevaCatGasto" type="text" maxlength="48" placeholder="Nueva categoría (ej. Alquiler, Agua...)" class="flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none focus:border-slate-950" />
+                <button type="button" id="btnAddCatGasto" class="px-3 py-1.5 rounded-lg bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer shrink-0">+ Añadir</button>
+              </div>
+              <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-200">
+                <button type="button" id="btnCerrarEditCatsGasto" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-slate-700 cursor-pointer">Cerrar</button>
+                <button type="button" id="btnGuardarCatsGasto" class="px-3 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer">✓ Guardar Lista</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">2. ¿Cómo lo pagaste?</label>
+            <div id="gridMetodosGasto" class="grid grid-cols-2 gap-1.5">
+              ${METODOS_PAGO.map((m, i) => `
+                <button type="button" data-gmet="${escaparHtml(m)}" class="btn-gmet py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${i === 0 ? "bg-amber-600 border-amber-600 text-white shadow-2xs" : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"}">
+                  ${escaparHtml(m)}
+                </button>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label id="lblMontoGasto" class="text-[10px] font-extrabold uppercase text-slate-700">3. Monto USD ($) *</label>
+              <input id="gastoMonto" type="text" inputmode="numeric" value="0.00" class="w-36 bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-1.5 text-sm font-mono-ve font-extrabold text-right outline-none" />
+            </div>
+            <div id="gastoEquivLive" class="text-[11px] font-mono-ve font-bold text-slate-500 text-right">
+              Equiv. al momento: 0.00 USDT
+            </div>
+          </div>
+
+          <div>
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">4. Concepto / Detalle *</label>
+            <input id="gastoMotivo" type="text" required placeholder="Ej: Gasolina moto delivery / Pago publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 font-bold outline-none" />
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">5. Origen de los Fondos</label>
+            <div id="gridOrigenGasto" class="grid grid-cols-2 gap-1.5">
+              <button type="button" data-gorigen="caja_operativa" class="btn-gorigen py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-slate-950 border-slate-950 text-white shadow-2xs">
+                🏦 Caja Operativa
+                <span class="block text-[9px] font-semibold opacity-80">Descuenta del método en caja</span>
+              </button>
+              <button type="button" data-gorigen="capital_externo" class="btn-gorigen py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-white border-slate-200 hover:border-slate-400 text-slate-800">
+                💼 Capital Externo
+                <span class="block text-[9px] font-semibold opacity-75">Suma a gastos sin restar de caja</span>
+              </button>
+            </div>
+          </div>
+
+          ${esCapturesActivos ? `
+            <div>
+              <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">6. Comprobante (Opcional)</label>
+              <input id="gastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnPickGastoFile" class="flex-1 py-2.5 px-3 rounded-xl border border-dashed border-slate-300 hover:border-slate-950 bg-slate-50 text-slate-700 text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 transition">
+                  <span>📎</span> <span id="lblPickGastoFile">Adjuntar foto o PDF del recibo</span>
+                </button>
+                <button type="button" id="btnClearGastoFile" class="hidden px-2.5 py-2.5 rounded-xl bg-rose-50 text-rose-700 font-extrabold text-xs cursor-pointer">✕</button>
+              </div>
+              <div id="gastoFileInfo" class="text-[10px] font-bold text-emerald-700 mt-1"></div>
+            </div>
+          ` : ""}
+
+          <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <button type="button" id="btnCancelarGasto" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Cancelar</button>
+            <button id="btnGuardarGasto" type="submit" class="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold cursor-pointer shadow-xs">✓ Guardar Movimiento</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="modalVisorCaptureCC" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div id="titVisorCapCaja" class="text-xs font-extrabold text-slate-900 truncate">Comprobante</div>
+          <div id="titVisorCaptureCC" class="text-xs font-extrabold text-slate-900 truncate">Comprobante</div>
           <div class="flex items-center gap-2 shrink-0">
-            <a id="btnDescargarCapCaja" href="#" download="comprobante" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
-            <button type="button" id="btnCerrarVisorCapCaja" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+            <a id="btnDescargarCaptureCC" href="#" download="comprobante" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
+            <button type="button" id="btnCerrarVisorCaptureCC" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
           </div>
         </div>
-        <div id="bodyVisorCapCaja" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
+        <div id="bodyVisorCaptureCC" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
       </div>
     </div>
   `;
 
-  const wrapEl = root.querySelector("#cierreCajaWrap");
-  let todasNotas = [];
-  let todosGastos = [];
+  let notas = [];
+  let gastos = [];
   let cierres = [];
+  let metodoSeleccionadoDetalle = null;
   let captureGastoDraft = null;
   let categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
   let draftCatsGasto = [];
   let gastoCatSeleccionada = categoriasGastoLista[0]?.id || "bolsas";
   let gastoMetodoSeleccionado = METODOS_PAGO[0];
+  let gastoOrigenSeleccionado = "caja_operativa";
+  let cerrando = false;
   const cacheComprobantes = new Map();
 
+  const modalGasto = root.querySelector("#modalGasto");
   const gastoMontoEl = root.querySelector("#gastoMonto");
-  const gastoMotivoEl = root.querySelector("#gastoMotivo");
+  const gastoFileEl = root.querySelector("#gastoFile");
+  const gastoFileInfoEl = root.querySelector("#gastoFileInfo");
   const gastoEquivEl = root.querySelector("#gastoEquivLive");
-  const lblMontoGastoCierre = root.querySelector("#lblMontoGastoCierre");
-  const gridCatsGastoCierre = root.querySelector("#gridCatsGastoCierre");
-  const panelEditCatsCierre = root.querySelector("#panelEditCatsGastoCierre");
-  const listaEditCatsCierre = root.querySelector("#listaEditCatsGastoCierre");
-  const inpNuevaCatCierre = root.querySelector("#inpNuevaCatGastoCierre");
-  const btnGuardarGasto = root.querySelector("#btnGuardarGasto");
-  const modalVisorCap = root.querySelector("#modalVisorCapCaja");
+  const lblMontoGasto = root.querySelector("#lblMontoGasto");
+  const gridCatsGasto = root.querySelector("#gridCatsGasto");
+  const panelEditCats = root.querySelector("#panelEditCatsGasto");
+  const listaEditCats = root.querySelector("#listaEditCatsGasto");
+  const inpNuevaCat = root.querySelector("#inpNuevaCatGasto");
+  const modalVisorCC = root.querySelector("#modalVisorCaptureCC");
 
-  function renderCategoriasGastoCierreUI() {
+  root.querySelector("#btnCerrarVisorCaptureCC").addEventListener("click", () => {
+    modalVisorCC.classList.add("hidden");
+  });
+  modalVisorCC.addEventListener("click", (e) => {
+    if (e.target === modalVisorCC) modalVisorCC.classList.add("hidden");
+  });
+
+  async function abrirVisorCaptureCC(compId, titulo = "Comprobante") {
+    const body = root.querySelector("#bodyVisorCaptureCC");
+    const btnDesc = root.querySelector("#btnDescargarCaptureCC");
+    root.querySelector("#titVisorCaptureCC").textContent = titulo;
+    body.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
+    modalVisorCC.classList.remove("hidden");
+
+    try {
+      let data = cacheComprobantes.get(compId);
+      if (!data) {
+        const snap = await getDoc(doc(refs.comprobantes(), compId));
+        if (!snap.exists()) {
+          body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">No se encontró el archivo adjunto.</div>`;
+          return;
+        }
+        data = snap.data();
+        cacheComprobantes.set(compId, data);
+      }
+      btnDesc.href = data.dataUrl;
+      btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
+      if (data.tipoArchivo === "pdf" || data.tipo === "pdf") {
+        body.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
+      } else {
+        body.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
+      }
+    } catch (err) {
+      body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Error: ${escaparHtml(err.message)}</div>`;
+    }
+  }
+
+  function renderCategoriasGastoUI() {
     if (!categoriasGastoLista.some((c) => c.id === gastoCatSeleccionada)) {
       gastoCatSeleccionada = categoriasGastoLista[0]?.id || "";
     }
-    gridCatsGastoCierre.innerHTML = categoriasGastoLista.map((c) => {
+    gridCatsGasto.innerHTML = categoriasGastoLista.map((c) => {
       const act = c.id === gastoCatSeleccionada;
       return `
-        <button type="button" data-gcat="${escaparHtml(c.id)}" title="${escaparHtml(c.label)}" class="btn-gcat-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${act ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-white border-amber-200 hover:border-amber-500 text-slate-800"}">
+        <button type="button" data-gcat="${escaparHtml(c.id)}" title="${escaparHtml(c.label)}" class="btn-gcat py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${act ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800"}">
           ${escaparHtml(c.label)}
         </button>
       `;
     }).join("");
   }
 
-  function renderListaEditorCatsCierre() {
-    listaEditCatsCierre.innerHTML = draftCatsGasto.map((c, idx) => `
+  function renderListaEditorCats() {
+    listaEditCats.innerHTML = draftCatsGasto.map((c, idx) => `
       <div class="flex items-center gap-1.5" data-ecatg-idx="${idx}">
-        <input type="text" value="${escaparHtml(c.label)}" class="inp-edit-catg flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900" />
+        <input type="text" value="${escaparHtml(c.label)}" class="inp-edit-catg flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900" />
         ${draftCatsGasto.length > 1 ? `<button type="button" class="btn-rm-catg px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-extrabold cursor-pointer">✕</button>` : ""}
       </div>
     `).join("");
   }
 
-  root.querySelector("#btnToggleEditCatsGastoCierre").addEventListener("click", () => {
-    const abrir = panelEditCatsCierre.classList.contains("hidden");
+  root.querySelector("#btnToggleEditCatsGasto").addEventListener("click", () => {
+    const abrir = panelEditCats.classList.contains("hidden");
     if (abrir) {
       draftCatsGasto = categoriasGastoLista.map((c) => ({ ...c }));
-      renderListaEditorCatsCierre();
-      panelEditCatsCierre.classList.remove("hidden");
+      renderListaEditorCats();
+      panelEditCats.classList.remove("hidden");
     } else {
-      panelEditCatsCierre.classList.add("hidden");
+      panelEditCats.classList.add("hidden");
     }
   });
 
-  root.querySelector("#btnCerrarEditCatsGastoCierre").addEventListener("click", () => {
-    panelEditCatsCierre.classList.add("hidden");
+  root.querySelector("#btnCerrarEditCatsGasto").addEventListener("click", () => {
+    panelEditCats.classList.add("hidden");
   });
 
-  listaEditCatsCierre.addEventListener("input", (e) => {
+  listaEditCats.addEventListener("input", (e) => {
     if (!e.target.classList.contains("inp-edit-catg")) return;
     const idx = Number(e.target.closest("[data-ecatg-idx]")?.dataset.ecatgIdx);
     if (draftCatsGasto[idx]) draftCatsGasto[idx].label = e.target.value;
   });
 
-  listaEditCatsCierre.addEventListener("click", (e) => {
+  listaEditCats.addEventListener("click", (e) => {
     const btnRm = e.target.closest(".btn-rm-catg");
     if (!btnRm) return;
     const idx = Number(btnRm.closest("[data-ecatg-idx]")?.dataset.ecatgIdx);
     draftCatsGasto.splice(idx, 1);
-    renderListaEditorCatsCierre();
+    renderListaEditorCats();
   });
 
-  root.querySelector("#btnAddCatGastoCierre").addEventListener("click", () => {
-    const txt = inpNuevaCatCierre.value.trim();
+  root.querySelector("#btnAddCatGasto").addEventListener("click", () => {
+    const txt = inpNuevaCat.value.trim();
     if (!txt) return;
     draftCatsGasto.push({ id: `cat_${Date.now()}`, label: txt });
-    inpNuevaCatCierre.value = "";
-    renderListaEditorCatsCierre();
+    inpNuevaCat.value = "";
+    renderListaEditorCats();
   });
 
-  root.querySelector("#btnGuardarCatsGastoCierre").addEventListener("click", async () => {
+  root.querySelector("#btnGuardarCatsGasto").addEventListener("click", async () => {
     const limpias = draftCatsGasto
       .map((c, idx) => ({ id: c.id || `cat_${idx}_${Date.now()}`, label: String(c.label || "").trim() }))
       .filter((c) => c.label.length > 0);
     if (!limpias.length) return alert("Deja al menos una categoría.");
-    const btn = root.querySelector("#btnGuardarCatsGastoCierre");
+    const btn = root.querySelector("#btnGuardarCatsGasto");
     btn.disabled = true;
     try {
       await setDoc(refs.empresaRef, { categoriasGasto: limpias, actualizadoEn: serverTimestamp() }, { merge: true });
       categoriasGastoLista = limpias;
       if (state.empresa) state.empresa.categoriasGasto = limpias;
-      renderCategoriasGastoCierreUI();
-      panelEditCatsCierre.classList.add("hidden");
+      renderCategoriasGastoUI();
+      panelEditCats.classList.add("hidden");
     } catch (err) {
       alert("No se pudieron guardar las categorías: " + err.message);
     } finally {
@@ -436,24 +533,34 @@ export async function mount(root, state) {
     }
   });
 
-  function actualizarBotonesGastoCierreUI() {
-    renderCategoriasGastoCierreUI();
-    root.querySelectorAll(".btn-gmet-cierre").forEach((btn) => {
+  function actualizarBotonesOrigenGastoUI() {
+    root.querySelectorAll(".btn-gorigen").forEach((btn) => {
+      const act = btn.dataset.gorigen === gastoOrigenSeleccionado;
+      btn.className = act
+        ? "btn-gorigen py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-slate-950 border-slate-950 text-white shadow-2xs"
+        : "btn-gorigen py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-white border-slate-200 hover:border-slate-400 text-slate-800";
+    });
+  }
+
+  function actualizarBotonesModalGastoUI() {
+    renderCategoriasGastoUI();
+    root.querySelectorAll(".btn-gmet").forEach((btn) => {
       const act = btn.dataset.gmet === gastoMetodoSeleccionado;
       btn.className = act
-        ? "btn-gmet-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-amber-600 border-amber-600 text-white shadow-2xs"
-        : "btn-gmet-cierre py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-white border-amber-200 hover:border-amber-500 text-slate-800";
+        ? "btn-gmet py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-amber-600 border-amber-600 text-white shadow-2xs"
+        : "btn-gmet py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition bg-white border-slate-200 hover:border-slate-400 text-slate-800";
     });
 
     if (esMetodoBs(gastoMetodoSeleccionado)) {
-      lblMontoGastoCierre.textContent = "Monto Bs.";
+      lblMontoGasto.textContent = "3. Monto gastado en Bs. *";
     } else if (esMetodoEur(gastoMetodoSeleccionado)) {
-      lblMontoGastoCierre.textContent = "Monto EUR (€)";
+      lblMontoGasto.textContent = "3. Monto gastado en EUR (€) *";
     } else if (gastoMetodoSeleccionado.toLowerCase().includes("usdt")) {
-      lblMontoGastoCierre.textContent = "Monto USDT";
+      lblMontoGasto.textContent = "3. Monto gastado en USDT *";
     } else {
-      lblMontoGastoCierre.textContent = "Monto USD ($)";
+      lblMontoGasto.textContent = "3. Monto gastado en USD ($) *";
     }
+    actualizarBotonesOrigenGastoUI();
   }
 
   function calcularConversionGasto(montoIngresado, metodo, tasas) {
@@ -489,7 +596,7 @@ export async function mount(root, state) {
     return { montoUsd, montoUsdt: montoUsd, montoBs };
   }
 
-  function actualizarEquivalenciaGastoCierreLive() {
+  function actualizarEquivalenciaGastoLive() {
     const montoIngresado = parseFloat(gastoMontoEl.value || "0") || 0;
     const tasas = getTasaActiva(state);
     const conv = calcularConversionGasto(montoIngresado, gastoMetodoSeleccionado, tasas);
@@ -501,127 +608,124 @@ export async function mount(root, state) {
     }
   }
 
-  gridCatsGastoCierre.addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-gcat-cierre");
+  gridCatsGasto.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-gcat");
     if (!btn) return;
     gastoCatSeleccionada = btn.dataset.gcat || categoriasGastoLista[0]?.id || "";
-    renderCategoriasGastoCierreUI();
+    renderCategoriasGastoUI();
   });
 
-  root.querySelector("#gridMetodosGastoCierre").addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-gmet-cierre");
+  root.querySelector("#gridMetodosGasto").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-gmet");
     if (!btn) return;
     gastoMetodoSeleccionado = btn.dataset.gmet || METODOS_PAGO[0];
-    actualizarBotonesGastoCierreUI();
-    actualizarEquivalenciaGastoCierreLive();
+    actualizarBotonesModalGastoUI();
+    actualizarEquivalenciaGastoLive();
   });
 
-  root.querySelector("#btnIrArchivoCierres").addEventListener("click", () => {
-    if (typeof window.NEXUS_VE_NAV === "function") window.NEXUS_VE_NAV("archivo");
+  root.querySelector("#gridOrigenGasto").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-gorigen");
+    if (!btn) return;
+    gastoOrigenSeleccionado = btn.dataset.gorigen === "capital_externo" ? "capital_externo" : "caja_operativa";
+    actualizarBotonesOrigenGastoUI();
   });
-
-  root.querySelector("#btnCerrarVisorCapCaja").addEventListener("click", () => {
-    modalVisorCap.classList.add("hidden");
-  });
-  modalVisorCap.addEventListener("click", (e) => {
-    if (e.target === modalVisorCap) modalVisorCap.classList.add("hidden");
-  });
-
-  async function abrirVisorComprobante(compId, titulo = "Comprobante") {
-    const body = root.querySelector("#bodyVisorCapCaja");
-    const btnDesc = root.querySelector("#btnDescargarCapCaja");
-    root.querySelector("#titVisorCapCaja").textContent = titulo;
-    body.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
-    modalVisorCap.classList.remove("hidden");
-
-    try {
-      let data = cacheComprobantes.get(compId);
-      if (!data) {
-        const snap = await getDoc(doc(refs.comprobantes(), compId));
-        if (!snap.exists()) {
-          body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Comprobante no encontrado.</div>`;
-          return;
-        }
-        data = snap.data();
-        cacheComprobantes.set(compId, data);
-      }
-      btnDesc.href = data.dataUrl;
-      btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
-      if (data.tipoArchivo === "pdf" || data.tipo === "pdf") {
-        body.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
-      } else {
-        body.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
-      }
-    } catch (err) {
-      body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">${escaparHtml(err.message)}</div>`;
-    }
-  }
 
   gastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(gastoMontoEl));
   gastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(gastoMontoEl));
   gastoMontoEl.addEventListener("input", () => {
     formatearEntradaMoneda(gastoMontoEl);
-    actualizarEquivalenciaGastoCierreLive();
+    actualizarEquivalenciaGastoLive();
   });
 
-  if (esCapturesActivos) {
-    const fileInp = root.querySelector("#gastoFileCap");
-    const infoLbl = root.querySelector("#lblCapGastoInfo");
-    root.querySelector("#btnAdjuntarCapGasto")?.addEventListener("click", () => fileInp?.click());
-    fileInp?.addEventListener("change", async (e) => {
+  root.querySelector("#btnAbrirGasto").addEventListener("click", () => {
+    captureGastoDraft = null;
+    categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
+    gastoCatSeleccionada = categoriasGastoLista[0]?.id || "bolsas";
+    gastoMetodoSeleccionado = METODOS_PAGO[0];
+    gastoOrigenSeleccionado = "caja_operativa";
+    gastoMontoEl.value = "0.00";
+    root.querySelector("#gastoMotivo").value = "";
+    if (gastoFileEl) {
+      gastoFileEl.value = "";
+      gastoFileInfoEl.textContent = "";
+      root.querySelector("#lblPickGastoFile").textContent = "Adjuntar foto o PDF del recibo";
+      root.querySelector("#btnClearGastoFile")?.classList.add("hidden");
+    }
+    panelEditCats.classList.add("hidden");
+    actualizarBotonesModalGastoUI();
+    actualizarEquivalenciaGastoLive();
+    modalGasto.classList.remove("hidden");
+    setTimeout(() => {
+      gastoMontoEl.focus();
+      fijarCursorAlFinal(gastoMontoEl);
+    }, 40);
+  });
+
+  const cerrarModalGasto = () => {
+    captureGastoDraft = null;
+    modalGasto.classList.add("hidden");
+  };
+  root.querySelector("#btnCerrarModalGasto").addEventListener("click", cerrarModalGasto);
+  root.querySelector("#btnCancelarGasto").addEventListener("click", cerrarModalGasto);
+  modalGasto.addEventListener("click", (e) => { if (e.target === modalGasto) cerrarModalGasto(); });
+
+  if (gastoFileEl) {
+    root.querySelector("#btnPickGastoFile").addEventListener("click", () => gastoFileEl.click());
+    root.querySelector("#btnClearGastoFile").addEventListener("click", () => {
+      captureGastoDraft = null;
+      gastoFileEl.value = "";
+      gastoFileInfoEl.textContent = "";
+      root.querySelector("#lblPickGastoFile").textContent = "Adjuntar foto o PDF del recibo";
+      root.querySelector("#btnClearGastoFile").classList.add("hidden");
+    });
+
+    gastoFileEl.addEventListener("change", async (e) => {
       const f = e.target.files?.[0];
       if (!f) {
         captureGastoDraft = null;
-        infoLbl.textContent = "";
+        gastoFileInfoEl.textContent = "";
+        root.querySelector("#lblPickGastoFile").textContent = "Adjuntar foto o PDF del recibo";
+        root.querySelector("#btnClearGastoFile").classList.add("hidden");
         return;
       }
       try {
-        infoLbl.textContent = "Procesando...";
+        gastoFileInfoEl.textContent = "Procesando archivo...";
         const res = await procesarArchivoComprobante(f);
         captureGastoDraft = res;
-        infoLbl.textContent = `✓ ${res.nombreArchivo} (${res.kb} KB)`;
+        root.querySelector("#lblPickGastoFile").textContent = res.nombreArchivo;
+        gastoFileInfoEl.textContent = `✓ Listo: ${res.nombreArchivo} (${res.kb} KB)`;
+        root.querySelector("#btnClearGastoFile").classList.remove("hidden");
       } catch (err) {
         captureGastoDraft = null;
-        fileInp.value = "";
-        infoLbl.textContent = "";
+        gastoFileEl.value = "";
+        gastoFileInfoEl.textContent = "";
+        root.querySelector("#lblPickGastoFile").textContent = "Adjuntar foto o PDF del recibo";
+        root.querySelector("#btnClearGastoFile").classList.add("hidden");
         alert(err.message);
       }
     });
   }
 
-  root.querySelector("#btnToggleGasto").addEventListener("click", () => {
-    const panel = root.querySelector("#panelNuevoGasto");
-    panel.classList.toggle("hidden");
-    if (!panel.classList.contains("hidden")) {
-      categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
-      panelEditCatsCierre.classList.add("hidden");
-      actualizarBotonesGastoCierreUI();
-      actualizarEquivalenciaGastoCierreLive();
-      gastoMontoEl.focus();
-      fijarCursorAlFinal(gastoMontoEl);
-    }
-  });
-
-  root.querySelector("#btnCerrarPanelGasto").addEventListener("click", () => {
-    root.querySelector("#panelNuevoGasto").classList.add("hidden");
-  });
-
-  btnGuardarGasto.addEventListener("click", async () => {
+  root.querySelector("#formGasto").addEventListener("submit", async (e) => {
+    e.preventDefault();
     const montoIngresado = parseFloat(gastoMontoEl.value || "0");
-    const motivo = gastoMotivoEl.value.trim();
+    const motivo = root.querySelector("#gastoMotivo").value.trim();
     const metodo = gastoMetodoSeleccionado;
     const catObj = categoriasGastoLista.find((c) => c.id === gastoCatSeleccionada) || categoriasGastoLista[0] || { id: "otros", label: "Otros" };
+    const esExterno = gastoOrigenSeleccionado === "capital_externo";
 
     if (montoIngresado <= 0) return alert("Ingresa un monto mayor a 0.00.");
-    if (!motivo) return alert("Escribe el motivo o concepto de la salida.");
+    if (!motivo) return alert("Escribe el concepto del gasto.");
 
-    btnGuardarGasto.disabled = true;
-    btnGuardarGasto.textContent = "Guardando...";
+    const btn = root.querySelector("#btnGuardarGasto");
+    btn.disabled = true;
+    btn.textContent = "Guardando...";
 
     try {
       const now = Date.now();
       const tasas = getTasaActiva(state);
       const conv = calcularConversionGasto(montoIngresado, metodo, tasas);
+      const montoOriginal = Number(montoIngresado.toFixed(2));
       const gastoId = `GAS-${now}`;
       const fechaIso = obtenerFechaLocalIso(now);
       const fechaHoraTxt = formatearFechaHora(now);
@@ -634,9 +738,9 @@ export async function mount(root, state) {
           id: comprobanteId,
           origenTipo: "gasto",
           gastoId,
+          origenFondos: gastoOrigenSeleccionado,
           metodo,
-          monedaOriginal,
-          montoOriginal: Number(montoIngresado.toFixed(2)),
+          montoOriginal,
           montoUsd: conv.montoUsd,
           montoUsdt: conv.montoUsdt,
           montoBs: conv.montoBs,
@@ -656,8 +760,10 @@ export async function mount(root, state) {
         id: gastoId,
         categoriaId: catObj.id,
         categoriaNombre: catObj.label,
+        origenFondos: gastoOrigenSeleccionado,
+        esCapitalExterno: esExterno,
         monedaOriginal,
-        montoOriginal: Number(montoIngresado.toFixed(2)),
+        montoOriginal,
         montoUsd: conv.montoUsd,
         montoUsdt: conv.montoUsdt,
         montoBs: conv.montoBs,
@@ -677,430 +783,579 @@ export async function mount(root, state) {
         creadoEn: serverTimestamp()
       });
 
-      gastoMontoEl.value = "0.00";
-      gastoMotivoEl.value = "";
-      captureGastoDraft = null;
-      const fileInp = root.querySelector("#gastoFileCap");
-      const infoLbl = root.querySelector("#lblCapGastoInfo");
-      if (fileInp) fileInp.value = "";
-      if (infoLbl) infoLbl.textContent = "";
-      actualizarEquivalenciaGastoCierreLive();
-
-      root.querySelector("#panelNuevoGasto").classList.add("hidden");
+      cerrarModalGasto();
     } catch (err) {
-      alert("Error al guardar la salida: " + err.message);
+      alert("Error guardando gasto: " + err.message);
     } finally {
-      if (root.isConnected) {
-        btnGuardarGasto.disabled = false;
-        btnGuardarGasto.textContent = "✓ Guardar Movimiento";
-      }
+      btn.disabled = false;
+      btn.textContent = "✓ Guardar Movimiento";
     }
   });
 
-  function obtenerAbonosJornada(notasRaw) {
-    const ultimoCierreTs = cierres[0]?.cerradoTs || 0;
-    const lista = [];
-    for (const n of notasRaw) {
+  function calcularDatosJornadaActual() {
+    const hoyLocal = obtenerFechaLocalIso();
+    const jornadaActiva = state.empresa?.jornadaActivaId || hoyLocal;
+
+    const notasPendientes = notas.filter((n) => {
+      if (n.anulada || n.cierreId) return false;
+      if (n.jornadaId && jornadaActiva) return n.jornadaId === jornadaActiva;
+      return (n.fechaIso || "") === hoyLocal;
+    });
+
+    const abonosHoy = [];
+    for (const n of notas) {
       if (n.anulada || !Array.isArray(n.abonos)) continue;
       for (const ab of n.abonos) {
-        const ts = Number(ab.ts || 0);
-        const incluir = ab.cierreId === null || (ab.cierreId === undefined && (!ultimoCierreTs || ts > ultimoCierreTs));
-        if (!incluir) continue;
-        const montoDeuda = Number(ab.montoUsd || 0);
-        const montoUsdEquiv = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
+        if (ab.cierreId) continue;
+        const perteneceAJornada = (ab.jornadaId && jornadaActiva)
+          ? ab.jornadaId === jornadaActiva
+          : ((ab.fechaIso || (ab.ts ? obtenerFechaLocalIso(ab.ts) : "")) === hoyLocal);
+        if (!perteneceAJornada) continue;
+        const montoBase = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
           ? Number(ab.montoUsdEquivalente)
-          : montoDeuda;
+          : Number(ab.montoUsd || 0);
         const sobre = Number(ab.sobrepagoUsd || 0);
-        lista.push({
+        abonosHoy.push({
           notaId: n.id,
           folio: n.folio || n.id,
           clienteNombre: n.cliente?.nombre || "Consumidor Final",
-          montoUsd: montoDeuda,
-          montoUsdEquivalente: montoUsdEquiv,
-          sobrepagoUsd: sobre,
-          totalFisicoUsd: Number((montoUsdEquiv + sobre).toFixed(2)),
-          montoBs: Number(ab.montoBs || 0),
           metodo: ab.metodo || "Efectivo USD",
+          montoUsd: Number((montoBase + sobre).toFixed(2)),
+          montoBs: Number(ab.montoBs || 0),
           referencia: ab.referencia || "",
           comprobanteId: ab.comprobanteId || "",
           usandoSaldoFavor: Boolean(ab.usandoSaldoFavor),
-          fechaHoraTxt: ab.fechaHoraTxt || formatearFechaHora(ts, ab.fechaIso),
-          usuario: ab.usuario || "Admin",
-          ts
+          fechaHoraTxt: ab.fechaHoraTxt || formatearFechaHora(ab.ts),
+          ts: Number(ab.ts || 0)
         });
       }
     }
-    return lista.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-  }
 
-  function calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy, tasas) {
-    const mapa = new Map();
-    const asegurar = (met) => {
-      const m = met || "Efectivo USD";
-      if (!mapa.has(m)) {
-        mapa.set(m, { metodo: m, totalUsd: 0, totalBs: 0, movimientos: [] });
+    const gastosHoy = gastos.filter((g) => {
+      if (g.cierreId) return false;
+      return (g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "")) === hoyLocal;
+    });
+
+    const gastosCajaOperativa = gastosHoy.filter(esGastoCajaOperativa);
+    const gastosCapitalExterno = gastosHoy.filter((g) => !esGastoCajaOperativa(g));
+
+    const totalVentasUsd = Number(notasPendientes.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
+    const totalVentasBs = Number(
+      notasPendientes.reduce((acc, n) => {
+        const bsPagos = (n.pagos || []).reduce((s, p) => s + Number(p.montoBs || 0), 0);
+        return acc + (bsPagos > 0 ? bsPagos : Number(n.totalUsd || 0) * Number(n.tasaBcvUsada || 0));
+      }, 0).toFixed(2)
+    );
+    const totalEnviosUsd = Number(
+      notasPendientes.reduce((acc, n) => acc + Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0), 0).toFixed(2)
+    );
+    const totalAbonosUsd = Number(
+      abonosHoy.filter((a) => !a.usandoSaldoFavor).reduce((acc, a) => acc + Number(a.montoUsd || 0), 0).toFixed(2)
+    );
+
+    const tasas = getTasaActiva(state);
+    const totalGastosOperativosUsd = Number(
+      gastosCajaOperativa.reduce((acc, g) => acc + calcularEquivalentesGasto(g, tasas).usdOperativo, 0).toFixed(2)
+    );
+    const totalGastosExternosUsd = Number(
+      gastosCapitalExterno.reduce((acc, g) => acc + calcularEquivalentesGasto(g, tasas).usdOperativo, 0).toFixed(2)
+    );
+
+    const netoUsd = Number((totalVentasUsd + totalAbonosUsd - totalGastosOperativosUsd).toFixed(2));
+
+    const porMetodo = new Map();
+    const asegurarMetodo = (met) => {
+      if (!porMetodo.has(met)) {
+        porMetodo.set(met, {
+          metodo: met,
+          esBs: esMetodoBs(met),
+          esEur: esMetodoEur(met),
+          totalUsd: 0,
+          totalBs: 0,
+          gastosUsd: 0,
+          gastosBs: 0,
+          movimientos: []
+        });
       }
-      return mapa.get(m);
+      return porMetodo.get(met);
     };
 
-    for (const n of notasHoy) {
-      if (!Array.isArray(n.pagos)) continue;
-      const envioUsd = Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0);
-      const etiquetaEnv = envioUsd > 0.005 ? ` (incl. $${envioUsd.toFixed(2)} ${n.envio?.tipo === "delivery" ? "delivery" : "flete"})` : "";
-      for (const p of n.pagos) {
-        if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
-        const val = Number(p.montoUsd || 0);
-        const valBs = Number(p.montoBs || 0);
-        if (Math.abs(val) < 0.005 && Math.abs(valBs) < 0.01) continue;
-        const entry = asegurar(p.metodo);
-        entry.totalUsd = Number((entry.totalUsd + val).toFixed(2));
-        if (esMetodoBs(p.metodo) && valBs > 0) entry.totalBs = Number((entry.totalBs + valBs).toFixed(2));
-        entry.movimientos.push({
-          tipo: "venta",
-          titulo: `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}${etiquetaEnv}`,
+    for (const n of notasPendientes) {
+      for (const p of n.pagos || []) {
+        const met = p.metodo || "Efectivo USD";
+        const mUsd = Number(p.montoUsd || 0);
+        const mBs = Number(p.montoBs || 0);
+        const rec = asegurarMetodo(met);
+        rec.totalUsd = Number((rec.totalUsd + mUsd).toFixed(2));
+        rec.totalBs = Number((rec.totalBs + mBs).toFixed(2));
+        rec.movimientos.push({
+          tipo: "nota",
+          folio: n.folio || n.id,
+          cliente: n.cliente?.nombre || "Consumidor Final",
+          montoUsd: mUsd,
+          montoBs: mBs,
           referencia: p.referencia || "",
-          montoUsd: val,
-          montoBs: esMetodoBs(p.metodo) ? valBs : 0,
           comprobanteId: p.comprobanteId || "",
-          hora: formatearFechaHora(n.creadoTs, n.fechaIso)
+          hora: formatearFechaHora(n.creadoTs)
         });
       }
     }
 
     for (const a of abonosHoy) {
-      if (a.usandoSaldoFavor || a.metodo === "Saldo a Favor") continue;
-      const entry = asegurar(a.metodo);
-      entry.totalUsd = Number((entry.totalUsd + a.totalFisicoUsd).toFixed(2));
-      if (esMetodoBs(a.metodo) && a.montoBs > 0) entry.totalBs = Number((entry.totalBs + a.montoBs).toFixed(2));
-      entry.movimientos.push({
+      if (a.usandoSaldoFavor) continue;
+      const met = a.metodo || "Efectivo USD";
+      const rec = asegurarMetodo(met);
+      rec.totalUsd = Number((rec.totalUsd + Number(a.montoUsd || 0)).toFixed(2));
+      rec.totalBs = Number((rec.totalBs + Number(a.montoBs || 0)).toFixed(2));
+      rec.movimientos.push({
         tipo: "abono",
-        titulo: `Abono Nota #${a.folio} • ${a.clienteNombre}`,
+        folio: a.folio,
+        cliente: a.clienteNombre,
+        montoUsd: Number(a.montoUsd || 0),
+        montoBs: Number(a.montoBs || 0),
         referencia: a.referencia || "",
-        montoUsd: a.totalFisicoUsd,
-        montoBs: esMetodoBs(a.metodo) ? a.montoBs : 0,
         comprobanteId: a.comprobanteId || "",
         hora: a.fechaHoraTxt
       });
     }
 
-    const bcvActiva = Number(tasas?.bcvActiva || 0);
-    for (const g of gastosHoy) {
-      const val = Number(g.montoUsd || 0);
-      if (val <= 0 && Number(g.montoBs || 0) <= 0) continue;
-      const entry = asegurar(g.metodo);
-      const gastoBs = esMetodoBs(g.metodo)
-        ? (Number(g.montoBs || 0) > 0
-            ? Number(g.montoBs)
-            : (bcvActiva > 0 ? Number((val * bcvActiva).toFixed(2)) : 0))
-        : 0;
-      const gastoUsdt = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : val;
-
-      entry.totalUsd = Number((entry.totalUsd - val).toFixed(2));
-      if (gastoBs > 0) {
-        entry.totalBs = Number((entry.totalBs - gastoBs).toFixed(2));
-      }
-      entry.movimientos.push({
+    for (const g of gastosCajaOperativa) {
+      const met = g.metodo || "Efectivo USD";
+      const eq = calcularEquivalentesGasto(g, tasas);
+      const rec = asegurarMetodo(met);
+      rec.totalUsd = Number((rec.totalUsd - eq.usdOperativo).toFixed(2));
+      rec.totalBs = Number((rec.totalBs - eq.bs).toFixed(2));
+      rec.gastosUsd = Number((rec.gastosUsd + eq.usdOperativo).toFixed(2));
+      rec.gastosBs = Number((rec.gastosBs + eq.bs).toFixed(2));
+      rec.movimientos.push({
         tipo: "gasto",
-        titulo: `Gasto (${g.categoriaNombre || "Operativo"}): ${g.motivo || "Salida"}`,
-        referencia: `${gastoUsdt.toFixed(2)} USDT`,
-        montoUsd: -val,
-        montoBs: gastoBs > 0 ? -gastoBs : 0,
+        motivo: g.motivo || "Salida",
+        categoriaNombre: g.categoriaNombre || "",
+        montoUsd: -eq.usdOperativo,
+        montoBs: -eq.bs,
+        eqUsdt: eq.eqUsdt,
+        eqBcv: eq.eqBcv,
         comprobanteId: g.comprobanteId || "",
-        hora: g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso)
+        hora: g.fechaHoraTxt || formatearFechaHora(g.creadoTs)
       });
     }
 
-    return Array.from(mapa.values()).sort((a, b) => b.totalUsd - a.totalUsd);
+    const totalBsEnCaja = Number(
+      Array.from(porMetodo.values())
+        .filter((m) => m.esBs)
+        .reduce((acc, m) => acc + m.totalBs, 0)
+        .toFixed(2)
+    );
+
+    const cantItemsPendientes = notasPendientes.length + abonosHoy.length + gastosHoy.length;
+
+    return {
+      hoyLocal,
+      jornadaActiva,
+      notasPendientes,
+      abonosHoy,
+      gastosHoy,
+      gastosCajaOperativa,
+      gastosCapitalExterno,
+      totalVentasUsd,
+      totalVentasBs,
+      totalEnviosUsd,
+      totalAbonosUsd,
+      totalGastosUsd: totalGastosOperativosUsd,
+      totalGastosExternosUsd,
+      netoUsd,
+      totalBsEnCaja,
+      porMetodo,
+      cantItemsPendientes,
+      tasas
+    };
   }
 
-  function pintarCierre() {
-    if (!wrapEl.isConnected) return;
-    const tasas = getTasaActiva(state);
-    const notasHoy = todasNotas.filter((n) => !n.anulada && !n.cierreId);
-    const abonosHoy = obtenerAbonosJornada(todasNotas);
-    const gastosHoy = todosGastos.filter((g) => !g.cierreId);
-
-    root.querySelector("#cntNotasAbiertas").textContent = String(notasHoy.length);
-
-    const ultimoCierre = cierres[0];
-    root.querySelector("#infoCierreReciente").textContent = ultimoCierre
-      ? `Último cierre: ${ultimoCierre.fechaHoraTxt || ultimoCierre.fechaIso || ""} (Neto: $${Number(ultimoCierre.netoCajaUsd ?? ultimoCierre.totalVentasUsd ?? 0).toFixed(2)})`
-      : "Aún no se ha realizado ningún cierre de caja.";
-
-    const desglose = calcularDesgloseDetallado(notasHoy, abonosHoy, gastosHoy, tasas);
-
-    const ventasUsd = notasHoy.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
-    const deliveriesHoyUsd = notasHoy.reduce((acc, n) => acc + Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0), 0);
-    const pagosNotasUsd = notasHoy.reduce(
-      (acc, n) => acc + (
-        Array.isArray(n.pagos)
-          ? n.pagos.reduce((s, p) => (p.usandoSaldoFavor || p.metodo === "Saldo a Favor" ? s : s + Number(p.montoUsd || 0)), 0)
-          : 0
-      ),
-      0
-    );
-    const abonosCajaUsd = abonosHoy.filter((a) => !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor").reduce((acc, a) => acc + a.totalFisicoUsd, 0);
-    const gastosUsd = gastosHoy.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
-    const totalCajaRealUsd = Number((pagosNotasUsd + abonosCajaUsd - gastosUsd).toFixed(2));
-
-    root.querySelector("#kpiVentasUsd").textContent = `$${ventasUsd.toFixed(2)}`;
-    const subVentasTxt = deliveriesHoyUsd > 0.005
-      ? `${tasas.bcvActiva ? `Bs. ${(ventasUsd * tasas.bcvActiva).toFixed(2)} • ` : ""}Incl. $${deliveriesHoyUsd.toFixed(2)} envío`
-      : (tasas.bcvActiva ? `Bs. ${(ventasUsd * tasas.bcvActiva).toFixed(2)}` : "Bs. --");
-    root.querySelector("#kpiVentasBs").textContent = subVentasTxt;
-    root.querySelector("#kpiAbonosUsd").textContent = `$${abonosCajaUsd.toFixed(2)}`;
-    root.querySelector("#kpiAbonosCount").textContent = `${abonosHoy.length} abono(s)`;
-    root.querySelector("#kpiGastosUsd").textContent = `-$${gastosUsd.toFixed(2)}`;
-    root.querySelector("#kpiGastosCount").textContent = `${gastosHoy.length} salida(s)`;
-    root.querySelector("#kpiCajaTotalUsd").textContent = `$${totalCajaRealUsd.toFixed(2)}`;
-    root.querySelector("#kpiNotasSub").textContent = `${notasHoy.length} nota(s) • Cobros notas: $${pagosNotasUsd.toFixed(2)}`;
-
-    root.querySelector("#gridMetodosCaja").innerHTML = desglose.length
-      ? desglose.map((d) => {
-          const digital = esMetodoDigital(d.metodo);
-          const faltanCap = digital
-            ? d.movimientos.filter((m) => m.tipo !== "gasto" && !m.comprobanteId).length
-            : 0;
-          return `
-            <details class="rounded-xl ${d.totalUsd >= 0 ? "bg-emerald-50/50 border-emerald-200" : "bg-rose-50/50 border-rose-200"} border p-3">
-              <summary class="cursor-pointer flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="text-xs font-extrabold text-slate-900">${escaparHtml(d.metodo)}</span>
-                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${d.movimientos.length} mov.</span>
-                    ${faltanCap > 0 ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900">⚠️ ${faltanCap} sin capture</span>` : ""}
-                  </div>
-                  ${Math.abs(d.totalBs) >= 0.01 ? `<div class="font-mono-ve text-[11px] font-bold ${d.totalBs >= 0 ? "text-slate-600" : "text-rose-700"} mt-0.5">${d.totalBs < 0 ? "-" : ""}Bs. ${Math.abs(d.totalBs).toFixed(2)}</div>` : ""}
-                </div>
-                <span class="font-mono-ve text-sm font-extrabold ${d.totalUsd >= 0 ? "text-emerald-800" : "text-rose-700"} shrink-0">
-                  ${d.totalUsd < 0 ? "-" : ""}$${Math.abs(d.totalUsd).toFixed(2)}
-                </span>
-              </summary>
-              <div class="mt-2.5 pt-2 border-t border-slate-200/80 space-y-1.5 max-h-56 overflow-y-auto">
-                ${d.movimientos.map((m) => `
-                  <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2 text-[11px]">
-                    <div class="min-w-0 flex-1">
-                      <div class="font-bold text-slate-900 truncate">${escaparHtml(m.titulo)}</div>
-                      <div class="text-[10px] text-slate-500 font-mono-ve truncate">
-                        ${escaparHtml(m.hora)}${m.referencia ? ` • ${m.tipo === "gasto" ? "" : "Ref: "}${escaparHtml(m.referencia)}` : ""}${Math.abs(m.montoBs) >= 0.01 ? ` • ${m.montoBs < 0 ? "-" : ""}Bs. ${Math.abs(m.montoBs).toFixed(2)}` : ""}
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                      ${m.comprobanteId
-                        ? `<button type="button" data-compid="${encodeURIComponent(m.comprobanteId)}" data-title="${encodeURIComponent(m.titulo)}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer">👁 Ver</button>`
-                        : (digital && m.tipo !== "gasto" ? `<span class="text-[10px] font-bold text-amber-700">Sin capture</span>` : "")}
-                      <span class="font-mono-ve font-extrabold ${m.montoUsd >= 0 ? "text-emerald-700" : "text-rose-700"}">
-                        ${m.montoUsd >= 0 ? "+" : "-"}$${Math.abs(m.montoUsd).toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-                `).join("")}
-              </div>
-            </details>
-          `;
-        }).join("")
-      : `<div class="text-xs text-slate-400 py-3 col-span-full text-center">Sin movimientos registrados en la jornada actual.</div>`;
-
-    root.querySelector("#badgeAbonosCaja").textContent = String(abonosHoy.length);
-    root.querySelector("#listaAbonosCaja").innerHTML = abonosHoy.length
-      ? abonosHoy.map((a) => `
-        <div class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap font-extrabold text-slate-900">
-              <span>${escaparHtml(a.clienteNombre)} • <span class="font-mono-ve text-sky-900">Nota #${escaparHtml(a.folio)}</span></span>
-              ${a.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(a.comprobanteId)}" data-title="${encodeURIComponent(`Abono Nota #${a.folio}`)}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-white border border-sky-300 text-sky-900 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
-            </div>
-            <div class="text-[11px] text-slate-600 font-mono-ve">
-              ${escaparHtml(a.fechaHoraTxt)} • <strong>${escaparHtml(a.metodo)}</strong>${a.referencia ? ` (Ref: ${escaparHtml(a.referencia)})` : ""}${a.montoBs > 0 && esMetodoBs(a.metodo) ? ` • Bs. ${a.montoBs.toFixed(2)}` : ""}
-            </div>
-          </div>
-          <div class="font-mono-ve text-sm font-extrabold text-emerald-700 shrink-0">+$${a.totalFisicoUsd.toFixed(2)}</div>
-        </div>
-      `).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin abonos cobrados en esta jornada.</div>`;
-
-    root.querySelector("#badgeGastosCaja").textContent = String(gastosHoy.length);
-    root.querySelector("#listaGastosCaja").innerHTML = gastosHoy.length
-      ? gastosHoy.map((g) => {
-          const montoUsdVal = Number(g.montoUsd || 0);
-          const montoUsdtVal = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : montoUsdVal;
-          const montoBsVal = Number(g.montoBs || 0);
-          const esBsOrig = g.monedaOriginal === "BS" || esMetodoBs(g.metodo);
-          return `
-            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
-                  <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
-                  ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-caja px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
-                </div>
-                <div class="text-[11px] text-slate-600 font-mono-ve">
-                  ${escaparHtml(g.fechaHoraTxt || g.fechaIso || "")} • <strong>${escaparHtml(g.metodo)}</strong> • ${montoUsdtVal.toFixed(2)} USDT${montoBsVal > 0 ? ` • Bs. ${montoBsVal.toFixed(2)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
-                </div>
-              </div>
-              <div class="text-right shrink-0">
-                <div class="font-mono-ve text-sm font-extrabold text-rose-700">
-                  ${esBsOrig && montoBsVal > 0 ? `-Bs. ${montoBsVal.toFixed(2)}` : `-$${montoUsdVal.toFixed(2)}`}
-                </div>
-                <div class="font-mono-ve text-[10px] font-bold text-slate-500">
-                  ${esBsOrig && montoBsVal > 0 ? `-$${montoUsdVal.toFixed(2)} BCV • -${montoUsdtVal.toFixed(2)} USDT` : `-${montoUsdtVal.toFixed(2)} USDT`}
-                </div>
-              </div>
-            </div>
-          `;
-        }).join("")
-      : `<div class="text-xs text-slate-400 py-4 text-center">Sin salidas registradas en esta jornada.</div>`;
-  }
-
-  wrapEl.addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-ver-cap-caja");
-    if (!btn) return;
-    abrirVisorComprobante(
-      decodeURIComponent(btn.dataset.compid || ""),
-      decodeURIComponent(btn.dataset.title || "Comprobante")
-    );
-  });
-
-  root.querySelector("#btnCerrarCaja").addEventListener("click", async () => {
-    const abiertas = todasNotas.filter((n) => !n.anulada && !n.cierreId);
-    const abonosAbiertos = obtenerAbonosJornada(todasNotas);
-    const gastosAbiertos = todosGastos.filter((g) => !g.cierreId);
-
-    if (!abiertas.length && !abonosAbiertos.length && !gastosAbiertos.length) {
-      return alert("No hay notas, abonos ni salidas abiertas en la jornada actual para cerrar.");
-    }
-
-    const tasas = getTasaActiva(state);
-    const totalVentas = abiertas.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0);
-    const totalDeliveries = abiertas.reduce((acc, n) => acc + Number(n.envio?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0), 0);
-    const totalUtilidad = abiertas.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0);
-    const pagosVentas = abiertas.reduce(
-      (acc, n) => acc + (
-        Array.isArray(n.pagos)
-          ? n.pagos.reduce((s, p) => (p.usandoSaldoFavor || p.metodo === "Saldo a Favor" ? s : s + Number(p.montoUsd || 0)), 0)
-          : 0
-      ),
-      0
-    );
-    const totalAbonos = abonosAbiertos.filter((a) => !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor").reduce((acc, a) => acc + a.totalFisicoUsd, 0);
-    const totalGastos = gastosAbiertos.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
-    const netoCaja = Number((pagosVentas + totalAbonos - totalGastos).toFixed(2));
-    const desgloseArr = calcularDesgloseDetallado(abiertas, abonosAbiertos, gastosAbiertos, tasas);
-    const desglose = Object.fromEntries(desgloseArr.map((d) => [d.metodo, d.totalUsd]));
-
-    if (!confirm(`¿Cerrar caja?\n• Notas facturadas: ${abiertas.length} ($${totalVentas.toFixed(2)}, cobros en notas: $${pagosVentas.toFixed(2)}, incl. $${totalDeliveries.toFixed(2)} entregas)\n• Abonos: ${abonosAbiertos.length} ($${totalAbonos.toFixed(2)})\n• Salidas: ${gastosAbiertos.length} (-$${totalGastos.toFixed(2)})\n• Neto real en caja: $${netoCaja.toFixed(2)}`)) {
+  function renderDetalleMetodo(datos) {
+    const box = root.querySelector("#detalleMetodoCierre");
+    if (!metodoSeleccionadoDetalle || !datos.porMetodo.has(metodoSeleccionadoDetalle)) {
+      box.classList.add("hidden");
       return;
     }
 
-    const btn = root.querySelector("#btnCerrarCaja");
-    btn.disabled = true;
+    const rec = datos.porMetodo.get(metodoSeleccionadoDetalle);
+    const { bcvActiva, usdtActiva } = datos.tasas;
 
-    try {
-      const now = Date.now();
-      const fechaHoyIso = obtenerFechaLocalIso(now);
-      const cierreId = `CIERRE-${fechaHoyIso}-${String(now).slice(-4)}`;
-      const fechaHoraTxt = formatearFechaHora(now);
-      const nuevaJornadaId = obtenerFechaLocalIso(now + 86400000);
+    const filasHtml = rec.movimientos.map((m) => {
+      if (m.tipo === "gasto") {
+        const bsAbs = Math.abs(Number(m.montoBs || 0));
+        const usdtAbs = Math.abs(Number(m.eqUsdt || 0));
+        const bcvAbs = Math.abs(Number(m.eqBcv || 0));
+        const montoPrincipalGasto = rec.esBs && bsAbs > 0
+          ? `-Bs. ${bsAbs.toFixed(2)}`
+          : `-$${Math.abs(Number(m.montoUsd || 0)).toFixed(2)}`;
+        const subRefGasto = rec.esBs
+          ? `Ref.: ${usdtAbs.toFixed(2)} USDT • $${bcvAbs.toFixed(2)} BCV`
+          : (bsAbs > 0 ? `-Bs. ${bsAbs.toFixed(2)}` : "");
 
-      const operaciones = [];
-      const notasConAbonosAbiertos = new Set(abonosAbiertos.map((a) => a.notaId));
-      const idsNotasAActualizar = new Set([...abiertas.map((n) => n.id), ...notasConAbonosAbiertos]);
-
-      for (const notaId of idsNotasAActualizar) {
-        const nota = todasNotas.find((x) => x.id === notaId);
-        if (!nota) continue;
-        const patch = {};
-        if (!nota.cierreId && !nota.anulada) {
-          patch.cierreId = cierreId;
-          patch.cerradoEnTs = now;
-        }
-        if (notasConAbonosAbiertos.has(notaId) && Array.isArray(nota.abonos)) {
-          patch.abonos = nota.abonos.map((ab) => (ab.cierreId === null || ab.cierreId === undefined ? { ...ab, cierreId } : ab));
-          patch.tieneAbonosSinCerrar = false;
-        }
-        if (Object.keys(patch).length) {
-          operaciones.push({ ref: doc(refs.notasEntrega(), notaId), data: patch, merge: true });
-        }
+        return `
+          <div class="p-2 rounded-xl bg-rose-50/70 border border-rose-200 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 flex-1">
+              <div class="font-extrabold text-rose-900 truncate">Gasto${m.categoriaNombre ? ` (${escaparHtml(m.categoriaNombre)})` : ""}: ${escaparHtml(m.motivo)}</div>
+              <div class="text-[10px] font-mono-ve text-rose-700">${escaparHtml(m.hora)}${subRefGasto ? ` • ${escaparHtml(subRefGasto)}` : ""}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${m.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(m.comprobanteId)}" data-title="${encodeURIComponent(`Gasto: ${m.motivo}`)}" class="btn-ver-cap-cc px-2 py-0.5 rounded-lg bg-white border border-rose-300 text-rose-900 text-[10px] font-extrabold cursor-pointer">👁 Ver</button>` : ""}
+              <span class="font-mono-ve font-extrabold text-rose-800">${montoPrincipalGasto}</span>
+            </div>
+          </div>
+        `;
       }
 
-      for (const g of gastosAbiertos) {
-        operaciones.push({ ref: doc(refs.gastosCaja(), g.id), data: { cierreId, cerradoEnTs: now }, merge: true });
-      }
+      const sinCap = esCapturesActivos && !m.comprobanteId;
+      const montoPrincipalIng = rec.esBs && Number(m.montoBs || 0) > 0
+        ? `Bs. ${Number(m.montoBs).toFixed(2)}`
+        : `$${Number(m.montoUsd || 0).toFixed(2)}`;
 
-      operaciones.push({
-        ref: doc(refs.cierresCaja(), cierreId),
-        data: {
-          cierreId,
-          fechaIso: fechaHoyIso,
-          fechaHoraTxt,
-          cerradoTs: now,
-          cantidadNotas: abiertas.length,
-          cantidadAbonos: abonosAbiertos.length,
-          cantidadGastos: gastosAbiertos.length,
-          totalVentasUsd: Number(totalVentas.toFixed(2)),
-          totalPagosNotasUsd: Number(pagosVentas.toFixed(2)),
-          totalDeliveriesUsd: Number(totalDeliveries.toFixed(2)),
-          totalAbonosUsd: Number(totalAbonos.toFixed(2)),
-          totalGastosUsd: Number(totalGastos.toFixed(2)),
-          netoCajaUsd: netoCaja,
-          totalUtilidadUsd: Number(totalUtilidad.toFixed(2)),
-          desgloseMetodos: desglose,
-          usuario: state.sesion?.usuario || "Administrador",
-          creadoEn: serverTimestamp()
-        },
-        merge: false
-      });
+      return `
+        <div class="p-2 rounded-xl bg-white border ${sinCap ? "border-amber-300" : "border-slate-200"} flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-extrabold text-slate-900">${m.tipo === "abono" ? "Abono" : "Nota"} #${escaparHtml(m.folio)}</span>
+              <span class="text-slate-600 truncate">${escaparHtml(m.cliente)}</span>
+              ${m.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">Ref: ${escaparHtml(m.referencia)}</span>` : ""}
+              ${sinCap ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900">Sin capture</span>` : ""}
+            </div>
+            <div class="text-[10px] font-mono-ve text-slate-500">${escaparHtml(m.hora)}${rec.esBs && Number(m.montoUsd || 0) > 0 ? ` • $${Number(m.montoUsd).toFixed(2)} USD` : ""}</div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            ${m.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(m.comprobanteId)}" data-title="${encodeURIComponent(`${rec.metodo} • Nota #${m.folio}`)}" class="btn-ver-cap-cc px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-extrabold cursor-pointer">👁 Ver capture</button>` : ""}
+            <span class="font-mono-ve font-extrabold text-slate-950">${montoPrincipalIng}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
 
-      operaciones.push({ ref: refs.empresaRef, data: { jornadaActivaId: nuevaJornadaId }, merge: true });
+    const totalPrincipalMetodo = rec.esBs
+      ? `Bs. ${rec.totalBs.toFixed(2)}`
+      : `$${rec.totalUsd.toFixed(2)}`;
 
-      await commitOperacionesEnLotes(operaciones);
-      if (state.empresa) state.empresa.jornadaActivaId = nuevaJornadaId;
+    const equivsMetodoBs = rec.esBs
+      ? `<span class="ml-2 font-mono-ve text-[11px] font-bold text-slate-600">(${usdtActiva > 0 ? `${(rec.totalBs / usdtActiva).toFixed(2)} USDT` : "---"} • ${bcvActiva > 0 ? `$${(rec.totalBs / bcvActiva).toFixed(2)} BCV` : "---"})</span>`
+      : "";
 
-      alert(`Caja cerrada (${cierreId}). Puedes consultar el historial completo en 📁 Archivo.`);
-    } catch (err) {
-      alert("Error al cerrar caja: " + err.message);
-    } finally {
-      if (root.isConnected) btn.disabled = false;
+    box.innerHTML = `
+      <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200">
+        <div class="flex flex-wrap items-baseline">
+          <span class="text-xs font-extrabold text-slate-950">${escaparHtml(rec.metodo)} — Saldo neto: ${totalPrincipalMetodo}</span>
+          ${equivsMetodoBs}
+        </div>
+        <button type="button" id="btnCerrarDetalleMet" class="text-[11px] font-extrabold text-slate-600 cursor-pointer">Ocultar ✕</button>
+      </div>
+      <div class="space-y-1.5 max-h-60 overflow-y-auto">${filasHtml}</div>
+    `;
+    box.classList.remove("hidden");
+  }
+
+  function render() {
+    if (!root.isConnected) return;
+    const datos = calcularDatosJornadaActual();
+    const { bcvActiva, usdtActiva } = datos.tasas;
+
+    root.querySelector("#cntPendientesCierre").textContent = String(datos.cantItemsPendientes);
+    root.querySelector("#txtJornadaActiva").textContent = `Jornada Abierta en Vivo • ${datos.jornadaActiva}`;
+
+    const ultimo = cierres[0];
+    root.querySelector("#txtUltimoCierre").textContent = ultimo
+      ? `Último cierre: ${ultimo.fechaHoraTxt || ultimo.fechaIso || ultimo.id}`
+      : "Aún no se ha realizado ningún cierre de caja.";
+
+    root.querySelector("#ccVentasUsd").textContent = `$${datos.totalVentasUsd.toFixed(2)}`;
+    root.querySelector("#ccVentasBs").textContent = esEnviosActivos && datos.totalEnviosUsd > 0
+      ? `Bs. ${datos.totalVentasBs.toFixed(2)} • Incl. $${datos.totalEnviosUsd.toFixed(2)} envío`
+      : `Bs. ${datos.totalVentasBs.toFixed(2)}`;
+
+    root.querySelector("#ccAbonosUsd").textContent = `$${datos.totalAbonosUsd.toFixed(2)}`;
+    root.querySelector("#ccAbonosCount").textContent = `${datos.abonosHoy.length} abono(s)`;
+
+    root.querySelector("#ccGastosUsd").textContent = `-$${datos.totalGastosUsd.toFixed(2)}`;
+    const txtExt = datos.totalGastosExternosUsd > 0
+      ? ` • +$${datos.totalGastosExternosUsd.toFixed(2)} Cap. Externo`
+      : "";
+    root.querySelector("#ccGastosCount").textContent = `${datos.gastosCajaOperativa.length} de caja${txtExt}`;
+
+    root.querySelector("#ccNetoUsd").textContent = `$${datos.netoUsd.toFixed(2)}`;
+    root.querySelector("#ccResumenCount").textContent = `${datos.notasPendientes.length} nota(s) • Cobros notas: $${datos.totalVentasUsd.toFixed(2)}`;
+
+    const bsEquivUsdt = usdtActiva > 0 ? `${(datos.totalBsEnCaja / usdtActiva).toFixed(2)} USDT` : "---";
+    const bsEquivBcv = bcvActiva > 0 ? `$${(datos.totalBsEnCaja / bcvActiva).toFixed(2)} BCV` : "---";
+    root.querySelector("#resumenBsTotalCaja").textContent = `Total Bs. en Caja: Bs. ${datos.totalBsEnCaja.toFixed(2)} (${bsEquivUsdt} • ${bsEquivBcv})`;
+
+    const metodosActivos = Array.from(datos.porMetodo.values()).filter(
+      (m) => Math.abs(m.totalUsd) > 0.005 || Math.abs(m.totalBs) > 0.005 || m.movimientos.length > 0
+    );
+
+    if (metodoSeleccionadoDetalle && !datos.porMetodo.has(metodoSeleccionadoDetalle)) {
+      metodoSeleccionadoDetalle = null;
+    }
+
+    root.querySelector("#ccMetodos").innerHTML = !metodosActivos.length
+      ? `<div class="col-span-full text-xs text-slate-400 text-center py-4">Sin movimientos en esta jornada.</div>`
+      : metodosActivos.map((m) => {
+          const sinCapCount = esCapturesActivos
+            ? m.movimientos.filter((mv) => mv.tipo !== "gasto" && !mv.comprobanteId).length
+            : 0;
+          const activo = metodoSeleccionadoDetalle === m.metodo;
+
+          const montoPrincipalCard = m.esBs
+            ? `Bs. ${m.totalBs.toFixed(2)}`
+            : `$${m.totalUsd.toFixed(2)}`;
+
+          const subTextoCard = m.esBs
+            ? `${usdtActiva > 0 ? `${(m.totalBs / usdtActiva).toFixed(2)} USDT` : "---"} • ${bcvActiva > 0 ? `$${(m.totalBs / bcvActiva).toFixed(2)} BCV` : "---"}`
+            : (m.totalBs > 0 ? `Bs. ${m.totalBs.toFixed(2)}` : "");
+
+          return `
+            <button type="button" data-met="${encodeURIComponent(m.metodo)}" class="btn-card-met p-3 rounded-xl border text-left cursor-pointer transition ${
+              activo
+                ? "bg-slate-950 text-white border-slate-950 shadow"
+                : (m.totalUsd < -0.005 || m.totalBs < -0.005
+                    ? "bg-rose-50/70 border-rose-200 hover:border-rose-400"
+                    : "bg-slate-50 border-slate-200 hover:border-slate-400")
+            }">
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="text-xs font-extrabold truncate">${escaparHtml(m.metodo)}</span>
+                <span class="text-[10px] font-mono-ve px-1.5 py-0.5 rounded-full ${activo ? "bg-white/20 text-white" : "bg-white border border-slate-200 text-slate-600"}">${m.movimientos.length} mov.</span>
+              </div>
+              ${sinCapCount > 0 ? `
+                <div class="mt-1">
+                  <span class="inline-block text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${activo ? "bg-amber-400 text-slate-950" : "bg-amber-100 text-amber-900"}">⚠ ${sinCapCount} sin capture</span>
+                </div>
+              ` : ""}
+              <div class="flex items-baseline justify-between gap-2 mt-1.5">
+                <span class="text-[10px] font-mono-ve truncate ${activo ? "text-slate-300" : "text-slate-500"}">${escaparHtml(subTextoCard)}</span>
+                <span class="font-mono-ve text-sm font-extrabold shrink-0 ${activo ? "text-white" : (m.totalUsd < -0.005 || m.totalBs < -0.005 ? "text-rose-700" : "text-slate-950")}">${montoPrincipalCard}</span>
+              </div>
+            </button>
+          `;
+        }).join("");
+
+    renderDetalleMetodo(datos);
+
+    root.querySelector("#badgeAbonosHoy").textContent = String(datos.abonosHoy.length);
+    root.querySelector("#listaAbonosHoy").innerHTML = !datos.abonosHoy.length
+      ? `<div class="text-slate-400 text-center py-6">Sin abonos cobrados en esta jornada.</div>`
+      : datos.abonosHoy.map((a) => `
+          <div class="p-2.5 rounded-xl bg-sky-50/60 border border-sky-200 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="font-extrabold text-slate-900 truncate">${escaparHtml(a.clienteNombre)} <span class="font-mono-ve text-sky-900">#${escaparHtml(a.folio)}</span></div>
+              <div class="text-[10px] text-slate-600 font-mono-ve">${escaparHtml(a.fechaHoraTxt)} • ${escaparHtml(a.metodo)}${a.referencia ? ` • Ref: ${escaparHtml(a.referencia)}` : ""}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${a.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(a.comprobanteId)}" data-title="${encodeURIComponent(`Abono Nota #${a.folio}`)}" class="btn-ver-cap-cc px-2 py-1 rounded-lg bg-white border border-sky-300 text-sky-900 text-[10px] font-extrabold cursor-pointer">👁</button>` : ""}
+              <span class="font-mono-ve font-extrabold text-emerald-700">+$${a.montoUsd.toFixed(2)}</span>
+            </div>
+          </div>
+        `).join("");
+
+    root.querySelector("#badgeGastosHoy").textContent = String(datos.gastosHoy.length);
+    root.querySelector("#listaGastosHoy").innerHTML = !datos.gastosHoy.length
+      ? `<div class="text-slate-400 text-center py-6">Sin salidas registradas en esta jornada.</div>`
+      : datos.gastosHoy.map((g) => {
+          const eq = calcularEquivalentesGasto(g, datos.tasas);
+          const esExterno = !esGastoCajaOperativa(g);
+          const montoGrande = eq.esBs
+            ? `-Bs. ${eq.bs.toFixed(2)}`
+            : `-$${eq.usdOperativo.toFixed(2)}`;
+          const detalleSub = eq.esBs
+            ? `Ref.: ${eq.eqUsdt.toFixed(2)} USDT • $${eq.eqBcv.toFixed(2)} BCV`
+            : `${eq.eqUsdt.toFixed(2)} USDT${eq.bs > 0 ? ` • Bs. ${eq.bs.toFixed(2)}` : ""}`;
+
+          return `
+            <div class="p-2.5 rounded-xl ${esExterno ? "bg-slate-50 border border-slate-300" : "bg-amber-50/60 border border-amber-200"} flex items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
+                  <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esExterno ? "bg-indigo-100 text-indigo-900" : "bg-emerald-100 text-emerald-900"}">${esExterno ? "Capital Externo (no resta caja)" : "Caja Operativa"}</span>
+                  <span class="font-extrabold text-slate-900 truncate">${escaparHtml(g.motivo || "Salida")}</span>
+                </div>
+                <div class="text-[10px] text-slate-600 font-mono-ve mt-0.5">${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs))} • ${escaparHtml(g.metodo)} • por ${escaparHtml(g.usuario || "Admin")}</div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Gasto")}" class="btn-ver-cap-cc px-2 py-1 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁</button>` : ""}
+                <div class="text-right">
+                  <div class="font-mono-ve text-sm font-extrabold ${esExterno ? "text-slate-800" : "text-rose-700"}">${montoGrande}</div>
+                  <div class="font-mono-ve text-[10px] font-bold text-slate-500">${escaparHtml(detalleSub)}</div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+  }
+
+  root.querySelector("#ccMetodos").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-card-met");
+    if (!btn) return;
+    const met = decodeURIComponent(btn.dataset.met || "");
+    metodoSeleccionadoDetalle = metodoSeleccionadoDetalle === met ? null : met;
+    render();
+  });
+
+  root.querySelector("#detalleMetodoCierre").addEventListener("click", (e) => {
+    if (e.target.closest("#btnCerrarDetalleMet")) {
+      metodoSeleccionadoDetalle = null;
+      render();
+      return;
+    }
+    const btnVer = e.target.closest(".btn-ver-cap-cc");
+    if (btnVer) {
+      abrirVisorCaptureCC(
+        decodeURIComponent(btnVer.dataset.compid || ""),
+        decodeURIComponent(btnVer.dataset.title || "Comprobante")
+      );
     }
   });
 
-  const onTasaChanged = () => {
-    if (wrapEl.isConnected) pintarCierre();
-  };
-  window.addEventListener("ve-tasa-changed", onTasaChanged);
+  root.querySelector("#listaAbonosHoy").addEventListener("click", (e) => {
+    const btnVer = e.target.closest(".btn-ver-cap-cc");
+    if (btnVer) {
+      abrirVisorCaptureCC(
+        decodeURIComponent(btnVer.dataset.compid || ""),
+        decodeURIComponent(btnVer.dataset.title || "Comprobante de Abono")
+      );
+    }
+  });
 
-  function sincronizarDesdeLive() {
-    if (!wrapEl.isConnected) return;
-    todasNotas = state.live?.notasEntrega || todasNotas;
-    todosGastos = state.live?.gastosCaja || todosGastos;
-    cierres = [...(state.live?.cierresCaja || cierres)].sort((a, b) => Number(b.cerradoTs || 0) - Number(a.cerradoTs || 0));
-    categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
-    pintarCierre();
+  root.querySelector("#listaGastosHoy").addEventListener("click", (e) => {
+    const btnVer = e.target.closest(".btn-ver-cap-cc");
+    if (btnVer) {
+      abrirVisorCaptureCC(
+        decodeURIComponent(btnVer.dataset.compid || ""),
+        decodeURIComponent(btnVer.dataset.title || "Comprobante de Gasto")
+      );
+    }
+  });
+
+  root.querySelector("#btnIrArchivoCierre").addEventListener("click", () => {
+    if (typeof window.NEXUS_VE_NAV === "function") window.NEXUS_VE_NAV("archivo");
+  });
+
+  root.querySelector("#btnEjecutarCierre").addEventListener("click", async () => {
+    if (cerrando) return;
+    const datos = calcularDatosJornadaActual();
+    if (!datos.cantItemsPendientes) {
+      return alert("No hay ventas, abonos ni salidas pendientes por cerrar en esta jornada.");
+    }
+
+    if (!confirm(`¿Cerrar la caja de la jornada ${datos.jornadaActiva}?\n\n• Ventas: $${datos.totalVentasUsd.toFixed(2)}\n• Abonos: +$${datos.totalAbonosUsd.toFixed(2)}\n• Salidas Caja Operativa: -$${datos.totalGastosUsd.toFixed(2)}${datos.totalGastosExternosUsd > 0 ? `\n• Gastos Capital Externo (aparte): $${datos.totalGastosExternosUsd.toFixed(2)}` : ""}\n• Neto en caja: $${datos.netoUsd.toFixed(2)}`)) {
+      return;
+    }
+
+    cerrando = true;
+    const btn = root.querySelector("#btnEjecutarCierre");
+    btn.disabled = true;
+    btn.textContent = "Cerrando...";
+
+    try {
+      const now = Date.now();
+      const cierreId = `CIERRE-${datos.jornadaActiva}-${now}`;
+      const desgloseMetodos = {};
+      for (const [met, rec] of datos.porMetodo.entries()) {
+        desgloseMetodos[met] = Number(rec.totalUsd.toFixed(2));
+      }
+
+      const notasConAbonosPendientes = notas.filter((n) => {
+        if (n.anulada || !Array.isArray(n.abonos)) return false;
+        return n.abonos.some((ab) => {
+          if (ab.cierreId) return false;
+          return (ab.jornadaId && datos.jornadaActiva)
+            ? ab.jornadaId === datos.jornadaActiva
+            : ((ab.fechaIso || (ab.ts ? obtenerFechaLocalIso(ab.ts) : "")) === datos.hoyLocal);
+        });
+      });
+
+      const batch = writeBatch(db);
+      for (const n of datos.notasPendientes) {
+        batch.update(doc(refs.notasEntrega(), n.id), { cierreId, cerradaEn: serverTimestamp() });
+      }
+      for (const n of notasConAbonosPendientes) {
+        const abonosActualizados = (n.abonos || []).map((ab) => {
+          if (ab.cierreId) return ab;
+          const pertenece = (ab.jornadaId && datos.jornadaActiva)
+            ? ab.jornadaId === datos.jornadaActiva
+            : ((ab.fechaIso || (ab.ts ? obtenerFechaLocalIso(ab.ts) : "")) === datos.hoyLocal);
+          return pertenece ? { ...ab, cierreId } : ab;
+        });
+        batch.update(doc(refs.notasEntrega(), n.id), { abonos: abonosActualizados });
+      }
+      for (const g of datos.gastosHoy) {
+        batch.update(doc(refs.gastosCaja(), g.id), { cierreId, cerradaEn: serverTimestamp() });
+      }
+
+      const nuevaJornadaId = `${datos.hoyLocal}-T${String(now).slice(-4)}`;
+      batch.set(doc(refs.cierresCaja(), cierreId), {
+        id: cierreId,
+        fechaIso: datos.hoyLocal,
+        jornadaCerradaId: datos.jornadaActiva,
+        cerradoTs: now,
+        fechaHoraTxt: formatearFechaHora(now),
+        totalVentasUsd: datos.totalVentasUsd,
+        totalAbonosUsd: datos.totalAbonosUsd,
+        totalGastosUsd: datos.totalGastosUsd,
+        totalGastosExternosUsd: datos.totalGastosExternosUsd,
+        netoCajaUsd: datos.netoUsd,
+        cantidadNotas: datos.notasPendientes.length,
+        cantidadAbonos: datos.abonosHoy.length,
+        cantidadGastos: datos.gastosHoy.length,
+        desgloseMetodos,
+        usuario: state.sesion.usuario || "Administrador",
+        creadoEn: serverTimestamp()
+      });
+
+      batch.set(refs.empresaRef, { jornadaActivaId: nuevaJornadaId }, { merge: true });
+      await batch.commit();
+
+      if (state.empresa) state.empresa.jornadaActivaId = nuevaJornadaId;
+      metodoSeleccionadoDetalle = null;
+      alert(`✓ Caja cerrada (${cierreId}). Nueva jornada abierta en vivo.`);
+    } catch (err) {
+      alert("Error cerrando caja: " + err.message);
+    } finally {
+      cerrando = false;
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.innerHTML = `Cerrar Caja (<span id="cntPendientesCierre">${calcularDatosJornadaActual().cantItemsPendientes}</span>)`;
+      }
+    }
+  });
+
+  async function cargarDatos() {
+    const [listaNotas, listaGastos, listaCierres] = await Promise.all([
+      typeof state.obtenerNotas === "function"
+        ? state.obtenerNotas()
+        : getDocs(query(refs.notasEntrega(), where("anulada", "==", false))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      typeof state.obtenerGastos === "function"
+        ? state.obtenerGastos()
+        : getDocs(query(refs.gastosCaja(), where("cierreId", "==", null))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      typeof state.obtenerCierres === "function"
+        ? state.obtenerCierres()
+        : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+    ]);
+    if (!root.isConnected) return;
+    notas = listaNotas;
+    gastos = listaGastos;
+    cierres = [...listaCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+    render();
   }
+
+  await cargarDatos();
 
   const unsubLive = typeof state.suscribir === "function"
-    ? state.suscribir(["notasEntrega", "gastosCaja", "cierresCaja", "empresa"], sincronizarDesdeLive)
+    ? state.suscribir(["notasEntrega", "gastosCaja", "cierresCaja", "empresa"], () => {
+        if (!root.isConnected) return;
+        notas = state.live?.notasEntrega || notas;
+        gastos = state.live?.gastosCaja || gastos;
+        cierres = [...(state.live?.cierresCaja || cierres)].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+        render();
+      })
     : null;
-
-  const [notasInit, gastosInit, cierresInit] = await Promise.all([
-    typeof state.obtenerNotas === "function" ? state.obtenerNotas() : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    typeof state.obtenerGastos === "function" ? state.obtenerGastos() : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    typeof state.obtenerCierres === "function" ? state.obtenerCierres() : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
-  ]);
-
-  if (!wrapEl.isConnected) {
-    if (typeof unsubLive === "function") unsubLive();
-    window.removeEventListener("ve-tasa-changed", onTasaChanged);
-    return;
-  }
-
-  todasNotas = notasInit;
-  todosGastos = gastosInit;
-  cierres = [...cierresInit].sort((a, b) => Number(b.cerradoTs || 0) - Number(a.cerradoTs || 0));
-  pintarCierre();
 
   return () => {
     if (typeof unsubLive === "function") unsubLive();
-    window.removeEventListener("ve-tasa-changed", onTasaChanged);
   };
 }
