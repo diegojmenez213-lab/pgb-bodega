@@ -13,11 +13,36 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
+  const num = Number(valor || 0);
+  if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
+    return forzarComa ? "0," : "0";
+  }
+  const redondeado = Math.round(num * 100) / 100;
+  const negativo = redondeado < 0;
+  const absVal = Math.abs(redondeado);
+  const enteraNum = Math.floor(absVal + 1e-9);
+  const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const decRaw = Math.round((absVal - enteraNum) * 100);
+
+  if (decRaw > 0) {
+    const decStr = String(decRaw).padStart(2, "0").replace(/0+$/, "");
+    return `${negativo ? "-" : ""}${enteraFmt},${decStr}`;
+  }
+  if (forzarComa) {
+    return `${negativo ? "-" : ""}${enteraFmt},`;
+  }
+  return `${negativo ? "-" : ""}${enteraFmt}`;
+}
+
 function fmtUsd(n) {
-  return `$${Number(n || 0).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  })}`;
+  return `$${formatearMilesComa(n)}`;
+}
+
+function esGastoCajaOperativa(g) {
+  if (!g) return true;
+  if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
+  return true;
 }
 
 function obtenerDatosSemanaCaracas() {
@@ -82,6 +107,9 @@ export async function mount(root, state) {
   const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
   const esModoCalzado = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
+  const esCapturesActivos = Boolean(
+    state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || esModoCalzado
   );
   const nombreEmpresa = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Central";
   const semanaInicial = obtenerDatosSemanaCaracas();
@@ -158,17 +186,17 @@ export async function mount(root, state) {
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Facturado Hoy</div>
-          <div id="kpiHoyTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0.00</div>
+          <div id="kpiHoyTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0</div>
           <div id="kpiHoyNotas" class="text-[11px] font-semibold text-slate-500 mt-1">0 operaciones</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Cobrado Hoy</div>
-          <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">$0.00</div>
+          <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">$0</div>
           <div id="kpiHoyCobradoSub" class="text-[11px] font-semibold text-slate-500 mt-1">Ventas + abonos del día</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Ventas Semana</div>
-          <div id="kpiSemanaTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0.00</div>
+          <div id="kpiSemanaTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0</div>
           <div id="kpiSemanaRango" class="text-[11px] font-semibold text-slate-500 mt-1">Lun ${semanaInicial.rangoTexto}</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
@@ -280,7 +308,7 @@ export async function mount(root, state) {
           return `
             <div class="flex flex-col items-center justify-end h-full gap-1.5 min-w-0">
               <div class="font-mono-ve text-[10px] font-extrabold ${d.esHoy ? "text-slate-950" : "text-slate-500"} truncate max-w-full">
-                ${d.totalUsd > 0 ? `$${Math.round(d.totalUsd)}` : "—"}
+                ${d.totalUsd > 0 ? `$${formatearMilesComa(Math.round(d.totalUsd))}` : "—"}
               </div>
               <div class="w-full max-w-[38px] flex-1 flex items-end justify-center bg-slate-100/80 rounded-xl p-1">
                 <div class="w-full rounded-lg transition-all duration-300 ${barCls}" style="height:${pct}%"></div>
@@ -367,7 +395,7 @@ export async function mount(root, state) {
       `);
     }
 
-    if (sinComprobante > 0) {
+    if (esCapturesActivos && sinComprobante > 0) {
       itemsHtml.push(`
         <div data-go-notif="archivo" class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-2 cursor-pointer hover:bg-amber-100/70 transition">
           <div class="min-w-0">
@@ -489,7 +517,7 @@ export async function mount(root, state) {
         }
       }
 
-      if (Array.isArray(n.pagos)) {
+      if (esCapturesActivos && Array.isArray(n.pagos)) {
         const faltaSoporte = n.pagos.some((p) => {
           const monto = Number(p.montoUsd || 0);
           return monto > 0.01 && esPagoDigital(p.metodo) && !pagoTieneComprobante(p);
@@ -498,8 +526,8 @@ export async function mount(root, state) {
       }
     }
 
-    const gastosHoyUsd = gastos
-      .filter((g) => String(g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "")) === semana.hoyIso)
+    const gastosHoyCajaUsd = gastos
+      .filter((g) => esGastoCajaOperativa(g) && String(g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "")) === semana.hoyIso)
       .reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
 
     const hoyCobradoTotal = Number((hoyCobradoVentas + hoyCobradoAbonos).toFixed(2));
@@ -512,7 +540,7 @@ export async function mount(root, state) {
     root.querySelector("#kpiHoyCobradoSub").textContent =
       hoyCobradoAbonos > 0.01
         ? `Ventas ${fmtUsd(hoyCobradoVentas)} + Abonos ${fmtUsd(hoyCobradoAbonos)}`
-        : (gastosHoyUsd > 0.01 ? `Salidas hoy: -${fmtUsd(gastosHoyUsd)}` : "Ingreso efectivo del día");
+        : (gastosHoyCajaUsd > 0.01 ? `Salidas caja hoy: -${fmtUsd(gastosHoyCajaUsd)}` : "Ingreso efectivo del día");
     root.querySelector("#kpiSemanaTotal").textContent = fmtUsd(semanaTotal);
 
     root.querySelector("#subCardVentasHoy").textContent = `${hoyNotas} venta(s) • ${fmtUsd(hoyTotal)}`;
