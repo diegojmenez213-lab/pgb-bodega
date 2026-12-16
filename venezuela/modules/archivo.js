@@ -878,7 +878,7 @@ export async function mount(root, state) {
           ${montoEnvio > 0 ? `<div class="flex justify-between text-sky-900"><span>Envío / Delivery (${escaparHtml(env?.agencia || "Envío")}):</span><span>+$${formatearMilesComa(montoEnvio)}</span></div>` : ""}
           ${descFavor > 0 ? `<div class="flex justify-between text-emerald-800"><span>Saldo a favor aplicado:</span><span>-$${formatearMilesComa(descFavor)}</span></div>` : ""}
           ${vuelto > 0 ? `<div class="flex justify-between text-sky-800"><span>Vuelto entregado:</span><span>$${formatearMilesComa(vuelto)}</span></div>` : ""}
-          ${sobrepago > 0 ? `<div class="flex justify-between text-emerald-800"><span>Sobrepago a favor:</span><span>+$${formatearMilesComa(sobrepago)}</span></div>` : ""}
+          ${sobrepago > 0 ? `<div class="flex justify-between text-emerald-800"><span>Sobrepago a favor${n.sobrepagoMetodo ? ` (${escaparHtml(n.sobrepagoMetodo)})` : ""}:</span><span>+$${formatearMilesComa(sobrepago)}</span></div>` : ""}
           ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01 ? `<div class="flex justify-between text-amber-900"><span>Pendiente a crédito (${escaparHtml(labelMonedaDeuda(n.monedaCredito))}):</span><span>${simboloMonedaDeuda(n.monedaCredito)}${formatearMilesComa(n.saldoPendienteUsd)}</span></div>` : ""}
         </div>
       ` : ""}
