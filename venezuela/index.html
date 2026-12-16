@@ -55,9 +55,20 @@
       -webkit-tap-highlight-color: transparent;
     }
 
-    /* Sidebar oscura en PC limpia, sin scrollbars y con pestaña activa unida al lienzo */
+    /* ===== DISEÑO ESCRITORIO / PC (lg: >= 1024px) — CERO ESPACIO DESPERDICIADO ===== */
     @media (min-width: 1024px) {
+      .ve-shell {
+        display: flex !important;
+        align-items: stretch !important;
+        width: 100% !important;
+        min-height: 100dvh !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
       .ve-sidebar {
+        width: 236px !important;
+        min-width: 236px !important;
+        max-width: 236px !important;
         background-color: #090b0e !important;
         padding: 14px 0 10px 0 !important;
         border-right: none !important;
@@ -69,6 +80,7 @@
         top: 0 !important;
         overflow: hidden !important;
         box-shadow: none !important;
+        flex-shrink: 0 !important;
       }
       .ve-brand {
         margin: 0 12px 8px 12px !important;
@@ -126,7 +138,6 @@
         font-weight: 800 !important;
         box-shadow: none !important;
       }
-      /* Curvas suaves que unen la pestaña activa al lienzo derecho */
       .ve-nav-btn.active::before,
       .ve-nav-btn.active::after {
         content: "";
@@ -146,8 +157,64 @@
         border-top-right-radius: 14px;
         box-shadow: 5px -5px 0 5px var(--ve-fondo, #f2f4f7);
       }
+
+      /* Área derecha ocupa el 100% restante sin márgenes muertos */
       .ve-main-wrap {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        width: calc(100% - 236px) !important;
+        margin-left: 0 !important;
+        padding-left: 0 !important;
         border-left: none !important;
+      }
+
+      /* Barra superior en UNA sola fila compacta en PC */
+      .ve-topbar {
+        padding: 8px 20px !important;
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid rgba(203, 213, 225, 0.7) !important;
+      }
+      .ve-topbar-rates-row {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 10px !important;
+        flex-wrap: nowrap !important;
+        width: 100% !important;
+      }
+      .ve-rates-strip {
+        display: flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+        flex-wrap: nowrap !important;
+        overflow: visible !important;
+      }
+      .ve-rate-pill {
+        padding: 4px 10px !important;
+        font-size: 11px !important;
+        white-space: nowrap !important;
+      }
+      .ve-topbar-actions {
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        flex-shrink: 0 !important;
+        white-space: nowrap !important;
+      }
+
+      /* Contenido aprovecha todo el ancho de pantalla en PC */
+      .ve-content {
+        padding: 14px 20px 24px 20px !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+      }
+      .ve-content .max-w-5xl,
+      .ve-content .max-w-6xl,
+      .ve-content .max-w-7xl {
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
       }
     }
 
@@ -156,12 +223,6 @@
       border-radius: 1.15rem !important;
       border-color: rgba(203, 213, 225, 0.75) !important;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03), 0 4px 14px rgba(15, 23, 42, 0.02);
-    }
-
-    /* Cabecera superior limpia */
-    .ve-topbar {
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid rgba(203, 213, 225, 0.7) !important;
     }
 
     .ve-rate-pill {
@@ -173,8 +234,12 @@
       transform: scale(0.97);
     }
 
-    /* Navegación móvil inferior más táctil y limpia */
+    /* ===== DISEÑO MÓVIL (< 1024px) — INTACTO ===== */
     @media (max-width: 1023px) {
+      .ve-topbar {
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid rgba(203, 213, 225, 0.7) !important;
+      }
       .ve-bottom-nav {
         background: rgba(255, 255, 255, 0.94) !important;
         backdrop-filter: blur(12px);
