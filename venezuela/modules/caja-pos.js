@@ -144,24 +144,34 @@ function fijarCursorAlFinal(inputEl) {
   });
 }
 
-function convertirUsdAMoneda(montoUsd, moneda, tasas) {
+function formatearSaldoFavorSegunOrigen(montoUsd, monedaVista, tasas, origenTasaModo = "USDT") {
   const usd = Number(montoUsd || 0);
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eurActiva || tasas.eur || 0);
   const usdt = Number(tasas.usdtActiva || tasas.usdt || 0);
+  const tasaOrigen = origenTasaModo === "USDT"
+    ? (usdt > 0 ? usdt : bcv)
+    : (origenTasaModo === "EUR" ? (eur > 0 ? eur : bcv) : bcv);
 
-  if (moneda === "USD") return { ok: true, texto: `$${formatearMilesComa(usd)}` };
-  if (moneda === "BS") {
-    if (!bcv) return { ok: false, texto: "Bs. --" };
-    return { ok: true, texto: `Bs. ${formatearMilesComa(usd * bcv)}` };
+  if (monedaVista === "BS") {
+    if (!tasaOrigen) return { ok: false, texto: "Bs. --" };
+    return { ok: true, texto: `Bs. ${formatearMilesComa(usd * tasaOrigen)}` };
   }
-  if (moneda === "USDT") {
-    const val = (bcv > 0 && usdt > 0) ? (usd * bcv) / usdt : usd;
+  if (monedaVista === "USDT") {
+    if (origenTasaModo === "USDT") {
+      return { ok: true, texto: `${formatearMilesComa(usd)} USDT` };
+    }
+    const bsBase = bcv > 0 ? usd * bcv : 0;
+    const val = (bsBase > 0 && usdt > 0) ? (bsBase / usdt) : usd;
     return { ok: true, texto: `${formatearMilesComa(val)} USDT` };
   }
-  if (moneda === "EUR") {
-    if (!bcv || !eur) return { ok: false, texto: "€ --" };
-    return { ok: true, texto: `€ ${formatearMilesComa((usd * bcv) / eur)}` };
+  if (monedaVista === "EUR") {
+    if (!eur) return { ok: false, texto: "€ --" };
+    const bsBase = tasaOrigen > 0 ? usd * tasaOrigen : 0;
+    return { ok: true, texto: `€ ${formatearMilesComa(bsBase / eur)}` };
+  }
+  if (origenTasaModo === "USDT") {
+    return { ok: true, texto: `${formatearMilesComa(usd)} USDT` };
   }
   return { ok: true, texto: `$${formatearMilesComa(usd)}` };
 }
@@ -348,7 +358,7 @@ export async function mount(root, state) {
             <label class="text-[10px] font-extrabold uppercase text-emerald-900">Ver en:</label>
             <select id="selMonedaFavor" class="bg-white border border-emerald-300 rounded-lg px-2 py-1 text-xs font-extrabold text-emerald-950">
               <option value="USD">USD ($)</option>
-              <option value="BS">Bolívares (Bs. BCV)</option>
+              <option value="BS">Bolívares (Bs.)</option>
               <option value="USDT">USDT</option>
               <option value="EUR">EUR (€)</option>
             </select>
@@ -1835,21 +1845,26 @@ export async function mount(root, state) {
     if (saldoFavorDisponible > 0.01) {
       const cliNombre = nomEl.value.trim() || cli?.nombre || docId;
       const tasas = getTasaActiva(state);
-      const origenModo = cli?.saldoFavorTasaModo === "USDT" ? "USDT" : (cli?.saldoFavorTasaModo === "EUR" ? "EUR" : "BCV");
-      const metOrigen = cli?.saldoFavorMetodo || (origenModo === "USDT" ? "Binance USDT" : "Pago Móvil Bs.");
+      const metOrigen = cli?.saldoFavorMetodo || "";
+      const esOrigenUsdt = cli?.saldoFavorTasaModo === "USDT" || String(metOrigen).toLowerCase().includes("usdt");
+      const esOrigenEur = cli?.saldoFavorTasaModo === "EUR" || String(metOrigen).toLowerCase().includes("eur");
+      const origenModo = esOrigenUsdt ? "USDT" : (esOrigenEur ? "EUR" : "BCV");
+      const etiquetaOrigen = metOrigen || (origenModo === "USDT" ? "Binance USDT" : "Pago Móvil Bs.");
+
       const tasaDiaOrigen = origenModo === "USDT"
         ? Number(tasas.usdtActiva || tasas.bcvActiva || 0)
         : (origenModo === "EUR" ? Number(tasas.eurActiva || tasas.bcvActiva || 0) : Number(tasas.bcvActiva || 0));
       const bsActualizados = tasaDiaOrigen > 0 ? Number((saldoFavorDisponible * tasaDiaOrigen).toFixed(2)) : 0;
 
-      const convFavor = convertirUsdAMoneda(saldoFavorDisponible, monedaVistaFavor, tasas);
-      const convUsdt = convertirUsdAMoneda(saldoFavorDisponible, "USDT", tasas);
-      const convEur = convertirUsdAMoneda(saldoFavorDisponible, "EUR", tasas);
+      const convFavor = formatearSaldoFavorSegunOrigen(saldoFavorDisponible, monedaVistaFavor, tasas, origenModo);
+      const montoBaseEtiqueta = origenModo === "USDT"
+        ? `${formatearMilesComa(saldoFavorDisponible)} USDT`
+        : `$${formatearMilesComa(saldoFavorDisponible)}`;
 
       root.querySelector("#txtSaldoFavor").textContent =
-        `${cliNombre} tiene un saldo a favor de $${formatearMilesComa(saldoFavorDisponible)} por ${metOrigen} (${convFavor.texto}).`;
+        `${cliNombre} tiene un saldo a favor de ${montoBaseEtiqueta} por ${etiquetaOrigen} (${convFavor.texto}).`;
       root.querySelector("#equivSaldoFavor").textContent =
-        `A tasa ${origenModo} del día: ${bsActualizados > 0 ? `Bs. ${formatearMilesComa(bsActualizados)}` : "Bs. --"} • ${convUsdt.texto}${convEur.ok ? ` • ${convEur.texto}` : ""}`;
+        `Equivalencia a tasa ${origenModo} del día: ${bsActualizados > 0 ? `Bs. ${formatearMilesComa(bsActualizados)}` : "Bs. --"}`;
       root.querySelector("#subSaldoFavor").textContent = usarSaldoFavorEnNota
         ? "Se descontará automáticamente del total de esta nota."
         : "Quedará intacto para después y se cobrará la nota aparte.";
