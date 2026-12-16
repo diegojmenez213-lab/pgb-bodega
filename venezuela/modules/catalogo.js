@@ -24,15 +24,20 @@ async function cargarSheetJS() {
 }
 
 function escaparHtml(str = "") {
-  return String(str)
+  return String(str ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
 
+function textoSeguro(val) {
+  if (val === undefined || val === null) return "";
+  return String(val);
+}
+
 function normalizarTexto(txt) {
-  return String(txt || "")
+  return textoSeguro(txt)
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -41,7 +46,7 @@ function normalizarTexto(txt) {
 }
 
 function normalizarUbicacion(raw) {
-  return String(raw || "")
+  return textoSeguro(raw)
     .replace(/\s+/g, " ")
     .trim()
     .toUpperCase()
@@ -49,14 +54,14 @@ function normalizarUbicacion(raw) {
 }
 
 function ordenarNatural(a, b) {
-  return String(a || "").localeCompare(String(b || ""), "es", {
+  return textoSeguro(a).localeCompare(textoSeguro(b), "es", {
     numeric: true,
     sensitivity: "base"
   });
 }
 
 function normalizarCodigoClave(cod) {
-  return String(cod || "")
+  return textoSeguro(cod)
     .toUpperCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -64,7 +69,7 @@ function normalizarCodigoClave(cod) {
 }
 
 function normalizarIdProveedor(nombre) {
-  return String(nombre || "")
+  return textoSeguro(nombre)
     .trim()
     .toUpperCase()
     .normalize("NFD")
@@ -75,7 +80,7 @@ function normalizarIdProveedor(nombre) {
 }
 
 function limpiarDocId(codigo) {
-  return String(codigo || "")
+  return textoSeguro(codigo)
     .trim()
     .toUpperCase()
     .replace(/[\/\\#?\[\]]/g, "_")
@@ -83,8 +88,9 @@ function limpiarDocId(codigo) {
 }
 
 function parseNumero(val) {
+  if (val === undefined || val === null) return 0;
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
-  const limpia = String(val || "").replace(/[^0-9.,-]/g, "").trim();
+  const limpia = String(val).replace(/[^0-9.,-]/g, "").trim();
   if (!limpia) return 0;
 
   if (limpia.includes(",") && limpia.includes(".")) {
@@ -143,11 +149,11 @@ async function comprimirFotoModelo(file) {
 }
 
 function resumenItemsAlerta(lista = [], max = 5) {
-  if (!lista.length) return "";
+  if (!Array.isArray(lista) || !lista.length) return "";
   const lineas = lista.slice(0, max).map((x) => {
-    const desc = String(x.descripcion || "").slice(0, 42);
-    const costo = x.costoUsd !== undefined ? ` ($${Number(x.costoUsd || 0).toFixed(2)})` : "";
-    return `   - ${x.codigo}: ${desc}${costo}`;
+    const desc = textoSeguro(x?.descripcion).slice(0, 42);
+    const costo = x?.costoUsd !== undefined ? ` ($${Number(x.costoUsd || 0).toFixed(2)})` : "";
+    return `   - ${textoSeguro(x?.codigo)}: ${desc}${costo}`;
   });
   if (lista.length > max) {
     lineas.push(`   ... y ${lista.length - max} más (ver panel de Reporte).`);
@@ -178,7 +184,7 @@ const COLORES_CALZADO_CONOCIDOS = [
 ];
 
 function normalizarNombreColor(raw = "") {
-  const up = String(raw || "").trim().toUpperCase();
+  const up = textoSeguro(raw).trim().toUpperCase();
   if (!up) return "";
   if (up === "BLANCOS" || up === "BLANCA") return "BLANCO";
   if (up === "NEGROS" || up === "NEGRA" || up === "NEGROS COMPLETOS" || up === "NEGRO COMPLETO") return "NEGRO";
@@ -193,11 +199,11 @@ function normalizarNombreColor(raw = "") {
 }
 
 function inferirMarcaYColorDesdeNombre(nombreRaw = "") {
-  const rawUp = String(nombreRaw || "").toUpperCase();
+  const rawUp = textoSeguro(nombreRaw).toUpperCase();
   const norm = normalizarTexto(nombreRaw).toUpperCase();
   let marca = "GENÉRICO";
   for (const m of MARCAS_CALZADO_CONOCIDAS) {
-    if (norm.includes(m)) {
+    if (norm && norm.includes(m)) {
       marca = m === "OUNCLOUD" ? "ONCLOUD" : m;
       break;
     }
@@ -238,24 +244,24 @@ function clonarConfigFiltros(cfg) {
   const base = cfg && Array.isArray(cfg.categorias) && cfg.categorias.length ? cfg : CONFIG_FILTROS_DEFAULT;
   return {
     categorias: base.categorias.map((c) => ({
-      id: String(c.id || c.nombre || "").trim().toUpperCase(),
-      nombre: String(c.nombre || c.id || "").trim(),
-      niveles: Array.isArray(c.niveles) && c.niveles.length ? [...c.niveles] : ["talla", "color", "marca"],
-      incluyeSubcategoriasZapato: Boolean(c.incluyeSubcategoriasZapato)
+      id: textoSeguro(c?.id || c?.nombre).trim().toUpperCase() || "GENERAL",
+      nombre: textoSeguro(c?.nombre || c?.id).trim() || "General",
+      niveles: Array.isArray(c?.niveles) && c.niveles.length ? [...c.niveles] : ["talla", "color", "marca"],
+      incluyeSubcategoriasZapato: Boolean(c?.incluyeSubcategoriasZapato)
     })),
     rangosTalla: Array.isArray(base.rangosTalla)
       ? base.rangosTalla.map((r, idx) => ({
-          id: r.id || `r_${idx}_${Date.now()}`,
-          nombre: String(r.nombre || `${r.min} – ${r.max}`).trim(),
-          min: Number(r.min || 35),
-          max: Number(r.max || 45)
+          id: textoSeguro(r?.id) || `r_${idx}_${Date.now()}`,
+          nombre: textoSeguro(r?.nombre || `${r?.min ?? 35} – ${r?.max ?? 45}`).trim(),
+          min: Number(r?.min ?? 35),
+          max: Number(r?.max ?? 45)
         }))
       : CONFIG_FILTROS_DEFAULT.rangosTalla.map((r) => ({ ...r }))
   };
 }
 
 function esColumnaTallaMatricial(headerRaw) {
-  const h = String(headerRaw ?? "").trim().toUpperCase().replace(/^T(?=\d)/, "");
+  const h = textoSeguro(headerRaw).trim().toUpperCase().replace(/^T(?=\d)/, "");
   if (!h) return false;
   if (/^(3[3-9]|4[0-7])(\.5)?$/.test(h)) return true;
   if (/^(XS|S|M|L|XL|XXL|UNICA|ÚNICA)$/.test(h)) return true;
@@ -264,12 +270,14 @@ function esColumnaTallaMatricial(headerRaw) {
 
 function detectarYExtraerOrdenFabrica(XLSX, wb) {
   const modelos = [];
+  if (!wb || !Array.isArray(wb.SheetNames)) return modelos;
 
   for (const nombreHoja of wb.SheetNames) {
-    const sheet = wb.Sheets[nombreHoja];
+    if (/guia|instruccion|ayuda/i.test(textoSeguro(nombreHoja))) continue;
+    const sheet = wb.Sheets?.[nombreHoja];
     if (!sheet || !sheet["!ref"]) continue;
     const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
-    if (matriz.length < 3) continue;
+    if (!Array.isArray(matriz) || matriz.length < 3) continue;
 
     let headerIdx = -1;
     let colShipping = -1;
@@ -278,8 +286,9 @@ function detectarYExtraerOrdenFabrica(XLSX, wb) {
     let colQty = -1;
 
     for (let r = 0; r < Math.min(10, matriz.length); r++) {
-      const filaNorm = matriz[r].map((c) => normalizarTexto(c));
-      const idxShip = filaNorm.findIndex((x) => x.includes("shipping") || x.includes("style") || x.includes("modelo"));
+      const filaActual = Array.isArray(matriz[r]) ? matriz[r] : [];
+      const filaNorm = filaActual.map((c) => normalizarTexto(c));
+      const idxShip = filaNorm.findIndex((x) => x && (x.includes("shipping") || x.includes("style") || x.includes("modelo")));
       const idxSize = filaNorm.findIndex((x) => x === "size" || x === "talla" || x === "tallas");
       const idxCtm = filaNorm.findIndex((x) => x === "ctm" || x === "ctn" || x === "cajas");
       const idxQty = filaNorm.findIndex((x) => x === "qty" || x === "total");
@@ -298,8 +307,8 @@ function detectarYExtraerOrdenFabrica(XLSX, wb) {
     const colSizeEnd = colCtm > colSizeStart ? colCtm : (colQty > colSizeStart ? colQty : colSizeStart + 10);
 
     for (let r = headerIdx + 1; r < matriz.length; r++) {
-      const fila = matriz[r] || [];
-      const txtShip = String(fila[colShipping] ?? "").trim();
+      const fila = Array.isArray(matriz[r]) ? matriz[r] : [];
+      const txtShip = textoSeguro(fila[colShipping]).trim();
       if (!txtShip) continue;
 
       let codigoModelo = "";
@@ -312,13 +321,13 @@ function detectarYExtraerOrdenFabrica(XLSX, wb) {
         continue;
       }
 
-      const filaCants = matriz[r + 1] || [];
+      const filaCants = Array.isArray(matriz[r + 1]) ? matriz[r + 1] : [];
       const ctm = colCtm >= 0 ? Math.max(1, Math.round(parseNumero(fila[colCtm])) || 1) : 1;
       const qtyReportado = colQty >= 0 ? Math.max(0, Math.round(parseNumero(fila[colQty]))) : 0;
 
       const tallasArr = [];
       for (let c = colSizeStart; c < colSizeEnd; c++) {
-        const tRaw = String(fila[c] ?? "").trim();
+        const tRaw = textoSeguro(fila[c]).trim();
         if (!tRaw || !esColumnaTallaMatricial(tRaw)) continue;
         const paresCaja = Math.max(0, Math.round(parseNumero(filaCants[c])));
         const paresTotales = paresCaja * ctm;
@@ -406,9 +415,9 @@ function aplicarTintHex(hex6, tint) {
 }
 
 function resolverColorHexDesdeObj(colorObj, wb) {
-  if (!colorObj) return "";
+  if (!colorObj || typeof colorObj !== "object") return "";
   if (colorObj.rgb) {
-    const raw = String(colorObj.rgb).replace(/^#/, "").trim().toUpperCase();
+    const raw = textoSeguro(colorObj.rgb).replace(/^#/, "").trim().toUpperCase();
     if (!raw || raw === "00000000") return "";
     const hex6 = raw.length === 8 ? raw.slice(2) : raw.length === 6 ? raw : "";
     return hex6 ? aplicarTintHex(hex6, colorObj.tint) : "";
@@ -420,7 +429,7 @@ function resolverColorHexDesdeObj(colorObj, wb) {
     const scheme = wb?.Themes?.themeElements?.clrScheme;
     let base = "";
     if (Array.isArray(scheme) && scheme[si]?.rgb) {
-      base = String(scheme[si].rgb).replace(/^#/, "").toUpperCase().slice(-6);
+      base = textoSeguro(scheme[si].rgb).replace(/^#/, "").toUpperCase().slice(-6);
     } else if (OFFICE_THEME_FALLBACK[si]) {
       base = OFFICE_THEME_FALLBACK[si];
     }
@@ -451,9 +460,10 @@ function clasificarColorHex(hex6) {
 }
 
 function extraerColorCelda(cell, wb) {
-  if (!cell || !cell.s) return null;
+  if (!cell || typeof cell !== "object" || !cell.s) return null;
   const fill = cell.s.fill || cell.s;
-  const pt = String(fill.patternType || "").toLowerCase();
+  if (!fill || typeof fill !== "object") return null;
+  const pt = textoSeguro(fill.patternType).toLowerCase();
   if (pt === "none" || pt === "gray125") return null;
   if (!pt && !fill.fgColor && !fill.bgColor) return null;
   const hex = resolverColorHexDesdeObj(fill.fgColor, wb) ||
@@ -482,7 +492,7 @@ function inferirModoProveedor(nombreRaw, provRegistrado = null) {
     if (provRegistrado.sinStock) return "sin_stock";
   }
   const n = normalizarTexto(nombreRaw || provRegistrado?.nombre || "");
-  if (n.includes("global")) return "colores";
+  if (n && n.includes("global")) return "colores";
   if (n === "adg" || n.startsWith("adg ") || n.endsWith(" adg")) return "sin_stock";
   return "normal";
 }
@@ -492,7 +502,7 @@ const STOPWORDS = new Set([
 ]);
 
 function extraerFirmaTecnica(descripcion = "", marca = "", talla = "") {
-  const raw = `${descripcion} ${marca && marca !== "GENÉRICO" ? marca : ""} ${talla ? `talla_${talla}` : ""}`
+  const raw = `${textoSeguro(descripcion)} ${marca && marca !== "GENÉRICO" ? textoSeguro(marca) : ""} ${talla ? `talla_${textoSeguro(talla)}` : ""}`
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -532,6 +542,7 @@ function crearIndiceExistentes(productosExistentes) {
   const firmas = new Map();
 
   for (const p of productosExistentes) {
+    if (!p || !p.id) continue;
     porId.set(p.id, p);
     const ck = normalizarCodigoClave(p.codigo || p.id);
     if (ck && ck.length >= 3) porCodigoClave.set(ck, p);
@@ -546,6 +557,7 @@ function crearIndiceExistentes(productosExistentes) {
   }
 
   function buscarCoincidencia(itemExcel, idsYaEmparejados) {
+    if (!itemExcel) return null;
     if (porId.has(itemExcel.id) && !idsYaEmparejados.has(itemExcel.id)) {
       return { prod: porId.get(itemExcel.id), metodo: "codigo" };
     }
@@ -553,7 +565,7 @@ function crearIndiceExistentes(productosExistentes) {
     const ck = normalizarCodigoClave(itemExcel.codigo);
     if (ck && ck.length >= 3 && porCodigoClave.has(ck)) {
       const cand = porCodigoClave.get(ck);
-      if (!idsYaEmparejados.has(cand.id) && String(cand.talla || "") === String(itemExcel.talla || "")) {
+      if (!idsYaEmparejados.has(cand.id) && textoSeguro(cand.talla) === textoSeguro(itemExcel.talla)) {
         return { prod: cand, metodo: "codigo_norm" };
       }
     }
@@ -575,7 +587,7 @@ function crearIndiceExistentes(productosExistentes) {
 
     let mejorProd = null, mejorScore = 0, metodoGanador = "";
     for (const cand of candidatos) {
-      if (String(cand.talla || "") !== String(itemExcel.talla || "")) continue;
+      if (textoSeguro(cand.talla) !== textoSeguro(itemExcel.talla)) continue;
       const ckCand = normalizarCodigoClave(cand.codigo || "");
       if (!itemExcel.sinCodigo && ck && ckCand && ck !== ckCand) continue;
       const firmaCand = firmas.get(cand.id);
@@ -596,11 +608,11 @@ function crearIndiceExistentes(productosExistentes) {
   return { buscarCoincidencia };
 }
 
-function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, soloParesPositivos = false) {
+function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, permitirTallasCero = false) {
   if (!sheet || !sheet["!ref"]) return [];
   const range = XLSX.utils.decode_range(sheet["!ref"]);
   const matriz = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "", range });
-  if (!matriz.length) return [];
+  if (!Array.isArray(matriz) || !matriz.length) return [];
 
   const patronesEncabezado = [
     "codigo", "cod", "sku", "ref", "parte", "item", "id",
@@ -609,12 +621,13 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, so
     "costo", "precio", "venta", "usdt", "bcv", "eur", "euro", "valor", "usd", "pvp", "neto"
   ];
 
-  let filaHeaderIdx = 0;
+  let filaHeaderIdx = -1;
   let mejorPuntaje = 0;
   for (let i = 0; i < Math.min(matriz.length, 30); i++) {
-    const celdas = matriz[i].map(normalizarTexto).filter(Boolean);
-    const colsTallaEnFila = matriz[i].filter(esColumnaTallaMatricial).length;
-    const puntaje = celdas.reduce((acc, c) => acc + (patronesEncabezado.some((p) => c.includes(p)) ? 1 : 0), 0) +
+    const filaActual = Array.isArray(matriz[i]) ? matriz[i] : [];
+    const celdas = filaActual.map((c) => normalizarTexto(c)).filter(Boolean);
+    const colsTallaEnFila = filaActual.filter(esColumnaTallaMatricial).length;
+    const puntaje = celdas.reduce((acc, c) => acc + (patronesEncabezado.some((p) => c && c.includes(p)) ? 1 : 0), 0) +
       (colsTallaEnFila >= 2 ? 4 : 0);
     if (puntaje > mejorPuntaje) {
       mejorPuntaje = puntaje;
@@ -622,18 +635,21 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, so
     }
   }
 
-  const rawHeaders = matriz[filaHeaderIdx];
+  // Si la hoja no tiene encabezados de inventario (ej. pestaña Guía o texto suelto), omitir sin lanzar error
+  if (filaHeaderIdx < 0 || mejorPuntaje < 1) return [];
+
+  const rawHeaders = Array.isArray(matriz[filaHeaderIdx]) ? matriz[filaHeaderIdx] : [];
   const headersNorm = rawHeaders.map((h, idx) => normalizarTexto(h) || `col_${idx}`);
 
   const indicesTallas = [];
   rawHeaders.forEach((h, cIdx) => {
     if (esColumnaTallaMatricial(h)) {
-      indicesTallas.push({ cIdx, talla: String(h).trim().toUpperCase().replace(/^T(?=\d)/, "") });
+      indicesTallas.push({ cIdx, talla: textoSeguro(h).trim().toUpperCase().replace(/^T(?=\d)/, "") });
     }
   });
 
   const encontrarColIdx = (patrones, excluir = []) =>
-    headersNorm.findIndex((nk) => !excluir.some((ex) => nk.includes(ex)) && patrones.some((p) => nk === p || nk.includes(p)));
+    headersNorm.findIndex((nk) => nk && !excluir.some((ex) => nk.includes(ex)) && patrones.some((p) => nk === p || nk.includes(p)));
 
   const idxCodigo = encontrarColIdx(["codigo", "cod", "sku", "ref", "parte", "item"]);
   const idxDesc = encontrarColIdx(["nombre del zapato", "zapato", "descripcion", "nombre", "producto", "detalle", "articulo", "repuesto", "modelo"]);
@@ -648,17 +664,19 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, so
   const idxVentaEur = encontrarColIdx(["venta eur", "eur bcv", "euro bcv", "precio eur", "precio euro"], ["ganancia"]);
   const idxStock = encontrarColIdx(["stock", "cant", "cantidad", "existencia", "disponible", "planta", "inv", "und", "pares"], ["stock total"]);
 
+  if (idxCodigo < 0 && idxDesc < 0 && indicesTallas.length === 0) return [];
+
   const items = [];
   let categoriaActual = "";
   const totalCols = Math.max(headersNorm.length, range.e.c - range.s.c + 1);
-  const provFinal = String(proveedorForzado || "GENERAL").trim().toUpperCase();
+  const provFinal = textoSeguro(proveedorForzado || "GENERAL").trim().toUpperCase();
   const provId = normalizarIdProveedor(provFinal) || "GENERAL";
 
   for (let r = filaHeaderIdx + 1; r < matriz.length; r++) {
-    const fila = matriz[r];
-    if (!fila || !fila.some((c) => String(c ?? "").trim() !== "")) continue;
+    const fila = Array.isArray(matriz[r]) ? matriz[r] : [];
+    if (!fila.some((c) => textoSeguro(c).trim() !== "")) continue;
 
-    const textosFila = fila.map((c) => String(c ?? "").trim()).filter(Boolean);
+    const textosFila = fila.map((c) => textoSeguro(c).trim()).filter(Boolean);
     const primerTexto = textosFila[0] || "";
     if (
       /^(total general|total promedio|inversion total|inversión total|registro de ventas|registro de gastos)/i.test(primerTexto) ||
@@ -669,24 +687,24 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, so
 
     const rReal = range.s.r + r;
     const colorInfo = extraerColorFila(XLSX, sheet, rReal, range.s.c, totalCols, wb);
-    const codigoBaseRaw = idxCodigo >= 0 ? String(fila[idxCodigo] ?? "").trim().toUpperCase() : "";
-    const descRaw = idxDesc >= 0 ? String(fila[idxDesc] ?? "").trim() : "";
+    const codigoBaseRaw = idxCodigo >= 0 ? textoSeguro(fila[idxCodigo]).trim().toUpperCase() : "";
+    const descRaw = idxDesc >= 0 ? textoSeguro(fila[idxDesc]).trim() : "";
 
     if (!codigoBaseRaw && !descRaw) {
       if (textosFila.length === 1 && textosFila[0].length >= 2 && textosFila[0].length <= 60 &&
-          !/^(total|subtotal|pagina|página|nota|observaci|imagen)/i.test(textosFila[0])) {
+          !/^(total|subtotal|pagina|página|nota|observaci|imagen|guia|instruccion)/i.test(textosFila[0])) {
         categoriaActual = textosFila[0].toUpperCase();
       }
       continue;
     }
     if (/^(total|subtotal|imagen)$/i.test(descRaw)) continue;
 
-    const catRaw = idxCat >= 0 ? String(fila[idxCat] ?? "").trim() : "";
-    const categoriaFinal = (catRaw || categoriaActual || (soloParesPositivos ? "ZAPATOS" : "SIN CATEGORÍA")).toUpperCase();
+    const catRaw = idxCat >= 0 ? textoSeguro(fila[idxCat]).trim() : "";
+    const categoriaFinal = (catRaw || categoriaActual || (indicesTallas.length >= 2 ? "ZAPATOS" : "SIN CATEGORÍA")).toUpperCase();
     const inferido = inferirMarcaYColorDesdeNombre(descRaw);
-    const marcaFinal = (idxMarca >= 0 ? String(fila[idxMarca] ?? "").trim().toUpperCase() : "") || inferido.marca || "GENÉRICO";
+    const marcaFinal = (idxMarca >= 0 ? textoSeguro(fila[idxMarca]).trim().toUpperCase() : "") || inferido.marca || "GENÉRICO";
     const colorProdFinal = (idxColor >= 0 ? normalizarNombreColor(fila[idxColor]) : "") || inferido.color || "";
-    const provFila = idxProv >= 0 ? String(fila[idxProv] ?? "").trim().toUpperCase() : "";
+    const provFila = idxProv >= 0 ? textoSeguro(fila[idxProv]).trim().toUpperCase() : "";
     const provUsar = proveedorForzado ? provFinal : (provFila || provFinal);
     const provIdUsar = normalizarIdProveedor(provUsar) || provId;
 
@@ -707,7 +725,7 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, so
       const baseCode = codigoBaseRaw || limpiarDocId(baseNombre).slice(0, 18);
       for (const { cIdx, talla } of indicesTallas) {
         const cantTalla = Math.max(0, Math.round(parseNumero(fila[cIdx])));
-        if (soloParesPositivos && cantTalla <= 0) continue;
+        if (!permitirTallasCero && cantTalla <= 0) continue;
         items.push({
           id: limpiarDocId(`${provIdUsar}__${limpiarDocId(baseNombre)}__T_${talla}`),
           codigo: `${baseCode}-T${talla}`,
@@ -733,7 +751,7 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, so
       continue;
     }
 
-    const tallaSingle = idxTallaCol >= 0 ? String(fila[idxTallaCol] ?? "").trim().toUpperCase() : "";
+    const tallaSingle = idxTallaCol >= 0 ? textoSeguro(fila[idxTallaCol]).trim().toUpperCase() : "";
     const stockSingle = idxStock >= 0 ? Math.max(0, Math.round(parseNumero(fila[idxStock]))) : 0;
     if (costoUsd <= 0 && stockSingle <= 0 && (!codigoBaseRaw || codigoBaseRaw.endsWith(":") || codigoBaseRaw.length > 28)) {
       continue;
@@ -1027,7 +1045,7 @@ export async function mount(root, state) {
       <div class="bg-white w-full max-w-xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
           <div class="min-w-0">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Registro Directo de Mercancía</div>
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Registro y Ajuste de Stock</div>
             <h3 id="titModalProdManual" class="text-sm font-extrabold text-slate-950 truncate">Nuevo Producto</h3>
           </div>
           <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
@@ -1036,11 +1054,11 @@ export async function mount(root, state) {
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Código / SKU</label>
-              <input id="pmCodigo" type="text" placeholder="Ej: A1-T40" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
+              <input id="pmCodigo" type="text" placeholder="Ej: AF1-BLC-T38" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
             </div>
             <div class="sm:col-span-2">
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modelo / Descripción *</label>
-              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Air Force One / Jordan Retro 1 / Cartera MK" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
+              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Nike Air Force 1 Low Blanco" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1079,15 +1097,15 @@ export async function mount(root, state) {
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
             <div class="grid grid-cols-2 ${usaDobleInventario ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-2.5">
               <div>
-                <label class="text-[10px] font-extrabold uppercase text-slate-600 block mb-1">Costo USD ($) *</label>
-                <input id="pmCostoUsd" type="number" step="0.01" min="0" value="0.00" required class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
+                <label class="text-[10px] font-extrabold uppercase text-slate-600 block mb-1">Costo USD ($)</label>
+                <input id="pmCostoUsd" type="number" step="0.01" min="0" value="0.00" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
               </div>
               <div>
                 <label class="text-[10px] font-extrabold uppercase text-indigo-800 block mb-1">${esModoCalzado ? "Venta USDT ($)" : "Venta Fijo ($) opc."}</label>
                 <input id="pmPrecioVentaFijo" type="number" step="0.01" min="0" placeholder="${esModoCalzado ? "0.00" : "Auto"}" class="w-full min-w-0 bg-white border border-indigo-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-indigo-700" />
               </div>
               <div>
-                <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">${usaDobleInventario ? `Stock ${lblAlmTitulo}` : "Stock Disponible"}</label>
+                <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">${usaDobleInventario ? `Stock ${lblAlmTitulo}` : "Stock / Pares"}</label>
                 <input id="pmStockAlm" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
               </div>
               <div class="${usaDobleInventario ? "" : "hidden"}">
@@ -1195,7 +1213,6 @@ export async function mount(root, state) {
   let selColores = new Set();
   let selMarcas = new Set();
 
-  // Estado de navegación jerárquica en Cuadrícula de Calzado: Zapato -> Talla -> Color/Stock
   let modeloExpandidoClave = "";
   let tallaSeleccionadaPorModelo = new Map();
   let modeloFotoTarget = null;
@@ -1266,7 +1283,6 @@ export async function mount(root, state) {
   const modalEditorFiltros = root.querySelector("#modalEditorFiltros");
   const modalOrdenFabrica = root.querySelector("#modalOrdenFabrica");
 
-  // Subida rápida de foto opcional en el cuadrito al lado del nombre del zapato
   fileFotoModeloEl.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     fileFotoModeloEl.value = "";
@@ -1303,10 +1319,10 @@ export async function mount(root, state) {
 
   function productoPerteneceACategoriaNodo(p, catNodo) {
     if (!catNodo) return true;
-    const catProd = String(p.categoria || "").trim().toUpperCase();
-    const idNodo = String(catNodo.id || "").trim().toUpperCase();
+    const catProd = textoSeguro(p?.categoria).trim().toUpperCase();
+    const idNodo = textoSeguro(catNodo?.id).trim().toUpperCase();
     if (catProd === idNodo) return true;
-    if (catNodo.incluyeSubcategoriasZapato && (SUBCATEGORIAS_ZAPATOS.has(catProd) || Boolean(p.talla))) return true;
+    if (catNodo.incluyeSubcategoriasZapato && (SUBCATEGORIAS_ZAPATOS.has(catProd) || Boolean(p?.talla))) return true;
     return false;
   }
 
@@ -1314,7 +1330,8 @@ export async function mount(root, state) {
     const prov = usaDobleInventario ? provFilterEl.value : "";
     const soloConStock = soloStockEl.checked;
     return productos.filter((p) => {
-      if (prov && (p.proveedor || "") !== prov) return false;
+      if (!p) return false;
+      if (prov && textoSeguro(p.proveedor) !== prov) return false;
       if (soloConStock) {
         const disponible = (!usaDobleInventario || origen === "almacen")
           ? Number(p.stockAlmacen || 0) > 0
@@ -1347,7 +1364,7 @@ export async function mount(root, state) {
     const categoriasLista = [...configFiltros.categorias];
     const idsConfig = new Set(categoriasLista.map((c) => c.id));
     for (const p of baseProds) {
-      const c = String(p.categoria || "").trim().toUpperCase();
+      const c = textoSeguro(p.categoria).trim().toUpperCase();
       if (!c || c === "SIN CATEGORÍA" || idsConfig.has(c)) continue;
       if (SUBCATEGORIAS_ZAPATOS.has(c) && idsConfig.has("ZAPATOS")) continue;
       idsConfig.add(c);
@@ -1386,7 +1403,7 @@ export async function mount(root, state) {
       if (nivel === "subcategoria") {
         const opcionesMap = new Map();
         for (const p of poolCascada) {
-          const val = String(p.categoria || "").trim().toUpperCase();
+          const val = textoSeguro(p.categoria).trim().toUpperCase();
           if (!val || val === "SIN CATEGORÍA" || val === nodoActivo.id) continue;
           opcionesMap.set(val, (opcionesMap.get(val) || 0) + 1);
         }
@@ -1407,12 +1424,12 @@ export async function mount(root, state) {
               </div>
             </div>
           `);
-          if (selSubcategorias.size > 0) poolCascada = poolCascada.filter((p) => selSubcategorias.has(String(p.categoria || "").trim().toUpperCase()));
+          if (selSubcategorias.size > 0) poolCascada = poolCascada.filter((p) => selSubcategorias.has(textoSeguro(p.categoria).trim().toUpperCase()));
         }
       } else if (nivel === "talla") {
         const opcionesMap = new Map();
         for (const p of poolCascada) {
-          const val = String(p.talla || "").trim().toUpperCase();
+          const val = textoSeguro(p.talla).trim().toUpperCase();
           if (!val) continue;
           opcionesMap.set(val, (opcionesMap.get(val) || 0) + 1);
         }
@@ -1442,7 +1459,7 @@ export async function mount(root, state) {
               </div>
             </div>
           `);
-          if (selTallas.size > 0) poolCascada = poolCascada.filter((p) => selTallas.has(String(p.talla || "").trim().toUpperCase()));
+          if (selTallas.size > 0) poolCascada = poolCascada.filter((p) => selTallas.has(textoSeguro(p.talla).trim().toUpperCase()));
         }
       } else if (nivel === "color") {
         const opcionesMap = new Map();
@@ -1474,7 +1491,7 @@ export async function mount(root, state) {
       } else if (nivel === "marca") {
         const opcionesMap = new Map();
         for (const p of poolCascada) {
-          const val = String(p.marca || "").trim().toUpperCase();
+          const val = textoSeguro(p.marca).trim().toUpperCase();
           if (!val || val === "GENÉRICO") continue;
           opcionesMap.set(val, (opcionesMap.get(val) || 0) + 1);
         }
@@ -1495,7 +1512,7 @@ export async function mount(root, state) {
               </div>
             </div>
           `);
-          if (selMarcas.size > 0) poolCascada = poolCascada.filter((p) => selMarcas.has(String(p.marca || "").trim().toUpperCase()));
+          if (selMarcas.size > 0) poolCascada = poolCascada.filter((p) => selMarcas.has(textoSeguro(p.marca).trim().toUpperCase()));
         }
       }
     }
@@ -1536,7 +1553,7 @@ export async function mount(root, state) {
         const tallasRango = Array.from(new Set(
           baseProds
             .filter((p) => productoPerteneceACategoriaNodo(p, nodoActivo))
-            .map((p) => String(p.talla || "").trim().toUpperCase())
+            .map((p) => textoSeguro(p.talla).trim().toUpperCase())
             .filter((t) => { const n = parseFloat(t); return Number.isFinite(n) && n >= min && n <= max; })
         ));
         const yaEstanTodas = tallasRango.length > 0 && tallasRango.every((t) => selTallas.has(t));
@@ -1581,7 +1598,7 @@ export async function mount(root, state) {
   function renderModalOrdenFabrica() {
     if (!ordenFabricaDraft) return;
     const { file, modelos } = ordenFabricaDraft;
-    root.querySelector("#titOrdenFabrica").textContent = `${file.name} • ${modelos.length} modelo(s)`;
+    root.querySelector("#titOrdenFabrica").textContent = `${textoSeguro(file?.name)} • ${modelos.length} modelo(s)`;
     actualizarResumenOrdenFabricaUI();
 
     const cont = root.querySelector("#listaOrdenFabrica");
@@ -1658,7 +1675,7 @@ export async function mount(root, state) {
     if (!ordenFabricaDraft) return;
     const { provNombre, provId, modelos, destinoStockExcel } = ordenFabricaDraft;
 
-    const nuevosSinNombre = modelos.filter((m) => !m.yaExiste && !(m.descripcion || "").trim());
+    const nuevosSinNombre = modelos.filter((m) => !m.yaExiste && !textoSeguro(m.descripcion).trim());
     if (nuevosSinNombre.length > 0) {
       const cods = nuevosSinNombre.slice(0, 6).map((x) => x.codigoModelo).join(", ");
       const ok = confirm(
@@ -1680,8 +1697,8 @@ export async function mount(root, state) {
       const colRef = refs.catalogo();
 
       for (const m of modelos) {
-        const descFinal = (m.descripcion || "").trim() || `MODELO ${m.codigoModelo}`;
-        const marcaFinal = (m.marca || "").trim().toUpperCase() || "GENÉRICO";
+        const descFinal = textoSeguro(m.descripcion).trim() || `MODELO ${m.codigoModelo}`;
+        const marcaFinal = textoSeguro(m.marca).trim().toUpperCase() || "GENÉRICO";
         const colorFinal = normalizarNombreColor(m.colorProducto || "");
 
         for (const t of m.tallas) {
@@ -1690,7 +1707,7 @@ export async function mount(root, state) {
 
           const codigoVariante = `${m.codigoModelo}-T${t.talla}`;
           const targetId = limpiarDocId(`${provId}__${limpiarDocId(m.codigoModelo)}__T_${t.talla}`);
-          const prev = productos.find((p) => p.id === targetId || p.codigo === codigoVariante);
+          const prev = productos.find((p) => p.id === targetId || textoSeguro(p.codigo).toUpperCase() === codigoVariante);
 
           const stockPrev = Number(prev?.[campoStock] || 0);
           const nuevoStock = modoStock === "sumar" ? stockPrev + pares : pares;
@@ -1847,7 +1864,7 @@ export async function mount(root, state) {
     if (e.target.classList.contains("inp-ecat-nombre")) {
       const nom = e.target.value;
       draftConfigFiltros.categorias[idx].nombre = nom;
-      const cleanId = nom.trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const cleanId = normalizarTexto(nom).toUpperCase().replace(/\s+/g, "_");
       if (cleanId) draftConfigFiltros.categorias[idx].id = cleanId;
     }
   });
@@ -1914,7 +1931,7 @@ export async function mount(root, state) {
     if (!draftConfigFiltros) return;
     const btn = root.querySelector("#btnGuardarConfigFiltros");
     const limpia = clonarConfigFiltros(draftConfigFiltros);
-    limpia.categorias = limpia.categorias.filter((c) => c.nombre.trim().length > 0);
+    limpia.categorias = limpia.categorias.filter((c) => textoSeguro(c.nombre).trim().length > 0);
     if (!limpia.categorias.length) return alert("Deja al menos una categoría configurada.");
     btn.disabled = true;
     btn.textContent = "Guardando...";
@@ -1954,7 +1971,7 @@ export async function mount(root, state) {
   function obtenerUbicacionesUnicas() {
     const set = new Set();
     for (const u of ubicacionesGuardadas) { const n = normalizarUbicacion(u); if (n) set.add(n); }
-    for (const p of productos) { const n = normalizarUbicacion(p.ubicacion); if (n) set.add(n); }
+    for (const p of productos) { const n = normalizarUbicacion(p?.ubicacion); if (n) set.add(n); }
     return Array.from(set).sort(ordenarNatural);
   }
 
@@ -1963,7 +1980,8 @@ export async function mount(root, state) {
     let sinUbic = 0;
     const provSel = usaDobleInventario ? provFilterEl.value : "";
     for (const p of productos) {
-      if (provSel && (p.proveedor || "") !== provSel) continue;
+      if (!p) continue;
+      if (provSel && textoSeguro(p.proveedor) !== provSel) continue;
       const u = normalizarUbicacion(p.ubicacion);
       if (!u) sinUbic++;
       else conteo.set(u, (conteo.get(u) || 0) + 1);
@@ -2057,12 +2075,12 @@ export async function mount(root, state) {
 
   function abrirModalProductoManual(prodEditar = null) {
     productoEditandoId = prodEditar ? prodEditar.id : null;
-    root.querySelector("#titModalProdManual").textContent = prodEditar ? `Editar Producto: ${prodEditar.codigo || prodEditar.id}` : "Nuevo Producto";
+    root.querySelector("#titModalProdManual").textContent = prodEditar ? `Editar / Ajustar Stock: ${prodEditar.codigo || prodEditar.id}` : "Nuevo Producto";
 
     const sugCats = Array.from(new Set([...configFiltros.categorias.map((c) => c.id), "ZAPATOS", "CASUAL", "DEPORTIVO", "RUNNING", "BOTA", "CARTERAS", "RELOJES"]));
     root.querySelector("#listaCategoriasSug").innerHTML = sugCats.map((c) => `<option value="${escaparHtml(c)}"></option>`).join("");
 
-    const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p.proveedor).filter(Boolean)])).sort((a, b) => a.localeCompare(b, "es"));
+    const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p?.proveedor).filter(Boolean)])).sort(ordenarNatural);
     root.querySelector("#listaProvsManual").innerHTML = provs.map((pr) => `<option value="${escaparHtml(pr)}"></option>`).join("");
     root.querySelector("#listaUbicsManual").innerHTML = obtenerUbicacionesUnicas().map((u) => `<option value="${escaparHtml(u)}"></option>`).join("");
 
@@ -2201,12 +2219,12 @@ export async function mount(root, state) {
     const filtrados = productos.filter((p) => {
       const u = normalizarUbicacion(p.ubicacion);
       if (u === ubicDestinoAnadir) return false;
-      if (provSel && (p.proveedor || "") !== provSel) return false;
+      if (provSel && textoSeguro(p.proveedor) !== provSel) return false;
       if (soloStock && Number(p.stockAlmacen || 0) <= 0) return false;
       if (soloSinUbic && u) return false;
       if (q && !`${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.proveedor || ""} ${u}`.toLowerCase().includes(q)) return false;
       return true;
-    }).sort((a, b) => Number(b.stockAlmacen || 0) - Number(a.stockAlmacen || 0) || (a.descripcion || "").localeCompare(b.descripcion || "", "es"));
+    }).sort((a, b) => Number(b.stockAlmacen || 0) - Number(a.stockAlmacen || 0) || ordenarNatural(a.descripcion, b.descripcion));
 
     if (!filtrados.length) {
       listaModalAnadir.innerHTML = `<div class="text-xs text-slate-400 font-bold text-center py-8">No hay productos para mostrar con estos filtros.</div>`;
@@ -2248,7 +2266,7 @@ export async function mount(root, state) {
     busqModalAnadir.value = "";
     chkModalSoloStock.checked = false;
     chkModalSoloSinUbic.checked = false;
-    const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p.proveedor).filter(Boolean)])).sort((a, b) => a.localeCompare(b, "es"));
+    const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p?.proveedor).filter(Boolean)])).sort(ordenarNatural);
     provModalAnadir.innerHTML = `<option value="">Todos los Proveedores (${provs.length})</option>` +
       provs.map((pr) => `<option value="${escaparHtml(pr)}" ${pr === provFilterEl.value ? "selected" : ""}>${escaparHtml(pr)}</option>`).join("");
     actualizarFooterModalAnadir();
@@ -2307,9 +2325,9 @@ export async function mount(root, state) {
     for (const c of contexto.resumenColores) {
       const def = LEYENDA_DEFAULT_COLORES[c.grupo] || { etiqueta: c.nombre, disponible: c.grupo !== "SIN_COLOR" };
       if (guardadosDisp ? guardadosDisp.includes(c.grupo) : def.disponible) coloresElegidosModal.add(c.grupo);
-      coloresEtiquetasModal.set(c.grupo, String(guardadosEtiq[c.grupo] || "").trim() || def.etiqueta || c.nombre);
+      coloresEtiquetasModal.set(c.grupo, textoSeguro(guardadosEtiq[c.grupo]).trim() || def.etiqueta || c.nombre);
     }
-    root.querySelector("#titModalColores").textContent = `${contexto.provNombre} • ${contexto.file.name}`;
+    root.querySelector("#titModalColores").textContent = `${contexto.provNombre} • ${textoSeguro(contexto.file?.name)}`;
     renderModalColoresExcel();
     modalColoresExcel.classList.remove("hidden");
   }
@@ -2334,7 +2352,7 @@ export async function mount(root, state) {
     const ctx = cargaColoresPendiente;
     const elegidos = new Set(coloresElegidosModal);
     const etiquetasFinales = {};
-    for (const c of ctx.resumenColores) etiquetasFinales[c.grupo] = String(coloresEtiquetasModal.get(c.grupo) || "").trim() || c.nombre;
+    for (const c of ctx.resumenColores) etiquetasFinales[c.grupo] = textoSeguro(coloresEtiquetasModal.get(c.grupo)).trim() || c.nombre;
     cargaColoresPendiente = null;
     modalColoresExcel.classList.add("hidden");
     await ejecutarGuardadoExcel({ ...ctx, modoLista: "colores", noIncluyeStock: true, usaColores: true, coloresDisponiblesSet: elegidos, coloresEtiquetasObj: etiquetasFinales });
@@ -2428,7 +2446,7 @@ export async function mount(root, state) {
   root.querySelector("#btnEliminarUbicActiva").addEventListener("click", async () => {
     const u = ubicFilterEl.value;
     if (!u || u === "__SIN_UBIC__") return;
-    const afectados = productos.filter((p) => normalizarUbicacion(p.ubicacion) === u);
+    const afectados = productos.filter((p) => normalizarUbicacion(p?.ubicacion) === u);
     const msg = afectados.length
       ? `¿Eliminar la ubicación "${u}"?\n\nLos ${afectados.length} producto(s) asignados quedarán como "Sin ubicación".`
       : `¿Eliminar la ubicación "${u}"?`;
@@ -2446,7 +2464,6 @@ export async function mount(root, state) {
   chipsColoresPlantaEl.addEventListener("click", (e) => { const chip = e.target.closest("[data-chip-color]"); if (chip) { colorFiltroPlanta = decodeURIComponent(chip.dataset.chipColor || ""); render(); } });
 
   contEl.addEventListener("click", (e) => {
-    // 1. Subir foto opcional en el cuadrito al lado del nombre del zapato
     const btnFoto = e.target.closest(".btn-foto-modelo");
     if (btnFoto) {
       e.preventDefault();
@@ -2461,7 +2478,6 @@ export async function mount(root, state) {
       return;
     }
 
-    // 2. Seleccionar una talla dentro del zapato desplegado -> muestra colores y stock
     const btnPickTalla = e.target.closest(".btn-pick-talla-modelo");
     if (btnPickTalla) {
       e.preventDefault();
@@ -2475,7 +2491,6 @@ export async function mount(root, state) {
       return;
     }
 
-    // 3. Desplegar / colapsar tarjeta de zapato (Zapato -> Tallas -> Colores/Stock)
     const btnToggleMod = e.target.closest(".btn-toggle-modelo-card");
     if (btnToggleMod) {
       e.preventDefault();
@@ -2515,8 +2530,8 @@ export async function mount(root, state) {
     }
     const raw = inpProv.value.trim();
     const norm = normalizarTexto(raw);
-    const exacto = proveedores.find((p) => normalizarTexto(p.nombre) === norm);
-    const coincidencias = norm ? proveedores.filter((p) => normalizarTexto(p.nombre).includes(norm)) : proveedores;
+    const exacto = proveedores.find((p) => normalizarTexto(p?.nombre) === norm);
+    const coincidencias = norm ? proveedores.filter((p) => normalizarTexto(p?.nombre).includes(norm)) : proveedores;
     if (!modoCargaEditadoManual) {
       modoCargaExcel = inferirModoProveedor(raw, exacto || null);
       renderSelectorModoExcel();
@@ -2583,9 +2598,9 @@ export async function mount(root, state) {
     if (!nombreLimpio || nombreLimpio.length < 2) return alert("Escribe o selecciona el nombre del proveedor antes de cargar el Excel.");
     if (usaDobleInventario) {
       const norm = normalizarTexto(nombreLimpio);
-      const existente = proveedores.find((p) => normalizarTexto(p.nombre) === norm);
+      const existente = proveedores.find((p) => normalizarTexto(p?.nombre) === norm);
       if (!existente) {
-        const parecido = proveedores.find((p) => { const np = normalizarTexto(p.nombre); return np.includes(norm) || norm.includes(np); });
+        const parecido = proveedores.find((p) => { const np = normalizarTexto(p?.nombre); return np && (np.includes(norm) || norm.includes(np)); });
         if (parecido && confirm(`¿Te refieres al proveedor ya registrado "${parecido.nombre}"?\n\nACEPTAR para usarlo o CANCELAR para crear "${nombreLimpio}".`)) {
           inpProv.value = parecido.nombre;
           if (!modoCargaEditadoManual) { modoCargaExcel = inferirModoProveedor(parecido.nombre, parecido); renderSelectorModoExcel(); }
@@ -2658,8 +2673,8 @@ export async function mount(root, state) {
     const mapa = new Map();
     let totalConColor = 0;
     for (const p of productos) {
-      if (provSel && (p.proveedor || "") !== provSel) continue;
-      const grp = String(p.colorPlantaGrupo || "").trim();
+      if (provSel && textoSeguro(p?.proveedor) !== provSel) continue;
+      const grp = textoSeguro(p?.colorPlantaGrupo).trim();
       if (!grp) continue;
       totalConColor++;
       if (!mapa.has(grp)) mapa.set(grp, { grupo: grp, nombre: p.colorPlantaNombre || LEYENDA_DEFAULT_COLORES[grp]?.etiqueta || grp, hex: p.colorPlantaHex || "#FFFFFF", cantidad: 0 });
@@ -2749,7 +2764,7 @@ export async function mount(root, state) {
   function poblarFiltros() {
     const provActual = provFilterEl.value;
     const ubicActual = ubicFilterEl.value;
-    const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p.proveedor).filter(Boolean)])).sort((a, b) => a.localeCompare(b, "es"));
+    const provs = Array.from(new Set([...proveedores.map((pr) => pr?.nombre).filter(Boolean), ...productos.map((p) => p?.proveedor).filter(Boolean)])).sort(ordenarNatural);
     provFilterEl.innerHTML = `<option value="">Todos los Proveedores (${provs.length})</option>` + provs.map((pr) => `<option value="${escaparHtml(pr)}" ${pr === provActual ? "selected" : ""}>${escaparHtml(pr)}</option>`).join("");
     const ubics = obtenerUbicacionesUnicas();
     ubicFilterEl.innerHTML = `<option value="">Todas las Ubicaciones (${ubics.length})</option><option value="__SIN_UBIC__" ${ubicActual === "__SIN_UBIC__" ? "selected" : ""}>Sin ubicación</option>` + ubics.map((u) => `<option value="${escaparHtml(u)}" ${u === ubicActual ? "selected" : ""}>📍 ${escaparHtml(u)}</option>`).join("");
@@ -2766,32 +2781,32 @@ export async function mount(root, state) {
       : null;
 
     return productos.filter((p) => {
-      if (prov && (p.proveedor || "") !== prov) return false;
+      if (!p) return false;
+      if (prov && textoSeguro(p.proveedor) !== prov) return false;
       if (ubicSel) {
         const u = normalizarUbicacion(p.ubicacion);
         if (ubicSel === "__SIN_UBIC__" && u) return false;
         if (ubicSel !== "__SIN_UBIC__" && u !== ubicSel) return false;
       }
-      if (colorSel && String(p.colorPlantaGrupo || "") !== colorSel) return false;
+      if (colorSel && textoSeguro(p.colorPlantaGrupo) !== colorSel) return false;
       if (soloConStock) {
         const disp = (!usaDobleInventario || origen === "almacen") ? Number(p.stockAlmacen || 0) > 0 : (Boolean(p.plantaSinStock) || Number(p.stockPlanta || 0) > 0);
         if (!disp) return false;
       }
       if (nodoCatActivo && !productoPerteneceACategoriaNodo(p, nodoCatActivo)) return false;
-      if (selSubcategorias.size > 0 && !selSubcategorias.has(String(p.categoria || "").trim().toUpperCase())) return false;
-      if (selTallas.size > 0 && !selTallas.has(String(p.talla || "").trim().toUpperCase())) return false;
+      if (selSubcategorias.size > 0 && !selSubcategorias.has(textoSeguro(p.categoria).trim().toUpperCase())) return false;
+      if (selTallas.size > 0 && !selTallas.has(textoSeguro(p.talla).trim().toUpperCase())) return false;
       if (selColores.size > 0 && !selColores.has(normalizarNombreColor(p.colorProducto))) return false;
-      if (selMarcas.size > 0 && !selMarcas.has(String(p.marca || "").trim().toUpperCase())) return false;
+      if (selMarcas.size > 0 && !selMarcas.has(textoSeguro(p.marca).trim().toUpperCase())) return false;
       if (q && !`${p.codigo || ""} ${p.descripcion || ""} ${p.categoria || ""} ${p.marca || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.proveedor || ""} ${p.ubicacion || ""} ${p.colorPlantaNombre || ""}`.toLowerCase().includes(q)) return false;
       return true;
-    }).sort((a, b) => (a.descripcion || "").localeCompare(b.descripcion || "", "es") || ordenarNatural(a.talla, b.talla));
+    }).sort((a, b) => ordenarNatural(a.descripcion, b.descripcion) || ordenarNatural(a.talla, b.talla));
   }
 
-  /* ===== Cuadrícula limpia de modelos únicos (Zapato -> Talla -> Color/Stock) ===== */
   function agruparModelosCalzado(filtrados, esAlm) {
     const mapa = new Map();
     for (const p of filtrados) {
-      const nombreMod = String(p.descripcion || p.codigo || "SIN MODELO").trim().toUpperCase();
+      const nombreMod = textoSeguro(p.descripcion || p.codigo || "SIN MODELO").trim().toUpperCase();
       if (!mapa.has(nombreMod)) {
         mapa.set(nombreMod, {
           clave: nombreMod,
@@ -2819,7 +2834,7 @@ export async function mount(root, state) {
       const st = Math.max(0, Number(esAlm ? (p.stockAlmacen || 0) : (p.stockPlanta || 0)));
       mod.stockTotal += st;
 
-      const tallaKey = String(p.talla || "ÚNICA").trim().toUpperCase();
+      const tallaKey = textoSeguro(p.talla || "ÚNICA").trim().toUpperCase();
       if (!mod.tallasMap.has(tallaKey)) {
         mod.tallasMap.set(tallaKey, { talla: tallaKey, variantes: [], stockTalla: 0 });
       }
@@ -2847,7 +2862,6 @@ export async function mount(root, state) {
           const pEur = m.precioEur > 0 ? m.precioEur : (pUsdt > 0 ? pUsdt + 5 : 0);
           const idsStr = m.items.map((x) => x.id).join(",");
 
-          // Cuadrito opcional de foto al lado del nombre del zapato
           const cuadritoFotoHtml = m.foto
             ? `
               <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto del zapato" class="btn-foto-modelo w-12 h-12 rounded-xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white">
@@ -2872,7 +2886,7 @@ export async function mount(root, state) {
                   sel
                     ? "bg-slate-950 border-slate-950 text-white shadow-2xs"
                     : sinStock
-                      ? "bg-slate-50 border-slate-200 text-slate-400"
+                      ? "bg-slate-50 border-slate-200 text-slate-500"
                       : "bg-white border-slate-300 hover:border-slate-950 text-slate-800"
                 }">
                   <span>T${escaparHtml(t.talla)}</span>
@@ -2899,10 +2913,10 @@ export async function mount(root, state) {
                         </div>
                       </div>
                       <div class="flex items-center gap-2 shrink-0">
-                        <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-lg ${stVar > 0 ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-500"}">
+                        <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-lg ${stVar > 0 ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}">
                           ${stVar} par(es)
                         </span>
-                        <button type="button" data-pid="${encodeURIComponent(v.id)}" title="Editar stock o precio" class="btn-edit-prod w-7 h-7 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-700 flex items-center justify-center text-xs font-extrabold cursor-pointer transition">✎</button>
+                        <button type="button" data-pid="${encodeURIComponent(v.id)}" title="Editar stock o precio" class="btn-edit-prod px-2.5 py-1 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 text-[11px] font-extrabold cursor-pointer transition">✎ Ajustar</button>
                       </div>
                     </div>
                   `;
@@ -2942,7 +2956,7 @@ export async function mount(root, state) {
                       <div class="text-sm font-extrabold text-slate-950 truncate mt-1">${escaparHtml(m.nombre)}</div>
                     </div>
                     <div class="text-right shrink-0">
-                      <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-full ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-400"}">
+                      <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-full ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-600"}">
                         ${m.stockTotal} pares
                       </span>
                     </div>
@@ -3065,7 +3079,6 @@ export async function mount(root, state) {
 
     const esAlmacen = !usaDobleInventario || origen === "almacen";
 
-    // Vista en cuadrícula limpia para Calzado (Zapato -> Talla -> Color/Stock) cuando no hay selección masiva de ubicaciones
     if (esModoCalzado && !modoSeleccion) {
       contEl.innerHTML = renderCuadriculaCalzado(filtrados, esAlmacen);
       return;
@@ -3076,12 +3089,12 @@ export async function mount(root, state) {
       let clave = "";
       if (!usaDobleInventario) {
         clave = esModoCalzado
-          ? (p.descripcion || "SIN MODELO").toUpperCase()
-          : (p.categoria || "GENERAL").toUpperCase();
+          ? textoSeguro(p.descripcion || "SIN MODELO").toUpperCase()
+          : textoSeguro(p.categoria || "GENERAL").toUpperCase();
       } else if (esAlmacen) {
-        clave = normalizarUbicacion(p.ubicacion) || (esModoCalzado ? (p.descripcion || "SIN UBICACIÓN").toUpperCase() : "SIN UBICACIÓN");
+        clave = normalizarUbicacion(p.ubicacion) || (esModoCalzado ? textoSeguro(p.descripcion || "SIN UBICACIÓN").toUpperCase() : "SIN UBICACIÓN");
       } else {
-        clave = String(p.proveedor || "SIN PROVEEDOR").trim().toUpperCase() || "SIN PROVEEDOR";
+        clave = textoSeguro(p.proveedor || "SIN PROVEEDOR").trim().toUpperCase() || "SIN PROVEEDOR";
       }
       if (!grupos.has(clave)) grupos.set(clave, []);
       grupos.get(clave).push(p);
@@ -3132,7 +3145,7 @@ export async function mount(root, state) {
 
     try {
       const productosDelProveedor = usaDobleInventario
-        ? productos.filter((p) => normalizarIdProveedor(p.proveedor || "") === provId || p.proveedorId === provId)
+        ? productos.filter((p) => normalizarIdProveedor(p?.proveedor) === provId || p?.proveedorId === provId)
         : productos;
       const esCargaInicial = productosDelProveedor.length === 0;
       const fechaLocalHoy = obtenerFechaLocalIso();
@@ -3260,7 +3273,7 @@ export async function mount(root, state) {
       }
 
       const reportePayload = {
-        archivo: file.name, proveedor: provNombre, proveedorId: provId, fechaIso: fechaLocalHoy,
+        archivo: textoSeguro(file?.name), proveedor: provNombre, proveedorId: provId, fechaIso: fechaLocalHoy,
         actualizadoTs: Date.now(), origenActualizado: esDestinoAlmacen ? "almacen" : "planta", modoLista,
         noIncluyeStock: Boolean(noIncluyeStock), usaColores: Boolean(usaColores),
         totalDisponiblesColor, totalOcultosColor, esCargaInicial, totalCargados: itemsExcel.length,
@@ -3313,7 +3326,7 @@ export async function mount(root, state) {
         progWrap.classList.add("hidden");
         const modelosEnriquecidos = modelosFabrica.map((m) => {
           const prefijo = `${m.codigoModelo}-T`;
-          const existente = productos.find((p) => String(p.codigo || "").toUpperCase().startsWith(prefijo));
+          const existente = productos.find((p) => textoSeguro(p.codigo).toUpperCase().startsWith(prefijo));
           return {
             ...m,
             yaExiste: Boolean(existente),
@@ -3330,8 +3343,9 @@ export async function mount(root, state) {
       }
 
       const mapaExcel = new Map();
-      for (const nombreHoja of wb.SheetNames) {
-        for (const it of extraerFilasDesdeHoja(XLSX, wb.Sheets[nombreHoja], provNombre, wb, esModoCalzado)) {
+      for (const nombreHoja of (wb.SheetNames || [])) {
+        if (/guia|instruccion|ayuda/i.test(textoSeguro(nombreHoja))) continue;
+        for (const it of extraerFilasDesdeHoja(XLSX, wb.Sheets?.[nombreHoja], provNombre, wb, esModoCalzado)) {
           if (it && it.id) mapaExcel.set(it.id, it);
         }
       }
@@ -3360,7 +3374,7 @@ export async function mount(root, state) {
       await ejecutarGuardadoExcel({ file, provNombre, provId, itemsExcel, modoLista: usaDobleInventario ? modoCargaExcel : "normal", noIncluyeStock, usaColores: false, destinoStockExcel });
     } catch (err) {
       progWrap.classList.add("hidden");
-      alert("Error leyendo Excel: " + err.message);
+      alert("Error leyendo Excel: " + (err?.message || "Formato inválido"));
     }
   });
 
@@ -3373,12 +3387,12 @@ export async function mount(root, state) {
       const [listaCat, snapNov, listaProv, snapEmp] = await Promise.all([
         typeof state.obtenerCatalogo === "function" ? state.obtenerCatalogo({ forzar }) : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
         getDocs(refs.historialNovedades()),
-        typeof state.obtenerProveedores === "function" ? state.obtenerProveedores({ forzar }) : getDocs(refs.proveedores()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "", "es"))),
+        typeof state.obtenerProveedores === "function" ? state.obtenerProveedores({ forzar }) : getDocs(refs.proveedores()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => ordenarNatural(a.nombre, b.nombre))),
         getDoc(refs.empresaRef).catch(() => null)
       ]);
       if (!root.isConnected) return;
-      productos = listaCat;
-      proveedores = listaProv;
+      productos = Array.isArray(listaCat) ? listaCat : [];
+      proveedores = Array.isArray(listaProv) ? listaProv : [];
       const empData = snapEmp?.data();
       if (empData) {
         if (Array.isArray(empData.ubicacionesAlmacen)) {
