@@ -25,6 +25,15 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function normalizarTextoComparacion(str = "") {
+  return String(str || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+}
+
 function getTasaActiva(state) {
   const t = state.tasas || {};
   const usaProxima = state.modoTasaBCV === "manana" && Boolean(t.bcvManana);
@@ -800,6 +809,26 @@ export async function mount(root, state) {
   const modalPreviewCap = root.querySelector("#modalPreviewCapturePos");
   const modalGastoPos = root.querySelector("#modalGastoRapidoPos");
 
+  function buscarClientePorDocumentoFlexible(rawDoc) {
+    const limpio = String(rawDoc || "").trim().toUpperCase();
+    if (!limpio) return null;
+    const norm = normalizarIdVE(limpio);
+    const soloDigitos = limpio.replace(/\D/g, "");
+
+    return (
+      clientes.find((c) => {
+        const cid = String(c.id || "").trim().toUpperCase();
+        const cdoc = String(c.documento || "").trim().toUpperCase();
+        const cNorm = normalizarIdVE(cid || cdoc);
+        if (norm && (cid === norm || cdoc === norm || cNorm === norm)) return true;
+        if (soloDigitos.length >= 6 && (cid.replace(/\D/g, "") === soloDigitos || cdoc.replace(/\D/g, "") === soloDigitos)) {
+          return true;
+        }
+        return false;
+      }) || null
+    );
+  }
+
   function serializarBorradorActual() {
     return {
       guardadoEnTs: Date.now(),
@@ -901,6 +930,7 @@ export async function mount(root, state) {
     usarSaldoFavorEnNota = borrador.usarSaldoFavorEnNota !== false;
     modoExcedente = borrador.modoExcedente === "favor" ? "favor" : "vuelto";
     monedaVistaFavor = borrador.monedaVistaFavor || "USD";
+    if (selMonFavor) selMonFavor.value = monedaVistaFavor;
     cotizacionOrigenId = borrador.cotizacionOrigenId || null;
     ultimoClienteAplicadoId = borrador.ultimoClienteAplicadoId || "";
     tipoEntrega = ["retiro", "delivery", "nacional"].includes(borrador.tipoEntrega) ? borrador.tipoEntrega : "retiro";
@@ -921,7 +951,17 @@ export async function mount(root, state) {
       nacCostoEl.value = formatearMilesComa(costoEnvioUsd);
     }
 
-    root.querySelector("#resumenPlazoTxt").textContent = `${diasCredito} días`;
+    const esPlazoPreset = [7, 15, 30].includes(diasCredito);
+    const wrapManual = root.querySelector("#wrapDiasManual");
+    const inpManual = root.querySelector("#inpDiasManual");
+    if (!esPlazoPreset) {
+      if (inpManual) inpManual.value = String(diasCredito);
+      wrapManual?.classList.remove("hidden");
+    } else {
+      wrapManual?.classList.add("hidden");
+    }
+    seleccionarDiasCredito(diasCredito, !esPlazoPreset);
+
     actualizarBotonesTarifaVentaUI();
     actualizarEstadoCreditoUI();
     if (esEnviosActivos) actualizarLogisticaUI();
@@ -2224,13 +2264,16 @@ export async function mount(root, state) {
     }
 
     const esUnicoContado = !esCredito && pagos.length === 0;
+    const tasaBsInicial = esMetodoBs(metodo)
+      ? (tarifaVentaManual ? tarifaVentaModo : "BCV")
+      : tarifaVentaModo;
 
     const nuevoPago = {
       metodo,
       montoUsd: 0,
       montoBs: 0,
       montoEur: 0,
-      tasaBsModo: tarifaVentaModo,
+      tasaBsModo: tasaBsInicial,
       tasaBsEditadaManual: false,
       referencia: "",
       capture: null,
@@ -2793,10 +2836,9 @@ export async function mount(root, state) {
 
   docEl.addEventListener("input", () => {
     renderSugerenciasCliente(docEl.value);
-    const id = normalizarIdVE(docEl.value);
-    const cli = clientes.find((c) => c.id === id);
+    const cli = buscarClientePorDocumentoFlexible(docEl.value);
     if (cli) {
-      aplicarClienteDetectado(cli, { rellenarDoc: false, rellenarNom: true, forzar: false });
+      aplicarClienteDetectado(cli, { rellenarDoc: false, rellenarNom: true, forzar: true });
       sugCliEl.classList.add("hidden");
     } else {
       ultimoClienteAplicadoId = "";
@@ -2806,10 +2848,9 @@ export async function mount(root, state) {
   });
 
   docEl.addEventListener("blur", () => {
-    const id = normalizarIdVE(docEl.value);
-    const cli = clientes.find((c) => c.id === id);
+    const cli = buscarClientePorDocumentoFlexible(docEl.value);
     if (cli) {
-      aplicarClienteDetectado(cli, { rellenarDoc: true, rellenarNom: true, forzar: false });
+      aplicarClienteDetectado(cli, { rellenarDoc: true, rellenarNom: true, forzar: true });
     } else {
       usarSaldoFavorEnNota = true;
       refrescarEstadoClienteActual();
@@ -2894,6 +2935,8 @@ export async function mount(root, state) {
 
     pagos = [];
     root.querySelector("#avisoCostoCotizacion").classList.add("hidden");
+    root.querySelector("#wrapDiasManual")?.classList.add("hidden");
+    seleccionarDiasCredito(15, false);
     sugCliEl.classList.add("hidden");
     limpiarBorradorPersistido();
     actualizarBotonesTarifaVentaUI();
@@ -3075,6 +3118,21 @@ export async function mount(root, state) {
 
     const docCli = normalizarIdVE(docEl.value) || "V-00000000";
     const nomCli = nomEl.value.trim() || "Consumidor Final";
+
+    if (docCli !== "V-00000000") {
+      const cliRegistrado = buscarClientePorDocumentoFlexible(docCli);
+      if (cliRegistrado && cliRegistrado.nombre) {
+        if (normalizarTextoComparacion(nomCli) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
+          liberarBloqueo();
+          return alert(
+            `El nombre del cliente no corresponde a la cédula registrada.\n\n` +
+            `• Cédula / RIF: ${cliRegistrado.id || docCli}\n` +
+            `• Nombre registrado: ${cliRegistrado.nombre}`
+          );
+        }
+      }
+    }
+
     const now = Date.now();
     const tasas = getTasaActiva(state);
     const tCanal = tasaCanalVentaBs(tarifaVentaModo, tasas);
@@ -3522,6 +3580,12 @@ export async function mount(root, state) {
     const docNormCot = normalizarIdVE(docEl.value);
     if (docNormCot && docNormCot !== "V-00000000") ultimoClienteAplicadoId = docNormCot;
 
+    if (["USDT", "BCV", "EUR"].includes(cot.tarifaVentaModo)) {
+      tarifaVentaModo = cot.tarifaVentaModo;
+      tarifaVentaManual = true;
+      actualizarBotonesTarifaVentaUI();
+    }
+
     if (cot.multiplicador && !esModoCalzado) aplicarFactorPos(cot.multiplicador, true, false);
 
     const alertasCosto = [];
@@ -3550,7 +3614,7 @@ export async function mount(root, state) {
         precioVentaUsdt: precios.usdt,
         precioVentaBcvUsd: precios.bcv,
         precioVentaEurBcv: precios.eur,
-        precioEditadoManual: false,
+        precioEditadoManual: true,
         costoUsd: costoActual,
         origen: origenActualizado
       };
