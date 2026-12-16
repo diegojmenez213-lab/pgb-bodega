@@ -1794,6 +1794,7 @@ export async function mount(root, state) {
               <span>Ventas: $${Number(ci.totalVentasUsd || 0).toFixed(2)}</span>
               <span class="text-sky-700">Abonos: +$${Number(ci.totalAbonosUsd || 0).toFixed(2)}</span>
               <span class="text-rose-700">Salidas: -$${Number(ci.totalGastosUsd || 0).toFixed(2)}</span>
+              ${Number(ci.totalGastosExternosUsd || 0) > 0 ? `<span class="text-indigo-800">Cap. Externo: $${Number(ci.totalGastosExternosUsd).toFixed(2)}</span>` : ""}
               <span class="text-slate-500">Cerró: ${escaparHtml(ci.usuario || "Admin")}</span>
             </div>
             ${metodosCierre.length ? `
@@ -1850,11 +1851,13 @@ export async function mount(root, state) {
             const montoUsdVal = Number(g.montoUsd || 0);
             const montoUsdtVal = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : montoUsdVal;
             const montoBsVal = Number(g.montoBs || 0);
+            const esExterno = g.origenFondos === "capital_externo" || g.esCapitalExterno === true;
             return `
               <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="min-w-0 flex-1 space-y-0.5">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
+                    <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esExterno ? "bg-indigo-100 text-indigo-900" : "bg-emerald-100 text-emerald-900"}">${esExterno ? "Capital Externo" : "Caja Operativa"}</span>
                     <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
                     ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
                   </div>
