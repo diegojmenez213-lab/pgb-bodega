@@ -53,6 +53,33 @@ function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = 
   return `${negativo ? "-" : ""}${enteraFmt}`;
 }
 
+function getTasaActiva(state) {
+  const t = state.tasas || {};
+  const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
+  return {
+    ...t,
+    bcvActiva: Number(bcv || 0),
+    usdtActiva: Number(t.usdt || 0),
+    eurActiva: Number(t.eur || 0)
+  };
+}
+
+function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
+  const val = Math.max(0, Number(saldo || 0));
+  if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
+  const tUsdt = Number(tasas.usdtActiva || 0);
+  if (tUsdt <= 0) return Number(val.toFixed(2));
+  if (monedaDeuda === "EUR_BCV") {
+    const tEur = Number(tasas.eurActiva || 0);
+    return tEur > 0 ? Number(((val * tEur) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+  }
+  if (monedaDeuda === "USD_BCV") {
+    const tBcv = Number(tasas.bcvActiva || 0);
+    return tBcv > 0 ? Number(((val * tBcv) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+  }
+  return Number(val.toFixed(2));
+}
+
 function esGastoCajaOperativa(g) {
   if (!g) return true;
   if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
@@ -247,7 +274,7 @@ export async function mount(root, state) {
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Neto Real</div>
           <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0%</div>
-          <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: $0</div>
+          <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: 0 USDT</div>
         </div>
       </div>
 
@@ -734,6 +761,7 @@ export async function mount(root, state) {
     if (!wrapEl.isConnected) return;
 
     const rangoInfo = obtenerRangoActualTs();
+    const tasas = getTasaActiva(state);
     root.querySelector("#badgeRangoActivo").textContent = `Período: ${rangoInfo.etiqueta}`;
 
     const notasRango = filtrarNotasEnRango();
@@ -755,11 +783,15 @@ export async function mount(root, state) {
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
     const margenNetoPct = totalVendido > 0 ? (gananciaNetaReal / totalVendido) * 100 : 0;
 
-    let carteraActivaUsd = 0;
+    let carteraActivaUsdt = 0;
     for (const n of todasNotas) {
       if (n.anulada) continue;
       const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
-      if (saldo > 0.01) carteraActivaUsd += saldo;
+      if (saldo > 0.01) {
+        carteraActivaUsdt = Number(
+          (carteraActivaUsdt + convertirSaldoAUsdt(saldo, n.monedaCredito || "USDT", tasas)).toFixed(2)
+        );
+      }
     }
 
     root.querySelector("#kpiVendidoUsd").textContent = `$${formatearMilesComa(totalVendido)}`;
@@ -790,7 +822,7 @@ export async function mount(root, state) {
     }
 
     root.querySelector("#kpiMargenPct").textContent = `${formatearMilesComa(margenNetoPct)}%`;
-    root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: $${formatearMilesComa(carteraActivaUsd)}`;
+    root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: ${formatearMilesComa(carteraActivaUsdt)} USDT`;
 
     const panelGastosOp = root.querySelector("#panelGastosOperativosAnalitica");
     if (gastosRango.length > 0) {
@@ -1538,6 +1570,12 @@ export async function mount(root, state) {
     await pintarGraficaYRanking();
   });
 
+  const onTasaChanged = async () => {
+    if (!wrapEl.isConnected) return;
+    await pintarGraficaYRanking();
+  };
+  window.addEventListener("ve-tasa-changed", onTasaChanged);
+
   const unsubLive = typeof state.suscribir === "function"
     ? state.suscribir(["notasEntrega", "gastosCaja", "catalogo", "proveedores"], async () => {
         if (!wrapEl.isConnected) return;
@@ -1614,6 +1652,7 @@ export async function mount(root, state) {
 
   return () => {
     if (typeof unsubLive === "function") unsubLive();
+    window.removeEventListener("ve-tasa-changed", onTasaChanged);
     if (chartInstance) {
       try { chartInstance.destroy(); } catch {}
       chartInstance = null;
