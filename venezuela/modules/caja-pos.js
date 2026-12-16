@@ -216,13 +216,13 @@ export async function mount(root, state) {
         : "Buscar producto disponible en inventario (F1)...");
 
   root.innerHTML = `
-    <div class="space-y-4 max-w-7xl mx-auto">
+    <div class="space-y-3 w-full">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
+        <div class="flex flex-wrap items-center gap-3">
           <h1 class="text-lg font-extrabold text-slate-900">Caja / Nota de Entrega</h1>
-          <p class="text-[11px] text-slate-500 hidden sm:block">
+          <span class="text-[11px] text-slate-500 hidden xl:inline">
             Atajos PC: <strong class="font-mono-ve">F1</strong> Buscar • <strong class="font-mono-ve">F2</strong> Cliente${esModoCalzado ? "" : ` • <strong class="font-mono-ve">F4</strong> Tarifa`} • <strong class="font-mono-ve">F8</strong> Limpiar • <strong class="font-mono-ve">F9</strong> Emitir Nota
-          </p>
+          </span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           ${esCapturesActivos ? `
@@ -236,7 +236,7 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <div id="alertaDeudaCliente" class="hidden ve-card border-rose-300 bg-rose-50/80 p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div id="alertaDeudaCliente" class="hidden ve-card border-rose-300 bg-rose-50/80 p-3 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 text-xs">
           <span class="text-lg">⚠️</span>
           <div>
@@ -249,7 +249,7 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <div id="panelLimiteCredito" class="hidden ve-card border-amber-300 bg-amber-50/60 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div id="panelLimiteCredito" class="hidden ve-card border-amber-300 bg-amber-50/60 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-2 flex-wrap">
           <span class="font-extrabold text-amber-950">Límite de Crédito:</span>
           <span id="txtLimiteActual" class="font-mono-ve font-extrabold text-amber-900">Sin límite</span>
@@ -268,9 +268,9 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <div id="panelSaldoFavor" class="hidden ve-card border-emerald-300 bg-emerald-50/80 p-3.5 space-y-2.5">
+      <div id="panelSaldoFavor" class="hidden ve-card border-emerald-300 bg-emerald-50/80 p-3 space-y-2">
         <div class="flex flex-wrap items-start justify-between gap-2">
-          <div class="text-xs space-y-1">
+          <div class="text-xs space-y-0.5">
             <div id="txtSaldoFavor" class="font-extrabold text-emerald-950"></div>
             <div id="equivSaldoFavor" class="font-mono-ve text-[11px] font-bold text-emerald-900"></div>
             <div id="subSaldoFavor" class="text-[11px] text-emerald-800 font-semibold"></div>
@@ -287,17 +287,18 @@ export async function mount(root, state) {
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-emerald-100/80 p-1 rounded-xl">
-          <button type="button" id="btnDecidirUsarFavor" class="py-2 px-2.5 rounded-lg text-xs font-extrabold bg-emerald-700 text-white cursor-pointer">
+          <button type="button" id="btnDecidirUsarFavor" class="py-1.5 px-2.5 rounded-lg text-xs font-extrabold bg-emerald-700 text-white cursor-pointer">
             ✓ Restar saldo a favor del total
           </button>
-          <button type="button" id="btnDecidirGuardarFavor" class="py-2 px-2.5 rounded-lg text-xs font-extrabold bg-white text-emerald-950 border border-emerald-300 cursor-pointer">
+          <button type="button" id="btnDecidirGuardarFavor" class="py-1.5 px-2.5 rounded-lg text-xs font-extrabold bg-white text-emerald-950 border border-emerald-300 cursor-pointer">
             Guardar aparte y pagar nota completa
           </button>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div class="lg:col-span-7 space-y-3">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
+        <!-- Columna Izquierda (PC: 6 cols) -->
+        <div class="lg:col-span-6 space-y-3">
           <div id="boxClientePos" class="ve-card p-3 space-y-2 relative">
             <div class="grid grid-cols-1 ${esModoCalzado ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-2">
               <input id="posCliDoc" type="text" autocomplete="off" placeholder="Cédula / RIF (F2)" class="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold uppercase" />
@@ -323,22 +324,23 @@ export async function mount(root, state) {
 
           <div class="ve-card p-3 space-y-2">
             <div class="flex items-center gap-2">
-              <input id="posBusq" type="text" placeholder="${placeholderBusqPos}" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-slate-950" />
-              <button id="btnToggleBusqPos" type="button" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer shrink-0">
+              <input id="posBusq" type="text" placeholder="${placeholderBusqPos}" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+              <button id="btnToggleBusqPos" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer shrink-0">
                 Disponibles
               </button>
             </div>
-            <div id="posResultados" class="space-y-1.5 max-h-80 overflow-y-auto">
+            <div id="posResultados" class="space-y-1.5 max-h-80 lg:max-h-[58vh] overflow-y-auto">
               <div class="text-xs text-slate-400 text-center py-6">Sincronizando catálogo...</div>
             </div>
           </div>
         </div>
 
-        <div id="posCarritoCard" class="lg:col-span-5 space-y-3">
-          <div class="ve-card space-y-3">
-            <div class="flex items-center justify-between">
+        <!-- Columna Derecha (PC: 6 cols) -->
+        <div id="posCarritoCard" class="lg:col-span-6 space-y-3">
+          <div class="ve-card p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
               <h2 class="text-sm font-extrabold text-slate-900">Ítems de la Nota (<span id="posCantItemsBadge">0</span> und)</h2>
-              <button id="btnLimpiarPos" type="button" class="text-[11px] font-bold text-rose-600 cursor-pointer">Limpiar (F8)</button>
+              <button id="btnLimpiarPos" type="button" class="text-[11px] font-bold text-rose-600 cursor-pointer shrink-0">Limpiar (F8)</button>
             </div>
 
             <div id="avisoCostoCotizacion" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-[11px] text-rose-900 space-y-1">
@@ -351,21 +353,21 @@ export async function mount(root, state) {
               <div id="txtAvisoExcesoAlmacen" class="font-semibold leading-snug"></div>
             </div>
 
-            <div id="posCarrito" class="space-y-2 max-h-80 overflow-y-auto">
-              <div class="text-xs text-slate-400 text-center py-6">Carrito vacío.</div>
+            <div id="posCarrito" class="space-y-2 max-h-72 lg:max-h-56 overflow-y-auto">
+              <div class="text-xs text-slate-400 text-center py-4">Carrito vacío.</div>
             </div>
 
-            <div class="pt-3 border-t border-slate-200 space-y-1.5">
-              <div class="flex items-center justify-between gap-2 pb-1">
-                <span class="text-[10px] font-extrabold uppercase text-slate-500">Canal / Tarifa de Venta</span>
-                <div class="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-xl">
-                  <button type="button" data-tarifaventa="USDT" class="btn-tarifa-venta px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-slate-950 text-white cursor-pointer">
+            <div class="pt-2.5 border-t border-slate-200 space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <span class="text-[10px] font-extrabold uppercase text-slate-500 whitespace-nowrap">Tarifa de Venta</span>
+                <div class="inline-grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-xl shrink-0">
+                  <button type="button" data-tarifaventa="USDT" class="btn-tarifa-venta px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer whitespace-nowrap">
                     USDT
                   </button>
-                  <button type="button" data-tarifaventa="BCV" class="btn-tarifa-venta px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">
+                  <button type="button" data-tarifaventa="BCV" class="btn-tarifa-venta px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer whitespace-nowrap">
                     BCV (+10)
                   </button>
-                  <button type="button" data-tarifaventa="EUR" class="btn-tarifa-venta px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">
+                  <button type="button" data-tarifaventa="EUR" class="btn-tarifa-venta px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer whitespace-nowrap">
                     EUR (+5)
                   </button>
                 </div>
@@ -379,9 +381,9 @@ export async function mount(root, state) {
                 <span id="lblCargoEnvio">Delivery / Envío</span>
                 <span id="posCargoEnvioUsd" class="font-mono-ve">+$0.00</span>
               </div>
-              <div class="flex justify-between text-base font-extrabold text-slate-950">
-                <span id="lblTotalPrincipal">TOTAL USD</span>
-                <span id="posTotalUsd" class="font-mono-ve">$0.00</span>
+              <div class="flex items-baseline justify-between gap-2 text-base font-extrabold text-slate-950">
+                <span id="lblTotalPrincipal" class="whitespace-nowrap">TOTAL USD (USDT)</span>
+                <span id="posTotalUsd" class="font-mono-ve text-lg">$0.00</span>
               </div>
               <div id="filaDescuentoFavor" class="hidden flex justify-between text-xs font-bold text-emerald-700">
                 <span>Saldo a favor descontado</span>
@@ -391,17 +393,19 @@ export async function mount(root, state) {
                 <span>A PAGAR EN ESTA NOTA</span>
                 <span id="posNetoPagar" class="font-mono-ve">$0.00</span>
               </div>
-              <div class="flex justify-between text-xs font-bold text-slate-500">
-                <span>Total Bs. (<span id="lblTasaBcvPos">BCV Hoy</span>)</span>
-                <span id="posTotalBs" class="font-mono-ve">Bs. 0.00</span>
-              </div>
-              <div class="flex justify-between text-[11px] font-bold text-slate-500">
-                <span>Ref. USDT (Binance P2P)</span>
-                <span id="posTotalUsdt" class="font-mono-ve">0.00 USDT</span>
-              </div>
-              <div class="flex justify-between text-[11px] font-bold text-slate-500">
-                <span>Ref. EUR (BCV)</span>
-                <span id="posTotalEur" class="font-mono-ve">€ 0.00</span>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1 pt-1 text-[11px] font-bold text-slate-500">
+                <div class="flex sm:block justify-between bg-slate-50 px-2 py-1 rounded-lg">
+                  <span class="block text-[9px] uppercase text-slate-400">Bs. (<span id="lblTasaBcvPos">BCV Hoy</span>)</span>
+                  <span id="posTotalBs" class="font-mono-ve text-slate-800">Bs. 0.00</span>
+                </div>
+                <div class="flex sm:block justify-between bg-slate-50 px-2 py-1 rounded-lg">
+                  <span class="block text-[9px] uppercase text-slate-400">Ref. USDT</span>
+                  <span id="posTotalUsdt" class="font-mono-ve text-slate-800">0.00 USDT</span>
+                </div>
+                <div class="flex sm:block justify-between bg-slate-50 px-2 py-1 rounded-lg">
+                  <span class="block text-[9px] uppercase text-slate-400">Ref. EUR (BCV)</span>
+                  <span id="posTotalEur" class="font-mono-ve text-slate-800">€ 0.00</span>
+                </div>
               </div>
             </div>
 
@@ -477,10 +481,10 @@ export async function mount(root, state) {
 
             <div class="pt-2 border-t border-slate-200 space-y-2">
               <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-                <button type="button" id="btnModoContado" class="py-2 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer">
+                <button type="button" id="btnModoContado" class="py-1.5 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer">
                   Contado
                 </button>
-                <button type="button" id="btnModoCredito" class="py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer">
+                <button type="button" id="btnModoCredito" class="py-1.5 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer">
                   Crédito
                 </button>
               </div>
@@ -514,7 +518,7 @@ export async function mount(root, state) {
             </div>
 
             <!-- Método de Pago Simplificado: Botones táctiles (máx. 4), toggle on/off y casillas dinámicas -->
-            <div class="pt-2 border-t border-slate-200 space-y-2.5">
+            <div class="pt-2 border-t border-slate-200 space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <span id="tituloPagosLbl" class="text-[11px] font-extrabold uppercase text-slate-500">Método de Pago (máx. 4)</span>
                 <span id="badgeCountMetodos" class="text-[10px] font-mono-ve font-extrabold text-slate-500">0 / 4 seleccionados</span>
@@ -522,7 +526,7 @@ export async function mount(root, state) {
 
               <div id="selectorBotonesPago" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 ${METODOS_PAGO.map((m) => `
-                  <button type="button" data-metbtn="${escaparHtml(m)}" class="btn-met-toggle py-2 px-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-extrabold cursor-pointer truncate transition">
+                  <button type="button" data-metbtn="${escaparHtml(m)}" class="btn-met-toggle py-1.5 px-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-extrabold cursor-pointer truncate transition">
                     ${escaparHtml(m)}
                   </button>
                 `).join("")}
@@ -554,7 +558,7 @@ export async function mount(root, state) {
               </div>
             </div>
 
-            <button id="btnEmitirNota" type="button" class="w-full py-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer">
+            <button id="btnEmitirNota" type="button" class="w-full py-3 rounded-2xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer">
               Confirmar Venta y Ver Archivo (F9)
             </button>
           </div>
@@ -585,7 +589,6 @@ export async function mount(root, state) {
         </div>
 
         <form id="formGastoRapidoPos" class="p-4 space-y-3.5 overflow-y-auto flex-1 text-xs">
-          <!-- Categoría en botones táctiles + botón para añadir o modificar categorías -->
           <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Categoría del Gasto</label>
@@ -596,7 +599,6 @@ export async function mount(root, state) {
 
             <div id="gridCatsGastoPos" class="grid grid-cols-2 gap-1.5"></div>
 
-            <!-- Editor rápido de categorías de gasto -->
             <div id="panelEditCatsGastoPos" class="hidden p-2.5 rounded-xl bg-slate-100 border border-slate-300 space-y-2">
               <div class="text-[10px] font-extrabold uppercase text-slate-600">Modificar o añadir categorías de gasto</div>
               <div id="listaEditCatsGastoPos" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
@@ -611,7 +613,6 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <!-- Cuenta / Gaveta en botones táctiles limpios -->
           <div class="space-y-1.5">
             <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">2. ¿Cómo lo pagaste?</label>
             <div id="gridMetodosGastoPos" class="grid grid-cols-2 gap-1.5">
@@ -623,7 +624,6 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <!-- Monto en la moneda exacta del método elegido + Equivalente automático al momento -->
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <label id="lblMontoGastoPos" class="text-[10px] font-extrabold uppercase text-slate-700">3. Monto USD ($) *</label>
@@ -634,13 +634,11 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <!-- Concepto / Detalle -->
           <div>
             <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">4. Concepto / Detalle *</label>
             <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina moto delivery / Pago publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 font-bold outline-none" />
           </div>
 
-          <!-- Comprobante táctil limpio -->
           <div>
             <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">5. Comprobante (Opcional)</label>
             <input id="posGastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
@@ -814,8 +812,8 @@ export async function mount(root, state) {
     root.querySelectorAll(".btn-tarifa-venta").forEach((btn) => {
       const act = btn.dataset.tarifaventa === tarifaVentaModo;
       btn.className = act
-        ? "btn-tarifa-venta px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-slate-950 text-white cursor-pointer"
-        : "btn-tarifa-venta px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer";
+        ? "btn-tarifa-venta px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer whitespace-nowrap"
+        : "btn-tarifa-venta px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer whitespace-nowrap";
     });
   }
 
@@ -987,7 +985,6 @@ export async function mount(root, state) {
         return { montoUsd, montoUsdt, montoBs };
       }
 
-      // Efectivo USD / Zelle
       const montoUsd = Number(m.toFixed(2));
       const montoBs = usdt > 0 ? Number((montoUsd * usdt).toFixed(2)) : (bcv > 0 ? Number((montoUsd * bcv).toFixed(2)) : 0);
       return { montoUsd, montoUsdt: montoUsd, montoBs };
@@ -1571,11 +1568,11 @@ export async function mount(root, state) {
     const btnUsar = root.querySelector("#btnDecidirUsarFavor");
     const btnGuardar = root.querySelector("#btnDecidirGuardarFavor");
     if (usarSaldoFavorEnNota) {
-      btnUsar.className = "py-2 px-2.5 rounded-lg text-xs font-extrabold bg-emerald-700 text-white cursor-pointer";
-      btnGuardar.className = "py-2 px-2.5 rounded-lg text-xs font-extrabold bg-white text-emerald-950 border border-emerald-300 cursor-pointer";
+      btnUsar.className = "py-1.5 px-2.5 rounded-lg text-xs font-extrabold bg-emerald-700 text-white cursor-pointer";
+      btnGuardar.className = "py-1.5 px-2.5 rounded-lg text-xs font-extrabold bg-white text-emerald-950 border border-emerald-300 cursor-pointer";
     } else {
-      btnGuardar.className = "py-2 px-2.5 rounded-lg text-xs font-extrabold bg-emerald-700 text-white cursor-pointer";
-      btnUsar.className = "py-2 px-2.5 rounded-lg text-xs font-extrabold bg-white text-emerald-950 border border-emerald-300 cursor-pointer";
+      btnGuardar.className = "py-1.5 px-2.5 rounded-lg text-xs font-extrabold bg-emerald-700 text-white cursor-pointer";
+      btnUsar.className = "py-1.5 px-2.5 rounded-lg text-xs font-extrabold bg-white text-emerald-950 border border-emerald-300 cursor-pointer";
     }
   }
 
@@ -1822,14 +1819,14 @@ export async function mount(root, state) {
     const titPag = root.querySelector("#tituloPagosLbl");
 
     if (!esCredito) {
-      btnCon.className = "py-2 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer";
-      btnCre.className = "py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
+      btnCon.className = "py-1.5 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer";
+      btnCre.className = "py-1.5 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
       panelCre.classList.add("hidden");
       titPag.textContent = "Método de Pago (máx. 4)";
       lblRest.textContent = "Restante por cubrir:";
     } else {
-      btnCre.className = "py-2 rounded-lg text-xs font-extrabold bg-amber-600 text-white cursor-pointer";
-      btnCon.className = "py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
+      btnCre.className = "py-1.5 rounded-lg text-xs font-extrabold bg-amber-600 text-white cursor-pointer";
+      btnCon.className = "py-1.5 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
       panelCre.classList.remove("hidden");
       actualizarMonedaCreditoUI();
       titPag.textContent = "Abono Inicial / Pagos (máx. 4)";
@@ -1899,11 +1896,11 @@ export async function mount(root, state) {
       const act = seleccionadas.has(met);
       const llena = !act && pagos.length >= 4;
       if (act) {
-        btn.className = "btn-met-toggle py-2 px-2 rounded-xl border border-slate-950 bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer truncate transition shadow-2xs";
+        btn.className = "btn-met-toggle py-1.5 px-2 rounded-xl border border-slate-950 bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer truncate transition shadow-2xs";
       } else if (llena) {
-        btn.className = "btn-met-toggle py-2 px-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-400 text-[11px] font-bold cursor-not-allowed truncate transition";
+        btn.className = "btn-met-toggle py-1.5 px-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-400 text-[11px] font-bold cursor-not-allowed truncate transition";
       } else {
-        btn.className = "btn-met-toggle py-2 px-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-extrabold cursor-pointer truncate transition";
+        btn.className = "btn-met-toggle py-1.5 px-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-extrabold cursor-pointer truncate transition";
       }
     });
   }
@@ -1991,7 +1988,7 @@ export async function mount(root, state) {
     const tasas = getTasaActiva(state);
 
     if (!pagos.length) {
-      pagosEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2.5 rounded-xl border border-dashed border-slate-200">Toca arriba cómo cancela el cliente (hasta 4 formas de pago).</div>`;
+      pagosEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2 rounded-xl border border-dashed border-slate-200">Toca arriba cómo cancela el cliente (hasta 4 formas de pago).</div>`;
       renderTotalesYRestante(tasas);
       return;
     }
@@ -2161,7 +2158,7 @@ export async function mount(root, state) {
     refrescarAvisoExcesoAlmacen();
 
     if (!carrito.length) {
-      cartEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Carrito vacío.</div>`;
+      cartEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-4">Carrito vacío.</div>`;
     } else {
       cartEl.innerHTML = carrito.map((it, idx) => {
         const prod = buscarProdCatalogo(it);
