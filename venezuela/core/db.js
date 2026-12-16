@@ -75,10 +75,16 @@ export function sumarDiasLocalIso(dias = 0, baseTs = Date.now()) {
 
 /**
  * Normaliza Cédula o RIF venezolano a ID limpio para Firestore.
- * Ej: "j-50343856-8" -> "J-50343856-8" | "20504570" -> "V-20504570"
+ * Elimina puntos, espacios, guiones duplicados y barras inválidas.
+ * Ej: "17.308.428" -> "V-17308428" | "j-50343856-8" -> "J-50343856-8"
  */
 export function normalizarIdVE(raw = "") {
-  const limpio = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
+  const limpio = String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s./\\]+/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
   if (!limpio) return "";
   if (/^[VEJGP]-\d+/.test(limpio)) return limpio;
   if (/^[VEJGP]\d+/.test(limpio)) return `${limpio[0]}-${limpio.slice(1)}`;
