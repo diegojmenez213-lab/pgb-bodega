@@ -652,8 +652,22 @@ export async function mount(root, state) {
             <input id="posGastoMotivo" type="text" required placeholder="Ej: Gasolina moto delivery / Pago publicidad Instagram..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2.5 font-bold outline-none" />
           </div>
 
+          <div class="space-y-1.5">
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block">5. Origen de los Fondos</label>
+            <div id="gridOrigenGastoPos" class="grid grid-cols-2 gap-1.5">
+              <button type="button" data-gorigen="caja_operativa" class="btn-gorigen-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-slate-950 border-slate-950 text-white shadow-2xs">
+                🏦 Caja Operativa
+                <span class="block text-[9px] font-semibold opacity-80">Descuenta del método en caja</span>
+              </button>
+              <button type="button" data-gorigen="capital_externo" class="btn-gorigen-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-white border-slate-200 hover:border-slate-400 text-slate-800">
+                💼 Capital Externo
+                <span class="block text-[9px] font-semibold opacity-75">Suma a gastos sin restar de caja</span>
+              </button>
+            </div>
+          </div>
+
           <div>
-            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">5. Comprobante (Opcional)</label>
+            <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">6. Comprobante (Opcional)</label>
             <input id="posGastoFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
             <div class="flex items-center gap-2">
               <button type="button" id="btnPickGastoFile" class="flex-1 py-2.5 px-3 rounded-xl border border-dashed border-slate-300 hover:border-slate-950 bg-slate-50 text-slate-700 text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 transition">
@@ -705,6 +719,7 @@ export async function mount(root, state) {
   let draftCatsGasto = [];
   let gastoCatSeleccionada = categoriasGastoLista[0]?.id || "bolsas";
   let gastoMetodoSeleccionado = METODOS_PAGO[0];
+  let gastoOrigenSeleccionado = "caja_operativa";
 
   const docEl = root.querySelector("#posCliDoc");
   const nomEl = root.querySelector("#posCliNom");
@@ -1000,6 +1015,15 @@ export async function mount(root, state) {
       }
     });
 
+    function actualizarBotonesOrigenGastoPosUI() {
+      root.querySelectorAll(".btn-gorigen-pos").forEach((btn) => {
+        const act = btn.dataset.gorigen === gastoOrigenSeleccionado;
+        btn.className = act
+          ? "btn-gorigen-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-slate-950 border-slate-950 text-white shadow-2xs"
+          : "btn-gorigen-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer transition bg-white border-slate-200 hover:border-slate-400 text-slate-800";
+      });
+    }
+
     function actualizarBotonesModalGastoUI() {
       renderCategoriasGastoPosUI();
       root.querySelectorAll(".btn-gmet-pos").forEach((btn) => {
@@ -1018,6 +1042,7 @@ export async function mount(root, state) {
       } else {
         lblMontoGastoPos.textContent = "3. Monto gastado en USD ($) *";
       }
+      actualizarBotonesOrigenGastoPosUI();
     }
 
     function calcularConversionGasto(montoIngresado, metodo, tasas) {
@@ -1080,6 +1105,13 @@ export async function mount(root, state) {
       actualizarEquivalenciaGastoLive();
     });
 
+    root.querySelector("#gridOrigenGastoPos").addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-gorigen-pos");
+      if (!btn) return;
+      gastoOrigenSeleccionado = btn.dataset.gorigen === "capital_externo" ? "capital_externo" : "caja_operativa";
+      actualizarBotonesOrigenGastoPosUI();
+    });
+
     posGastoMontoEl.addEventListener("focus", () => fijarCursorAlFinal(posGastoMontoEl));
     posGastoMontoEl.addEventListener("click", () => fijarCursorAlFinal(posGastoMontoEl));
     posGastoMontoEl.addEventListener("input", () => {
@@ -1101,6 +1133,7 @@ export async function mount(root, state) {
       categoriasGastoLista = obtenerCategoriasGastoEmpresa(state.empresa);
       gastoCatSeleccionada = categoriasGastoLista[0]?.id || "bolsas";
       gastoMetodoSeleccionado = METODOS_PAGO[0];
+      gastoOrigenSeleccionado = "caja_operativa";
       posGastoMontoEl.value = "0.00";
       root.querySelector("#posGastoMotivo").value = "";
       posGastoFileEl.value = "";
@@ -1159,6 +1192,7 @@ export async function mount(root, state) {
       const motivo = root.querySelector("#posGastoMotivo").value.trim();
       const metodo = gastoMetodoSeleccionado;
       const catObj = categoriasGastoLista.find((c) => c.id === gastoCatSeleccionada) || categoriasGastoLista[0] || { id: "otros", label: "Otros" };
+      const esExterno = gastoOrigenSeleccionado === "capital_externo";
 
       if (montoIngresado <= 0) return alert("Ingresa un monto mayor a 0.00.");
       if (!motivo) return alert("Escribe el concepto del gasto.");
@@ -1189,6 +1223,7 @@ export async function mount(root, state) {
             id: comprobanteId,
             origenTipo: "gasto",
             gastoId,
+            origenFondos: gastoOrigenSeleccionado,
             metodo,
             montoOriginal,
             montoUsd: conv.montoUsd,
@@ -1210,6 +1245,8 @@ export async function mount(root, state) {
           id: gastoId,
           categoriaId: catObj.id,
           categoriaNombre: catObj.label,
+          origenFondos: gastoOrigenSeleccionado,
+          esCapitalExterno: esExterno,
           monedaOriginal,
           montoOriginal,
           montoUsd: conv.montoUsd,
@@ -1238,6 +1275,7 @@ export async function mount(root, state) {
 
         alert(
           `✓ Movimiento de Gasto Registrado\n\n` +
+          `• Origen: ${esExterno ? "Capital Externo (no resta de caja)" : "Caja Operativa"}\n` +
           `• Categoría: ${catObj.label}\n` +
           `• Concepto: ${motivo}\n` +
           `• Pagado con: ${metodo}\n` +
@@ -1932,7 +1970,6 @@ export async function mount(root, state) {
     });
   }
 
-  // 1 método en Contado -> llena el total. Al marcar 2+ métodos -> arrancan en 0.00 sin dividir ni alterar tus montos
   root.querySelector("#selectorBotonesPago").addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-met-toggle");
     if (!btn) return;
@@ -1956,7 +1993,6 @@ export async function mount(root, state) {
 
     const tasas = getTasaActiva(state);
 
-    // Si existía 1 método que solo se auto-llenó (sin que el cajero lo editara), al pasar a pago mixto lo dejamos en 0.00
     if (pagos.length === 1 && pagos[0].autoLlenado) {
       pagos[0].montoUsd = 0;
       pagos[0].montoBs = 0;
