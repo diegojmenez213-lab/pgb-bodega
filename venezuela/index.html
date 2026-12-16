@@ -50,52 +50,104 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/ve-theme.css" />
   <style>
-    /* Refinamiento visual estilo ERP moderno (PC y Móvil) manteniendo compatibilidad con ve-theme.css */
     body {
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
       -webkit-tap-highlight-color: transparent;
     }
 
-    /* Sidebar oscura en PC con pestaña activa blanca redondeada */
+    /* Sidebar oscura en PC limpia, sin scrollbars y con pestaña activa unida al lienzo */
     @media (min-width: 1024px) {
       .ve-sidebar {
         background-color: #090b0e !important;
-        padding-right: 0 !important;
+        padding: 14px 0 10px 0 !important;
         border-right: none !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+        height: 100dvh !important;
+        position: sticky !important;
+        top: 0 !important;
+        overflow: hidden !important;
+        box-shadow: none !important;
       }
       .ve-brand {
-        margin-right: 0.75rem;
+        margin: 0 12px 8px 12px !important;
+        padding: 8px 10px !important;
+        flex-shrink: 0 !important;
       }
       .ve-nav {
-        padding-right: 0 !important;
-        gap: 2px;
+        padding: 2px 0 4px 0 !important;
+        margin: 0 !important;
+        gap: 1px !important;
+        flex: 1 1 auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-evenly !important;
+        overflow: hidden !important;
+        scrollbar-width: none !important;
+      }
+      .ve-nav::-webkit-scrollbar {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
       }
       .ve-nav-group {
         color: #64748b !important;
-        font-size: 10px !important;
-        letter-spacing: 0.08em;
-        margin-top: 14px;
-        margin-bottom: 4px;
-        padding-left: 14px;
+        font-size: 9.5px !important;
+        font-weight: 800 !important;
+        text-transform: uppercase !important;
+        letter-spacing: 0.08em !important;
+        margin: 6px 0 2px 0 !important;
+        padding: 0 16px !important;
       }
       .ve-nav-btn {
+        position: relative !important;
+        width: calc(100% - 10px) !important;
+        margin: 0 0 0 10px !important;
         border-radius: 14px 0 0 14px !important;
-        margin-left: 10px;
-        padding: 10px 14px !important;
+        padding: 7px 14px !important;
         color: #94a3b8 !important;
         font-weight: 600 !important;
-        font-size: 13px !important;
-        transition: background-color 0.16s ease, color 0.16s ease;
+        font-size: 12.5px !important;
+        line-height: 1.2 !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 9px !important;
+        border: none !important;
+        transition: background-color 0.15s ease, color 0.15s ease !important;
       }
       .ve-nav-btn:hover:not(.active) {
         background-color: rgba(255, 255, 255, 0.06) !important;
         color: #f8fafc !important;
       }
       .ve-nav-btn.active {
-        background-color: var(--ve-fondo, #f4f5f8) !important;
-        color: #0f172a !important;
+        background-color: var(--ve-fondo, #f2f4f7) !important;
+        color: var(--ve-primario, #0f172a) !important;
         font-weight: 800 !important;
-        box-shadow: -4px 0 14px rgba(0, 0, 0, 0.14);
+        box-shadow: none !important;
+      }
+      /* Curvas suaves que unen la pestaña activa al lienzo derecho */
+      .ve-nav-btn.active::before,
+      .ve-nav-btn.active::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        width: 14px;
+        height: 14px;
+        pointer-events: none;
+      }
+      .ve-nav-btn.active::before {
+        top: -14px;
+        border-bottom-right-radius: 14px;
+        box-shadow: 5px 5px 0 5px var(--ve-fondo, #f2f4f7);
+      }
+      .ve-nav-btn.active::after {
+        bottom: -14px;
+        border-top-right-radius: 14px;
+        box-shadow: 5px -5px 0 5px var(--ve-fondo, #f2f4f7);
+      }
+      .ve-main-wrap {
+        border-left: none !important;
       }
     }
 
@@ -168,7 +220,7 @@
         <button class="ve-nav-btn" data-route="cotizaciones"><span>📄</span> Cotizaciones (PDF)</button>
         <button class="ve-nav-btn" data-route="deudores">
           <span>💳</span>
-          <span class="flex-1 text-left">Cuentas por Cobrar</span>
+          <span class="flex-1 text-left truncate">Cuentas por Cobrar</span>
           <span id="badgeDeudaVencida" class="hidden px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-rose-600 text-white">0</span>
         </button>
         <button class="ve-nav-btn" data-route="clientes"><span>👥</span> Clientes</button>
@@ -185,15 +237,15 @@
         <button class="ve-nav-btn" data-route="configuracion-logos"><span>⚙️</span> Configuración</button>
       </nav>
 
-      <div id="wrapInstalarPwaPC" class="hidden px-3 pb-2">
-        <button id="btnInstalarPwaPC" type="button" class="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer">
+      <div id="wrapInstalarPwaPC" class="hidden px-3 pb-1.5 shrink-0">
+        <button id="btnInstalarPwaPC" type="button" class="w-full py-1.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer">
           <span>⬇</span> Instalar App en PC
         </button>
       </div>
 
-      <div class="p-3.5 border-t border-white/10 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-8 h-8 rounded-full bg-white/15 text-white font-extrabold text-xs flex items-center justify-center shrink-0">AD</div>
+      <div class="px-3.5 pt-2.5 pb-1 border-t border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-full bg-white/15 text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">AD</div>
           <div class="min-w-0">
             <div id="userLabel" class="text-xs font-bold text-white truncate">Administrador</div>
             <div class="text-[10px] font-medium text-emerald-400 flex items-center gap-1">
@@ -201,7 +253,7 @@
             </div>
           </div>
         </div>
-        <button id="btnLogoutPC" class="text-xs font-bold text-rose-400 hover:bg-white/10 px-2.5 py-1.5 rounded-lg cursor-pointer">
+        <button id="btnLogoutPC" class="text-xs font-bold text-rose-400 hover:bg-white/10 px-2.5 py-1 rounded-lg cursor-pointer">
           Salir
         </button>
       </div>
@@ -872,12 +924,18 @@
         }
         .ve-sidebar {
           background-color: #090b0e !important;
-          border-right-color: #161b22 !important;
+          border-right-color: #090b0e !important;
         }
         .ve-nav-btn.active {
           background-color: ${t.f} !important;
           color: ${t.p} !important;
           font-weight: 800 !important;
+        }
+        .ve-nav-btn.active::before {
+          box-shadow: 5px 5px 0 5px ${t.f} !important;
+        }
+        .ve-nav-btn.active::after {
+          box-shadow: 5px -5px 0 5px ${t.f} !important;
         }
         .ve-brand-badge, .ve-mob-logo-slot.is-fallback {
           ${bgPrimario}
