@@ -511,6 +511,10 @@ export async function mount(root, state) {
   const modalCaptures = root.querySelector("#modalCapturesNota");
   const modalVisorSimple = root.querySelector("#modalVisorSimple");
 
+  function empUrl(emp) {
+    return emp?.logoUrl || "";
+  }
+
   function actualizarEtiquetasRangoUI() {
     const lblD = root.querySelector("#lblRangoDesde");
     const lblH = root.querySelector("#lblRangoHasta");
@@ -1360,7 +1364,7 @@ export async function mount(root, state) {
   function pintarLogoFichaEntrega() {
     const emp = state.empresa || {};
     const nombre = emp.nombre || state.sesion?.nombreEmpresa || "VE";
-    const logo = emp.logoPlataformaBase64 || emp.logoBase64 || emp.logoUrl || "";
+    const logo = emp.logoPlataformaBase64 || emp.logoBase64 || empUrl(emp) || "";
     const slot = root.querySelector("#logoFichaEntrega");
     if (!slot) return;
     if (logo) {
@@ -1396,7 +1400,7 @@ export async function mount(root, state) {
   function cerrarModalEnvio() {
     notaEnvioActivo = null;
     root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
-    modalEnvio.classList.remove("hidden");
+    modalEnvio.classList.add("hidden");
   }
 
   root.querySelector("#btnCerrarModalEnvio").addEventListener("click", cerrarModalEnvio);
@@ -1529,10 +1533,6 @@ export async function mount(root, state) {
     `);
     win.document.close();
   });
-
-  function empUrl(emp) {
-    return emp?.logoUrl || "";
-  }
 
   root.querySelector("#btnCopiarDatosEnvio").addEventListener("click", async () => {
     if (!notaEnvioActivo) return;
