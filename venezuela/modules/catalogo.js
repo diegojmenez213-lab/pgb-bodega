@@ -635,7 +635,6 @@ function extraerFilasDesdeHoja(XLSX, sheet, proveedorForzado = "", wb = null, pe
     }
   }
 
-  // Si la hoja no tiene encabezados de inventario (ej. pestaña Guía o texto suelto), omitir sin lanzar error
   if (filaHeaderIdx < 0 || mejorPuntaje < 1) return [];
 
   const rawHeaders = Array.isArray(matriz[filaHeaderIdx]) ? matriz[filaHeaderIdx] : [];
@@ -805,44 +804,51 @@ export async function mount(root, state) {
   const lblUbicGrupo = "Ubicaciones de Almacén (Estantes / Filas)";
 
   root.innerHTML = `
-    <div class="space-y-4 max-w-6xl mx-auto">
+    <div class="space-y-3 w-full">
       <div class="${usaDobleInventario ? "grid grid-cols-2 gap-2" : "hidden"}">
-        <button id="tabAlmacen" type="button" class="p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950">
+        <button id="tabAlmacen" type="button" class="p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950">
           <div class="text-[10px] font-extrabold uppercase tracking-wider opacity-75">${lblAlmSub}</div>
           <div class="text-sm font-extrabold">${lblAlmTitulo}</div>
         </button>
-        <button id="tabPlanta" type="button" class="p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400">
+        <button id="tabPlanta" type="button" class="p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">${lblPlaSub}</div>
           <div class="text-sm font-extrabold">${lblPlaTitulo}</div>
         </button>
       </div>
 
-      <div class="ve-card p-3.5 space-y-3">
+      <!-- Cabecera compacta en PC para ver los productos de inmediato -->
+      <div class="ve-card p-3 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <h1 id="tituloInv" class="text-base font-extrabold text-slate-900">${usaDobleInventario ? `Inventario ${lblAlmTitulo}` : "Inventario General"}</h1>
-            <p id="subResumenCat" class="text-xs text-slate-500">Cargando...</p>
+            <p id="subResumenCat" class="text-xs font-semibold text-slate-500">Cargando...</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            ${esModoCalzado ? `<button id="btnEditarFiltros" type="button" class="px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-extrabold cursor-pointer">⚙ Editar Filtros</button>` : ""}
-            <button id="btnNuevoProductoManual" type="button" class="px-3.5 py-2 rounded-xl ${esModoCalzado ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-900"} text-xs font-extrabold cursor-pointer">+ Nuevo Producto</button>
-            <button id="btnNuevaUbicacion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">+ Añadir ubicación</button>
-            <button id="btnModoSeleccion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">☑ Seleccionar</button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${esModoCalzado ? `<button id="btnEditarFiltros" type="button" class="px-3 py-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-extrabold cursor-pointer">⚙ Filtros</button>` : ""}
+            <button id="btnNuevoProductoManual" type="button" class="px-3 py-1.5 rounded-xl ${esModoCalzado ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-900"} text-xs font-extrabold cursor-pointer">+ Nuevo</button>
+            <button id="btnNuevaUbicacion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">+ Ubicación</button>
+            <button id="btnModoSeleccion" type="button" class="${usaDobleInventario ? "" : "hidden "}px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">☑ Seleccionar</button>
             <input id="fileExcelCat" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
             <input id="fileFotoModelo" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
-            <button id="btnAbrirPanelExcel" type="button" class="${(!usaDobleInventario || esModoCalzado) ? "" : "hidden "}px-4 py-2 rounded-xl bg-sky-900 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">↑ Subir / Actualizar Excel</button>
-            <button id="btnRecargarCat" type="button" class="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer" title="Sincronizar con servidor">↻</button>
+            <button id="btnAbrirPanelExcel" type="button" class="${(!usaDobleInventario || esModoCalzado) ? "" : "hidden "}px-3.5 py-1.5 rounded-xl bg-sky-900 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">↑ Excel</button>
+            <button id="btnRecargarCat" type="button" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold cursor-pointer" title="Sincronizar con servidor">↻</button>
           </div>
         </div>
 
-        <div id="bloqueArbolFiltros" class="${esModoCalzado ? "" : "hidden "}p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Navegación por Categoría y Variantes</span>
-            <button id="btnLimpiarArbolFiltros" type="button" class="hidden text-[11px] font-extrabold text-rose-600 hover:underline cursor-pointer">✕ Limpiar filtros</button>
+        <div class="flex flex-col lg:flex-row lg:items-center gap-2">
+          <div id="bloqueArbolFiltros" class="${esModoCalzado ? "flex flex-wrap items-center gap-1.5 flex-1 min-w-0" : "hidden"}">
+            <div id="nivelCategoriasTree" class="flex flex-wrap gap-1.5"></div>
+            <button id="btnLimpiarArbolFiltros" type="button" class="hidden text-[11px] font-extrabold text-rose-600 hover:underline cursor-pointer px-1.5">✕ Limpiar</button>
           </div>
-          <div id="nivelCategoriasTree" class="flex flex-wrap gap-1.5"></div>
-          <div id="subnivelesArbolTree" class="space-y-2 pt-1"></div>
+          <div class="flex items-center gap-2 ${esModoCalzado ? "lg:w-96 shrink-0" : "w-full"}">
+            <input id="busqCat" type="text" placeholder="${esModoCalzado ? "Buscar modelo, talla, color, marca..." : "Buscar código, medida, descripción o ubicación..."}" class="flex-1 min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold outline-none focus:border-slate-900" />
+            <select id="filtroProv" class="${usaDobleInventario ? "" : "hidden "}bg-slate-50 border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold max-w-[140px]"><option value="">Proveedores</option></select>
+            <select id="filtroUbic" class="${usaDobleInventario ? "" : "hidden "}bg-slate-50 border border-slate-300 rounded-xl px-2 py-1.5 text-xs font-bold max-w-[140px]"><option value="">Ubicaciones</option></select>
+            <label class="flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer shrink-0 whitespace-nowrap"><input id="chkSoloStock" type="checkbox" /> Ocultar 0</label>
+          </div>
         </div>
+
+        <div id="subnivelesArbolTree" class="space-y-2 empty:hidden"></div>
 
         <div id="panelSelectorProveedor" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-300 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
@@ -886,14 +892,7 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 ${usaDobleInventario ? "sm:grid-cols-2 lg:grid-cols-5" : "sm:grid-cols-3"} gap-2 pt-1">
-          <input id="busqCat" type="text" placeholder="${esModoCalzado ? "Buscar modelo, talla, color, marca o código..." : "Buscar código, medida, descripción o ubicación..."}" class="${usaDobleInventario ? "lg:col-span-2" : "sm:col-span-2"} bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
-          <select id="filtroProv" class="${usaDobleInventario ? "" : "hidden "}bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todos los Proveedores</option></select>
-          <select id="filtroUbic" class="${usaDobleInventario ? "" : "hidden "}bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold"><option value="">Todas las Ubicaciones</option></select>
-          <label class="flex items-center gap-2 text-xs font-bold text-slate-700 px-2 cursor-pointer"><input id="chkSoloStock" type="checkbox" /> Ocultar en 0</label>
-        </div>
-
-        <div id="bloqueUbicacionesAlmacen" class="${usaDobleInventario ? "" : "hidden "}pt-2 border-t border-slate-200 space-y-2.5">
+        <div id="bloqueUbicacionesAlmacen" class="${usaDobleInventario ? "" : "hidden "}pt-2 border-t border-slate-200 space-y-2">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">${lblUbicGrupo}</div>
           <div id="chipsUbicaciones" class="flex flex-wrap gap-1.5"></div>
           <div id="bannerUbicActiva" class="hidden p-2.5 rounded-xl bg-slate-50 border border-slate-300 flex flex-wrap items-center justify-between gap-2">
@@ -921,22 +920,35 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <div id="panelCambiosPlanta" class="hidden ve-card border-sky-200 bg-sky-50/40 p-3.5 space-y-3">
-        <div>
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-sky-950">Reporte de Actualización Excel</h2>
-          <p id="metaUltimaAct" class="text-[11px] text-sky-800 font-semibold mt-0.5"></p>
+      <!-- Reporte Excel plegable en una línea compacta -->
+      <details id="panelCambiosPlanta" class="hidden ve-card border-sky-200 bg-sky-50/50 px-3.5 py-2.5">
+        <summary class="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-sky-950">📊 Reporte Excel</span>
+            <span id="metaUltimaAct" class="text-[11px] text-sky-800 font-semibold truncate"></span>
+          </div>
+          <span class="text-[11px] font-extrabold text-sky-700 shrink-0">Ver novedades ▾</span>
+        </summary>
+        <div class="pt-3 mt-2.5 border-t border-sky-200/80 space-y-2.5">
+          <div id="tabsReportesProv" class="flex flex-wrap gap-1.5"></div>
+          <div id="boxCargaInicial" class="hidden p-3 rounded-xl bg-white border border-emerald-200 text-xs text-slate-700"></div>
+          <div id="boxCambiosDetalle" class="space-y-2.5">
+            <div id="hintReporteBotones" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Toca un cambio detectado para desplegar el detalle:</div>
+            <div id="botonesReporteCambios" class="flex flex-wrap gap-2"></div>
+            <div id="detalleReporteActivo" class="hidden bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"></div>
+          </div>
         </div>
-        <div id="tabsReportesProv" class="flex flex-wrap gap-1.5"></div>
-        <div id="boxCargaInicial" class="hidden p-3 rounded-xl bg-white border border-emerald-200 text-xs text-slate-700"></div>
-        <div id="boxCambiosDetalle" class="space-y-2.5">
-          <div id="hintReporteBotones" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Toca un cambio detectado para desplegar el detalle:</div>
-          <div id="botonesReporteCambios" class="flex flex-wrap gap-2"></div>
-          <div id="detalleReporteActivo" class="hidden bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"></div>
-        </div>
-      </div>
+      </details>
 
       <div id="contenedorCat" class="space-y-3">
         <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando inventario...</div>
+      </div>
+    </div>
+
+    <!-- Modal 0: Detalle de Zapato (Tallas y Colores sin mover la cuadrícula) -->
+    <div id="modalDetalleModelo" class="hidden fixed inset-0 z-[72] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full sm:max-w-xl flex flex-col rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:90dvh;">
+        <div id="bodyModalDetalleModelo" class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0"></div>
       </div>
     </div>
 
@@ -1164,7 +1176,7 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 7: Vista previa y confirmación de Orden de Fábrica (solo pares > 0) -->
+    <!-- Modal 7: Vista previa y confirmación de Orden de Fábrica -->
     <div id="modalOrdenFabrica" class="hidden fixed inset-0 z-[85] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-3xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
@@ -1198,7 +1210,6 @@ export async function mount(root, state) {
       </div>
     </div>
   `;
-
   let productos = [];
   let proveedores = [];
   let ubicacionesGuardadas = Array.isArray(state.empresa?.ubicacionesAlmacen)
@@ -1213,7 +1224,7 @@ export async function mount(root, state) {
   let selColores = new Set();
   let selMarcas = new Set();
 
-  let modeloExpandidoClave = "";
+  let modeloModalClave = "";
   let tallaSeleccionadaPorModelo = new Map();
   let modeloFotoTarget = null;
 
@@ -1266,6 +1277,8 @@ export async function mount(root, state) {
   const contEl = root.querySelector("#contenedorCat");
   const panelCambios = root.querySelector("#panelCambiosPlanta");
 
+  const modalDetalleModelo = root.querySelector("#modalDetalleModelo");
+  const bodyModalDetalleModelo = root.querySelector("#bodyModalDetalleModelo");
   const modalCrearUbic = root.querySelector("#modalCrearUbic");
   const inpNombreNuevaUbic = root.querySelector("#inpNombreNuevaUbic");
   const modalMoverUbic = root.querySelector("#modalMoverUbic");
@@ -1312,6 +1325,7 @@ export async function mount(root, state) {
         }
       }
       render();
+      if (modeloModalClave) renderModalDetalleModelo();
     } catch (err) {
       alert(`No se pudo guardar la foto para ${nombreModelo}: ${err.message}`);
     }
@@ -1373,8 +1387,8 @@ export async function mount(root, state) {
 
     const chipCatCls = (act) =>
       act
-        ? "px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer bg-slate-950 text-white shadow-xs"
-        : "px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer bg-white border border-slate-300 text-slate-700 hover:border-slate-950";
+        ? "px-3 py-1 rounded-xl text-xs font-extrabold cursor-pointer bg-slate-950 text-white shadow-xs"
+        : "px-3 py-1 rounded-xl text-xs font-bold cursor-pointer bg-white border border-slate-300 text-slate-700 hover:border-slate-950";
 
     nivelCatEl.innerHTML =
       `<button type="button" data-tree-cat="" class="${chipCatCls(catArbolActiva === "")}">Todas (${baseProds.length})</button>` +
@@ -1410,16 +1424,16 @@ export async function mount(root, state) {
         if (opcionesMap.size > 0) {
           const ordenadas = Array.from(opcionesMap.entries()).sort((a, b) => ordenarNatural(a[0], b[0]));
           bloquesHtml.push(`
-            <div class="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
               <div class="flex items-center justify-between">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">${ETIQUETAS_NIVEL.subcategoria}</span>
                 ${selSubcategorias.size ? `<button type="button" data-clear-nivel="subcategoria" class="text-[10px] font-extrabold text-rose-600 cursor-pointer">Todas</button>` : ""}
               </div>
               <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-clear-nivel="subcategoria" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selSubcategorias.size === 0 ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"}">Todos</button>
+                <button type="button" data-clear-nivel="subcategoria" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selSubcategorias.size === 0 ? "bg-slate-900 text-white" : "bg-white border border-slate-200 text-slate-700"}">Todos</button>
                 ${ordenadas.map(([val, cnt]) => {
                   const act = selSubcategorias.has(val);
-                  return `<button type="button" data-nivel="subcategoria" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${act ? "bg-slate-900 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-800"}">${escaparHtml(val)} (${cnt})</button>`;
+                  return `<button type="button" data-nivel="subcategoria" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${act ? "bg-slate-900 text-white" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-800"}">${escaparHtml(val)} (${cnt})</button>`;
                 }).join("")}
               </div>
             </div>
@@ -1445,16 +1459,16 @@ export async function mount(root, state) {
           }).join("");
 
           bloquesHtml.push(`
-            <div class="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <span class="text-[10px] font-extrabold uppercase tracking-wider text-violet-800">${ETIQUETAS_NIVEL.talla} (puedes marcar varias)</span>
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-violet-800">${ETIQUETAS_NIVEL.talla}</span>
                 <div class="flex items-center gap-1.5 flex-wrap">${rangosHtml}</div>
               </div>
               <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-clear-nivel="talla" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selTallas.size === 0 ? "bg-violet-700 text-white" : "bg-slate-100 text-slate-700"}">Todas</button>
+                <button type="button" data-clear-nivel="talla" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selTallas.size === 0 ? "bg-violet-700 text-white" : "bg-white border border-slate-200 text-slate-700"}">Todas</button>
                 ${ordenadas.map(([val, cnt]) => {
                   const act = selTallas.has(val);
-                  return `<button type="button" data-nivel="talla" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg font-mono-ve text-[11px] font-extrabold cursor-pointer ${act ? "bg-violet-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-800"}">${escaparHtml(val)} <span class="opacity-75 font-sans">(${cnt})</span></button>`;
+                  return `<button type="button" data-nivel="talla" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg font-mono-ve text-[11px] font-extrabold cursor-pointer ${act ? "bg-violet-700 text-white" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-800"}">${escaparHtml(val)} <span class="opacity-75 font-sans">(${cnt})</span></button>`;
                 }).join("")}
               </div>
             </div>
@@ -1472,16 +1486,16 @@ export async function mount(root, state) {
           const ordenadas = Array.from(opcionesMap.entries()).sort((a, b) => ordenarNatural(a[0], b[0]));
           const subTallasTxt = selTallas.size ? ` en talla(s) ${Array.from(selTallas).sort(ordenarNatural).join(", ")}` : "";
           bloquesHtml.push(`
-            <div class="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
               <div class="flex items-center justify-between">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-pink-800">${ETIQUETAS_NIVEL.color}${escaparHtml(subTallasTxt)}</span>
                 ${selColores.size ? `<button type="button" data-clear-nivel="color" class="text-[10px] font-extrabold text-rose-600 cursor-pointer">Todos</button>` : ""}
               </div>
               <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-clear-nivel="color" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selColores.size === 0 ? "bg-pink-700 text-white" : "bg-slate-100 text-slate-700"}">Todos</button>
+                <button type="button" data-clear-nivel="color" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selColores.size === 0 ? "bg-pink-700 text-white" : "bg-white border border-slate-200 text-slate-700"}">Todos</button>
                 ${ordenadas.map(([val, cnt]) => {
                   const act = selColores.has(val);
-                  return `<button type="button" data-nivel="color" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${act ? "bg-pink-700 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-800"}">${escaparHtml(val)} (${cnt})</button>`;
+                  return `<button type="button" data-nivel="color" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${act ? "bg-pink-700 text-white" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-800"}">${escaparHtml(val)} (${cnt})</button>`;
                 }).join("")}
               </div>
             </div>
@@ -1498,16 +1512,16 @@ export async function mount(root, state) {
         if (opcionesMap.size > 0) {
           const ordenadas = Array.from(opcionesMap.entries()).sort((a, b) => ordenarNatural(a[0], b[0]));
           bloquesHtml.push(`
-            <div class="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
               <div class="flex items-center justify-between">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-sky-900">${ETIQUETAS_NIVEL.marca}</span>
                 ${selMarcas.size ? `<button type="button" data-clear-nivel="marca" class="text-[10px] font-extrabold text-rose-600 cursor-pointer">Todas</button>` : ""}
               </div>
               <div class="flex flex-wrap gap-1.5">
-                <button type="button" data-clear-nivel="marca" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selMarcas.size === 0 ? "bg-sky-800 text-white" : "bg-slate-100 text-slate-700"}">Todas</button>
+                <button type="button" data-clear-nivel="marca" class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${selMarcas.size === 0 ? "bg-sky-800 text-white" : "bg-white border border-slate-200 text-slate-700"}">Todas</button>
                 ${ordenadas.map(([val, cnt]) => {
                   const act = selMarcas.has(val);
-                  return `<button type="button" data-nivel="marca" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${act ? "bg-sky-800 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-800"}">${escaparHtml(val)} (${cnt})</button>`;
+                  return `<button type="button" data-nivel="marca" data-val="${encodeURIComponent(val)}" class="btn-chip-nivel px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${act ? "bg-sky-800 text-white" : "bg-white border border-slate-200 hover:bg-slate-100 text-slate-800"}">${escaparHtml(val)} (${cnt})</button>`;
                 }).join("")}
               </div>
             </div>
@@ -2039,7 +2053,8 @@ export async function mount(root, state) {
   }
 
   function cerrarTodosModales() {
-    [modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros, modalOrdenFabrica].forEach((m) => m.classList.add("hidden"));
+    [modalDetalleModelo, modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros, modalOrdenFabrica].forEach((m) => m?.classList.add("hidden"));
+    modeloModalClave = "";
     cargaColoresPendiente = null;
     ordenFabricaDraft = null;
     productoEditandoId = null;
@@ -2048,8 +2063,8 @@ export async function mount(root, state) {
   }
 
   root.querySelectorAll(".btn-cerrar-modal").forEach((b) => b.addEventListener("click", cerrarTodosModales));
-  [modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros, modalOrdenFabrica].forEach((m) => {
-    m.addEventListener("click", (e) => { if (e.target === m) cerrarTodosModales(); });
+  [modalDetalleModelo, modalCrearUbic, modalMoverUbic, modalAnadirProds, modalColoresExcel, modalProdManual, modalEditorFiltros, modalOrdenFabrica].forEach((m) => {
+    m?.addEventListener("click", (e) => { if (e.target === m) cerrarTodosModales(); });
   });
 
   function actualizarPreviewPreciosManual() {
@@ -2155,7 +2170,9 @@ export async function mount(root, state) {
       if (!productoEditandoId) { payload.plantaSinStock = false; payload.contado = false; }
 
       await setDoc(doc(refs.catalogo(), targetId), payload, { merge: true });
-      cerrarTodosModales();
+      modalProdManual.classList.add("hidden");
+      productoEditandoId = null;
+      if (modeloModalClave) renderModalDetalleModelo();
     } catch (err) {
       alert("Error guardando producto: " + err.message);
     } finally {
@@ -2428,11 +2445,11 @@ export async function mount(root, state) {
   function actualizarBarraSeleccion() {
     if (!usaDobleInventario || origen !== "almacen" || !modoSeleccion) {
       barraSelMasiva.classList.add("hidden");
-      btnModoSel.className = `${usaDobleInventario ? "" : "hidden "}px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer`;
+      btnModoSel.className = `${usaDobleInventario ? "" : "hidden "}px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer`;
       btnModoSel.textContent = "☑ Seleccionar";
       return;
     }
-    btnModoSel.className = "px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer";
+    btnModoSel.className = "px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer";
     btnModoSel.textContent = `☑ Seleccionando (${seleccionados.size})`;
     root.querySelector("#cntSeleccionados").textContent = String(seleccionados.size);
     barraSelMasiva.classList.toggle("hidden", seleccionados.size === 0);
@@ -2463,6 +2480,176 @@ export async function mount(root, state) {
   chipsUbicEl.addEventListener("click", (e) => { const chip = e.target.closest("[data-chip-ubic]"); if (chip) { ubicFilterEl.value = decodeURIComponent(chip.dataset.chipUbic || ""); render(); } });
   chipsColoresPlantaEl.addEventListener("click", (e) => { const chip = e.target.closest("[data-chip-color]"); if (chip) { colorFiltroPlanta = decodeURIComponent(chip.dataset.chipColor || ""); render(); } });
 
+  function renderModalDetalleModelo() {
+    if (!modeloModalClave) return;
+    const esAlm = !usaDobleInventario || origen === "almacen";
+    const filtrados = obtenerFiltrados();
+    const modelos = agruparModelosCalzado(filtrados, esAlm);
+    const m = modelos.find((x) => x.clave === modeloModalClave);
+
+    if (!m) {
+      modalDetalleModelo.classList.add("hidden");
+      modeloModalClave = "";
+      return;
+    }
+
+    const tallasOrdenadas = Array.from(m.tallasMap.values()).sort((a, b) => ordenarNatural(a.talla, b.talla));
+    let tallaActiva = tallaSeleccionadaPorModelo.get(m.clave);
+    if (!tallaActiva || !m.tallasMap.has(tallaActiva)) {
+      const primeraConStock = tallasOrdenadas.find((t) => t.stockTalla > 0);
+      tallaActiva = primeraConStock ? primeraConStock.talla : (tallasOrdenadas[0]?.talla || "");
+      tallaSeleccionadaPorModelo.set(m.clave, tallaActiva);
+    }
+    const tallaObjActiva = tallasOrdenadas.find((t) => t.talla === tallaActiva) || tallasOrdenadas[0] || null;
+
+    const pUsdt = m.precioUsdt > 0 ? m.precioUsdt : m.costoUsd;
+    const pBcv = m.precioBcv > 0 ? m.precioBcv : (pUsdt > 0 ? pUsdt + 10 : 0);
+    const pEur = m.precioEur > 0 ? m.precioEur : (pUsdt > 0 ? pUsdt + 5 : 0);
+    const idsStr = m.items.map((x) => x.id).join(",");
+
+    const fotoHtml = m.foto
+      ? `
+        <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto" class="btn-foto-modelo w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white">
+          <img src="${escaparHtml(m.foto)}" alt="${escaparHtml(m.nombre)}" class="w-full h-full object-cover" />
+          <span class="absolute inset-0 bg-slate-950/55 text-white text-[10px] font-extrabold opacity-0 group-hover:opacity-100 flex items-center justify-center transition">📷</span>
+        </button>
+      `
+      : `
+        <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Subir foto" class="btn-foto-modelo w-16 h-16 rounded-2xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-50 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition">
+          <span class="text-base leading-none">📷</span>
+          <span class="text-[9px] font-extrabold uppercase mt-0.5">Foto</span>
+        </button>
+      `;
+
+    const botonesTallas = tallasOrdenadas.map((t) => {
+      const sel = t.talla === tallaObjActiva?.talla;
+      const sinStock = t.stockTalla <= 0;
+      return `
+        <button type="button" data-mkey="${encodeURIComponent(m.clave)}" data-talla="${encodeURIComponent(t.talla)}" class="btn-pick-talla-modelo px-3 py-1.5 rounded-xl border text-xs font-mono-ve font-extrabold cursor-pointer transition flex items-center gap-1.5 ${
+          sel
+            ? "bg-slate-950 border-slate-950 text-white shadow-xs"
+            : sinStock
+              ? "bg-slate-50 border-slate-200 text-slate-400"
+              : "bg-white border-slate-300 hover:border-slate-950 text-slate-800"
+        }">
+          <span>T${escaparHtml(t.talla)}</span>
+          <span class="text-[10px] font-sans ${sel ? "text-emerald-300" : (sinStock ? "text-slate-400" : "text-emerald-700")}">(${t.stockTalla})</span>
+        </button>
+      `;
+    }).join("");
+
+    const listaColoresTalla = tallaObjActiva
+      ? tallaObjActiva.variantes.map((v) => {
+          const stVar = Math.max(0, Number(esAlm ? (v.stockAlmacen || 0) : (v.stockPlanta || 0)));
+          const colorTxt = normalizarNombreColor(v.colorProducto) || "ESTÁNDAR / ÚNICO";
+          const ubicVar = normalizarUbicacion(v.ubicacion);
+          return `
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-extrabold text-slate-900">${escaparHtml(colorTxt)}</span>
+                  <span class="font-mono-ve text-[10px] text-slate-400">${escaparHtml(v.codigo || "")}</span>
+                  ${usaDobleInventario && esAlm && ubicVar ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">📍 ${escaparHtml(ubicVar)}</span>` : ""}
+                </div>
+                <div class="text-[11px] text-slate-500 font-semibold mt-0.5">
+                  Costo: $${Number(v.costoUsd || 0).toFixed(2)} • Venta: $${Number(v.precioVentaUsdt || v.precioVentaFijoUsd || pUsdt).toFixed(2)}
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-lg ${stVar > 0 ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}">
+                  ${stVar} par(es)
+                </span>
+                <button type="button" data-pid="${encodeURIComponent(v.id)}" class="btn-edit-prod px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 text-[11px] font-extrabold cursor-pointer transition">✎ Ajustar</button>
+              </div>
+            </div>
+          `;
+        }).join("")
+      : "";
+
+    bodyModalDetalleModelo.innerHTML = `
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-0 flex-1">
+          ${fotoHtml}
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${m.marca && m.marca !== "GENÉRICO" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${escaparHtml(m.marca)}</span>` : ""}
+              <span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded-full ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-500"}">${m.stockTotal} pares</span>
+            </div>
+            <h3 class="text-base font-extrabold text-slate-950 leading-snug mt-1">${escaparHtml(m.nombre)}</h3>
+          </div>
+        </div>
+        <button type="button" id="btnCerrarModalDetalleMod" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-600 flex items-center justify-center cursor-pointer shrink-0">✕</button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+          <div class="text-[9px] font-extrabold uppercase text-emerald-700">USDT</div>
+          <div class="font-mono-ve text-xs font-extrabold text-emerald-950">$${pUsdt.toFixed(2)}</div>
+        </div>
+        <div class="p-2 rounded-xl bg-sky-50/70 border border-sky-200/80">
+          <div class="text-[9px] font-extrabold uppercase text-sky-700">BCV (+10)</div>
+          <div class="font-mono-ve text-xs font-extrabold text-sky-950">$${pBcv.toFixed(2)}</div>
+        </div>
+        <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200/80">
+          <div class="text-[9px] font-extrabold uppercase text-violet-700">EUR (+5)</div>
+          <div class="font-mono-ve text-xs font-extrabold text-violet-950">€${pEur.toFixed(2)}</div>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Selecciona una talla:</div>
+        <div class="flex flex-wrap gap-1.5">${botonesTallas}</div>
+      </div>
+
+      ${tallaObjActiva ? `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+            <span>2. Colores en talla ${escaparHtml(tallaObjActiva.talla)}</span>
+            <span class="text-slate-900">${tallaObjActiva.stockTalla} pares</span>
+          </div>
+          <div class="space-y-1.5">${listaColoresTalla}</div>
+        </div>
+      ` : ""}
+    `;
+
+    modalDetalleModelo.classList.remove("hidden");
+  }
+
+  bodyModalDetalleModelo.addEventListener("click", (e) => {
+    if (e.target.closest("#btnCerrarModalDetalleMod")) {
+      modalDetalleModelo.classList.add("hidden");
+      modeloModalClave = "";
+      return;
+    }
+    const btnFoto = e.target.closest(".btn-foto-modelo");
+    if (btnFoto) {
+      e.preventDefault();
+      e.stopPropagation();
+      const ids = decodeURIComponent(btnFoto.dataset.mids || "").split(",").filter(Boolean);
+      const nombreMod = decodeURIComponent(btnFoto.dataset.mnom || "Modelo");
+      if (ids.length) {
+        modeloFotoTarget = { ids, nombreModelo: nombreMod };
+        fileFotoModeloEl.click();
+      }
+      return;
+    }
+    const btnPickTalla = e.target.closest(".btn-pick-talla-modelo");
+    if (btnPickTalla) {
+      const mkey = decodeURIComponent(btnPickTalla.dataset.mkey || "");
+      const talla = decodeURIComponent(btnPickTalla.dataset.talla || "");
+      if (mkey) {
+        tallaSeleccionadaPorModelo.set(mkey, talla);
+        renderModalDetalleModelo();
+      }
+      return;
+    }
+    const btnEdit = e.target.closest(".btn-edit-prod");
+    if (btnEdit) {
+      const prod = productos.find((p) => p.id === decodeURIComponent(btnEdit.dataset.pid || ""));
+      if (prod) abrirModalProductoManual(prod);
+    }
+  });
+
   contEl.addEventListener("click", (e) => {
     const btnFoto = e.target.closest(".btn-foto-modelo");
     if (btnFoto) {
@@ -2478,26 +2665,12 @@ export async function mount(root, state) {
       return;
     }
 
-    const btnPickTalla = e.target.closest(".btn-pick-talla-modelo");
-    if (btnPickTalla) {
-      e.preventDefault();
-      e.stopPropagation();
-      const mkey = decodeURIComponent(btnPickTalla.dataset.mkey || "");
-      const talla = decodeURIComponent(btnPickTalla.dataset.talla || "");
-      if (mkey) {
-        tallaSeleccionadaPorModelo.set(mkey, talla);
-        render();
-      }
-      return;
-    }
-
     const btnToggleMod = e.target.closest(".btn-toggle-modelo-card");
     if (btnToggleMod) {
       e.preventDefault();
       e.stopPropagation();
-      const mkey = decodeURIComponent(btnToggleMod.dataset.mkey || "");
-      modeloExpandidoClave = modeloExpandidoClave === mkey ? "" : mkey;
-      render();
+      modeloModalClave = decodeURIComponent(btnToggleMod.dataset.mkey || "");
+      renderModalDetalleModelo();
       return;
     }
 
@@ -2631,8 +2804,8 @@ export async function mount(root, state) {
     }
 
     const esAlm = origen === "almacen";
-    tabAlm.className = esAlm ? "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950" : "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
-    tabPla.className = !esAlm ? "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-sky-900 text-white border-sky-900" : "p-3.5 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
+    tabAlm.className = esAlm ? "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950" : "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
+    tabPla.className = !esAlm ? "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-sky-900 text-white border-sky-900" : "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
     tituloInv.textContent = esAlm ? `Inventario ${lblAlmTitulo}` : `Inventario ${lblPlaTitulo} (Por Proveedor)`;
     btnAbrirExcel.classList.toggle("hidden", !esModoCalzado && esAlm);
     btnNuevaUbic.classList.toggle("hidden", !esAlm);
@@ -2742,7 +2915,7 @@ export async function mount(root, state) {
     hintEl.classList.remove("hidden");
     botonesEl.innerHTML = secciones.map((s) => {
       const activo = seccionReporteActiva === s.key;
-      return `<button type="button" data-rep-sec="${s.key}" class="btn-sec-rep inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${activo ? s.clsActivo : s.clsInactivo}"><span>${s.icono}</span><span>${s.label}</span><span class="font-mono-ve px-1.5 py-0.5 rounded-full text-[10px] ${activo ? "bg-white/20 text-white" : "bg-white/80 text-slate-900"}">${s.count}</span><span>${activo ? "▲" : "▼"}</span></button>`;
+      return `<button type="button" data-rep-sec="${s.key}" class="btn-sec-rep inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer ${activo ? s.clsActivo : s.clsInactivo}"><span>${s.icono}</span><span>${s.label}</span><span class="font-mono-ve px-1.5 py-0.5 rounded-full text-[10px] ${activo ? "bg-white/20 text-white" : "bg-white/80 text-slate-900"}">${s.count}</span><span>${activo ? "▲" : "▼"}</span></button>`;
     }).join("");
 
     if (!seccionReporteActiva) { detalleEl.classList.add("hidden"); return; }
@@ -2765,9 +2938,9 @@ export async function mount(root, state) {
     const provActual = provFilterEl.value;
     const ubicActual = ubicFilterEl.value;
     const provs = Array.from(new Set([...proveedores.map((pr) => pr?.nombre).filter(Boolean), ...productos.map((p) => p?.proveedor).filter(Boolean)])).sort(ordenarNatural);
-    provFilterEl.innerHTML = `<option value="">Todos los Proveedores (${provs.length})</option>` + provs.map((pr) => `<option value="${escaparHtml(pr)}" ${pr === provActual ? "selected" : ""}>${escaparHtml(pr)}</option>`).join("");
+    provFilterEl.innerHTML = `<option value="">Proveedores (${provs.length})</option>` + provs.map((pr) => `<option value="${escaparHtml(pr)}" ${pr === provActual ? "selected" : ""}>${escaparHtml(pr)}</option>`).join("");
     const ubics = obtenerUbicacionesUnicas();
-    ubicFilterEl.innerHTML = `<option value="">Todas las Ubicaciones (${ubics.length})</option><option value="__SIN_UBIC__" ${ubicActual === "__SIN_UBIC__" ? "selected" : ""}>Sin ubicación</option>` + ubics.map((u) => `<option value="${escaparHtml(u)}" ${u === ubicActual ? "selected" : ""}>📍 ${escaparHtml(u)}</option>`).join("");
+    ubicFilterEl.innerHTML = `<option value="">Ubicaciones (${ubics.length})</option><option value="__SIN_UBIC__" ${ubicActual === "__SIN_UBIC__" ? "selected" : ""}>Sin ubicación</option>` + ubics.map((u) => `<option value="${escaparHtml(u)}" ${u === ubicActual ? "selected" : ""}>📍 ${escaparHtml(u)}</option>`).join("");
   }
 
   function obtenerFiltrados() {
@@ -2846,17 +3019,14 @@ export async function mount(root, state) {
     return Array.from(mapa.values()).sort((a, b) => ordenarNatural(a.nombre, b.nombre));
   }
 
+  /* ===== Cuadrícula simétrica: 2 cols en laptop, 3 en monitores anchos, 3 bloques de precio, detalle en modal ===== */
   function renderCuadriculaCalzado(filtrados, esAlm) {
     const modelos = agruparModelosCalzado(filtrados, esAlm);
 
     return `
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
         ${modelos.map((m) => {
-          const abierto = modeloExpandidoClave === m.clave;
           const tallasOrdenadas = Array.from(m.tallasMap.values()).sort((a, b) => ordenarNatural(a.talla, b.talla));
-          const tallaActiva = tallaSeleccionadaPorModelo.get(m.clave) || (tallasOrdenadas[0]?.talla || "");
-          const tallaObjActiva = tallasOrdenadas.find((t) => t.talla === tallaActiva) || tallasOrdenadas[0] || null;
-
           const pUsdt = m.precioUsdt > 0 ? m.precioUsdt : m.costoUsd;
           const pBcv = m.precioBcv > 0 ? m.precioBcv : (pUsdt > 0 ? pUsdt + 10 : 0);
           const pEur = m.precioEur > 0 ? m.precioEur : (pUsdt > 0 ? pUsdt + 5 : 0);
@@ -2864,117 +3034,56 @@ export async function mount(root, state) {
 
           const cuadritoFotoHtml = m.foto
             ? `
-              <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto del zapato" class="btn-foto-modelo w-12 h-12 rounded-xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white">
+              <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto del zapato" class="btn-foto-modelo w-14 h-14 rounded-2xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white">
                 <img src="${escaparHtml(m.foto)}" alt="${escaparHtml(m.nombre)}" class="w-full h-full object-cover" />
                 <span class="absolute inset-0 bg-slate-950/55 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 flex items-center justify-center transition">📷</span>
               </button>
             `
             : `
-              <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Agregar foto opcional" class="btn-foto-modelo w-12 h-12 rounded-xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-100 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition">
+              <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Agregar foto opcional" class="btn-foto-modelo w-14 h-14 rounded-2xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-50 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition">
                 <span class="text-sm leading-none">📷</span>
                 <span class="text-[8px] font-extrabold uppercase mt-0.5">Foto</span>
               </button>
             `;
 
-          let despliegueHtml = "";
-          if (abierto) {
-            const botonesTallas = tallasOrdenadas.map((t) => {
-              const sel = t.talla === tallaObjActiva?.talla;
-              const sinStock = t.stockTalla <= 0;
-              return `
-                <button type="button" data-mkey="${encodeURIComponent(m.clave)}" data-talla="${encodeURIComponent(t.talla)}" class="btn-pick-talla-modelo px-2.5 py-1.5 rounded-xl border text-xs font-mono-ve font-extrabold cursor-pointer transition flex items-center gap-1 ${
-                  sel
-                    ? "bg-slate-950 border-slate-950 text-white shadow-2xs"
-                    : sinStock
-                      ? "bg-slate-50 border-slate-200 text-slate-500"
-                      : "bg-white border-slate-300 hover:border-slate-950 text-slate-800"
-                }">
-                  <span>T${escaparHtml(t.talla)}</span>
-                  <span class="text-[10px] font-sans ${sel ? "text-emerald-300" : (sinStock ? "text-slate-400" : "text-emerald-700")}">(${t.stockTalla})</span>
-                </button>
-              `;
-            }).join("");
-
-            const listaColoresTalla = tallaObjActiva
-              ? tallaObjActiva.variantes.map((v) => {
-                  const stVar = Math.max(0, Number(esAlm ? (v.stockAlmacen || 0) : (v.stockPlanta || 0)));
-                  const colorTxt = normalizarNombreColor(v.colorProducto) || "ESTÁNDAR / ÚNICO";
-                  const ubicVar = normalizarUbicacion(v.ubicacion);
-                  return `
-                    <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-                      <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                          <span class="text-xs font-extrabold text-slate-900">${escaparHtml(colorTxt)}</span>
-                          <span class="font-mono-ve text-[10px] text-slate-400">${escaparHtml(v.codigo || "")}</span>
-                          ${usaDobleInventario && esAlm && ubicVar ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">📍 ${escaparHtml(ubicVar)}</span>` : ""}
-                        </div>
-                        <div class="text-[10px] text-slate-500 font-semibold mt-0.5">
-                          Costo: $${Number(v.costoUsd || 0).toFixed(2)} • Venta: $${Number(v.precioVentaUsdt || v.precioVentaFijoUsd || pUsdt).toFixed(2)}
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-2 shrink-0">
-                        <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-lg ${stVar > 0 ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}">
-                          ${stVar} par(es)
-                        </span>
-                        <button type="button" data-pid="${encodeURIComponent(v.id)}" title="Editar stock o precio" class="btn-edit-prod px-2.5 py-1 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 text-[11px] font-extrabold cursor-pointer transition">✎ Ajustar</button>
-                      </div>
-                    </div>
-                  `;
-                }).join("")
-              : "";
-
-            despliegueHtml = `
-              <div class="pt-3 mt-3 border-t border-slate-200 space-y-3">
-                <div class="space-y-1.5">
-                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Selecciona una talla:</div>
-                  <div class="flex flex-wrap gap-1.5">${botonesTallas}</div>
-                </div>
-                ${tallaObjActiva ? `
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                      <span>2. Colores en talla ${escaparHtml(tallaObjActiva.talla)}</span>
-                      <span class="text-slate-900">${tallaObjActiva.stockTalla} pares</span>
-                    </div>
-                    <div class="space-y-1.5">${listaColoresTalla}</div>
-                  </div>
-                ` : ""}
-              </div>
-            `;
-          }
-
           return `
-            <div class="ve-card p-3.5 bg-white border ${abierto ? "border-slate-950 ring-1 ring-slate-950/10 sm:col-span-2 lg:col-span-3" : "border-slate-200/90 hover:border-slate-400"} rounded-2xl transition">
+            <div class="ve-card p-3.5 bg-white border border-slate-200/90 hover:border-slate-400 hover:shadow-md rounded-2xl transition flex flex-col justify-between gap-3">
               <div class="flex items-start gap-3">
                 ${cuadritoFotoHtml}
                 <button type="button" data-mkey="${encodeURIComponent(m.clave)}" class="btn-toggle-modelo-card flex-1 min-w-0 text-left cursor-pointer">
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center gap-1.5 flex-wrap">
-                        ${m.marca && m.marca !== "GENÉRICO" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${escaparHtml(m.marca)}</span>` : ""}
-                        <span class="text-[10px] font-bold text-slate-400">${tallasOrdenadas.length} talla(s)</span>
-                      </div>
-                      <div class="text-sm font-extrabold text-slate-950 truncate mt-1">${escaparHtml(m.nombre)}</div>
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      ${m.marca && m.marca !== "GENÉRICO" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 truncate">${escaparHtml(m.marca)}</span>` : ""}
+                      <span class="text-[10px] font-bold text-slate-400 shrink-0">${tallasOrdenadas.length} tallas</span>
                     </div>
-                    <div class="text-right shrink-0">
-                      <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-full ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-600"}">
-                        ${m.stockTotal} pares
-                      </span>
-                    </div>
+                    <span class="font-mono-ve text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0 ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-500"}">
+                      ${m.stockTotal} pares
+                    </span>
                   </div>
-
-                  <div class="flex flex-wrap items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100 text-[11px]">
-                    <div class="flex items-center gap-2 flex-wrap font-mono-ve font-extrabold">
-                      <span class="text-emerald-800">USDT $${pUsdt.toFixed(2)}</span>
-                      <span class="text-slate-300">•</span>
-                      <span class="text-sky-800">BCV $${pBcv.toFixed(2)}</span>
-                      <span class="text-slate-300">•</span>
-                      <span class="text-violet-800">EUR €${pEur.toFixed(2)}</span>
-                    </div>
-                    <span class="text-[11px] font-extrabold text-slate-600">${abierto ? "Ocultar ▲" : "Ver tallas ▼"}</span>
-                  </div>
+                  <div class="text-sm font-extrabold text-slate-950 leading-snug mt-1.5 line-clamp-2">${escaparHtml(m.nombre)}</div>
                 </button>
               </div>
-              ${despliegueHtml}
+
+              <button type="button" data-mkey="${encodeURIComponent(m.clave)}" class="btn-toggle-modelo-card w-full text-left cursor-pointer space-y-2">
+                <div class="grid grid-cols-3 gap-1.5 text-center">
+                  <div class="py-1.5 px-1 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
+                    <div class="text-[9px] font-extrabold uppercase text-emerald-700 leading-none">USDT</div>
+                    <div class="font-mono-ve text-xs font-extrabold text-emerald-950 mt-0.5">$${pUsdt.toFixed(2)}</div>
+                  </div>
+                  <div class="py-1.5 px-1 rounded-xl bg-sky-50/70 border border-sky-200/70">
+                    <div class="text-[9px] font-extrabold uppercase text-sky-700 leading-none">BCV</div>
+                    <div class="font-mono-ve text-xs font-extrabold text-sky-950 mt-0.5">$${pBcv.toFixed(2)}</div>
+                  </div>
+                  <div class="py-1.5 px-1 rounded-xl bg-violet-50/70 border border-violet-200/70">
+                    <div class="text-[9px] font-extrabold uppercase text-violet-700 leading-none">EUR</div>
+                    <div class="font-mono-ve text-xs font-extrabold text-violet-950 mt-0.5">€${pEur.toFixed(2)}</div>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between text-[11px] font-extrabold text-slate-600 pt-0.5">
+                  <span class="text-slate-400 font-semibold">Toca para ver stock por talla</span>
+                  <span class="text-slate-900">Ver tallas →</span>
+                </div>
+              </button>
             </div>
           `;
         }).join("")}
@@ -3062,7 +3171,7 @@ export async function mount(root, state) {
     root.querySelector("#subResumenCat").textContent = !usaDobleInventario
       ? `${filtrados.length} variantes • ${totalUnidadesFilt} und en stock`
       : (origen === "almacen"
-          ? `${filtrados.length} variantes en ${lblAlmTitulo} • ${obtenerUbicacionesUnicas().length} ubicación(es) • ${proveedores.length} proveedor(es)`
+          ? `${filtrados.length} variantes en ${lblAlmTitulo} • ${obtenerUbicacionesUnicas().length} ubicación(es)`
           : `${filtrados.length} variantes en ${lblPlaTitulo} • ${proveedores.length} proveedor(es)`);
 
     if (!filtrados.length) {
@@ -3449,6 +3558,7 @@ export async function mount(root, state) {
         }
         poblarFiltros();
         render();
+        if (modeloModalClave) renderModalDetalleModelo();
       })
     : null;
 
