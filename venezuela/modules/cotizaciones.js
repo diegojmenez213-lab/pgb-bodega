@@ -27,6 +27,15 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function normalizarTextoComparacion(str = "") {
+  return String(str || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+}
+
 function getTasaActiva(state) {
   const t = state.tasas || {};
   const bcv = state.modoTasaBCV === "manana" && t.bcvManana ? t.bcvManana : t.bcvHoy;
@@ -47,18 +56,62 @@ function parseMultiplicadorTexto(raw) {
   return num;
 }
 
-function formatearEntradaMoneda(inputEl) {
-  const digitos = String(inputEl.value || "").replace(/\D/g, "");
-  const centavos = parseInt(digitos || "0", 10);
-  const valor = Number((centavos / 100).toFixed(2));
-  const texto = valor.toFixed(2);
+function parsearNumeroConComa(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  let s = String(raw ?? "").trim().replace(/\s+/g, "");
+  if (!s) return 0;
+  if (s.includes(",")) {
+    const partes = s.split(",");
+    const entera = partes[0].replace(/[^0-9-]/g, "");
+    const dec = (partes[1] || "").replace(/[^0-9]/g, "");
+    const n = parseFloat(`${entera || "0"}.${dec}`);
+    return Number.isFinite(n) ? n : 0;
+  }
+  const entera = s.replace(/[^0-9-]/g, "");
+  const n = parseFloat(entera || "0");
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
+  const num = Number(valor || 0);
+  if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
+    return forzarComa ? "0," : "0";
+  }
+  const redondeado = Math.round(num * 100) / 100;
+  const negativo = redondeado < 0;
+  const absVal = Math.abs(redondeado);
+  const enteraNum = Math.floor(absVal + 1e-9);
+  const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const decRaw = Math.round((absVal - enteraNum) * 100);
+
+  if (decRaw > 0) {
+    const decStr = String(decRaw).padStart(2, "0").replace(/0+$/, "");
+    return `${negativo ? "-" : ""}${enteraFmt},${decStr}`;
+  }
+  if (forzarComa) {
+    return `${negativo ? "-" : ""}${enteraFmt},`;
+  }
+  return `${negativo ? "-" : ""}${enteraFmt}`;
+}
+
+function formatearTextoEnInputConComa(inputEl) {
+  const raw = String(inputEl.value || "").replace(/[^0-9,]/g, "");
+  const primeraComa = raw.indexOf(",");
+  if (primeraComa >= 0) {
+    const parteEntera = raw.slice(0, primeraComa);
+    const parteDecimal = raw.slice(primeraComa + 1).replace(/,/g, "").slice(0, 2);
+    const enteraNum = parseInt(parteEntera || "0", 10) || 0;
+    const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    const texto = `${enteraFmt},${parteDecimal}`;
+    inputEl.value = texto;
+    const num = parsearNumeroConComa(texto);
+    return { valor: num, tieneComa: true, texto };
+  }
+
+  const enteraNum = parseInt(raw || "0", 10) || 0;
+  const texto = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   inputEl.value = texto;
-  requestAnimationFrame(() => {
-    try {
-      inputEl.setSelectionRange(texto.length, texto.length);
-    } catch {}
-  });
-  return valor;
+  return { valor: enteraNum, tieneComa: false, texto };
 }
 
 function fijarCursorAlFinal(inputEl) {
@@ -266,6 +319,26 @@ export async function mount(root, state) {
   const monWrapEl = root.querySelector("#cotSelectorMonedas");
   const totalesWrapEl = root.querySelector("#cotTotalesWrap");
 
+  function buscarClientePorDocumentoFlexible(rawDoc) {
+    const limpio = String(rawDoc || "").trim().toUpperCase();
+    if (!limpio) return null;
+    const norm = normalizarIdVE(limpio);
+    const soloDigitos = limpio.replace(/\D/g, "");
+
+    return (
+      clientes.find((c) => {
+        const cid = String(c.id || "").trim().toUpperCase();
+        const cdoc = String(c.documento || "").trim().toUpperCase();
+        const cNorm = normalizarIdVE(cid || cdoc);
+        if (norm && (cid === norm || cdoc === norm || cNorm === norm)) return true;
+        if (soloDigitos.length >= 6 && (cid.replace(/\D/g, "") === soloDigitos || cdoc.replace(/\D/g, "") === soloDigitos)) {
+          return true;
+        }
+        return false;
+      }) || null
+    );
+  }
+
   function obtenerPreciosCatalogoItem(prodOItem) {
     const costo = Number(prodOItem?.costoUsd || 0);
     const baseUsdt = Number(prodOItem?.precioVentaUsdt || prodOItem?.precioVentaFijoUsd || 0);
@@ -392,6 +465,7 @@ export async function mount(root, state) {
     }
     if (carrito.length) {
       carrito = carrito.map((it) => {
+        if (it.precioEditadoManual) return it;
         const prod = buscarProdCatalogo(it);
         const fijo = Number(it.precioVentaFijoUsd ?? prod?.precioVentaFijoUsd ?? 0);
         return {
@@ -483,10 +557,9 @@ export async function mount(root, state) {
 
   docEl.addEventListener("input", () => {
     renderSugerenciasCliente(docEl.value);
-    const id = normalizarIdVE(docEl.value);
-    const cli = clientes.find((c) => c.id === id);
+    const cli = buscarClientePorDocumentoFlexible(docEl.value);
     if (cli) {
-      aplicarClienteDetectado(cli, { rellenarDoc: false, rellenarNom: true, forzar: false });
+      aplicarClienteDetectado(cli, { rellenarDoc: false, rellenarNom: true, forzar: true });
       sugCliEl.classList.add("hidden");
     } else {
       ultimoClienteAplicadoId = "";
@@ -494,9 +567,8 @@ export async function mount(root, state) {
   });
 
   docEl.addEventListener("blur", () => {
-    const id = normalizarIdVE(docEl.value);
-    const cli = clientes.find((c) => c.id === id);
-    if (cli) aplicarClienteDetectado(cli, { rellenarDoc: true, rellenarNom: true, forzar: false });
+    const cli = buscarClientePorDocumentoFlexible(docEl.value);
+    if (cli) aplicarClienteDetectado(cli, { rellenarDoc: true, rellenarNom: true, forzar: true });
   });
 
   nomEl.addEventListener("input", () => {
@@ -537,10 +609,19 @@ export async function mount(root, state) {
 
   function renderTotales() {
     if (!root.isConnected) return;
-    const totalBase = carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0);
-    const totalUsdtCanal = carrito.reduce((acc, it) => acc + it.cantidad * Number(it.precioVentaUsdt || it.precioUsd || 0), 0);
-    const totalBcvCanal = carrito.reduce((acc, it) => acc + it.cantidad * Number(it.precioVentaBcvUsd || it.precioUsd || 0), 0);
-    const totalEurCanal = carrito.reduce((acc, it) => acc + it.cantidad * Number(it.precioVentaEurBcv || it.precioUsd || 0), 0);
+    const totalBase = carrito.reduce((acc, it) => acc + it.cantidad * Number(it.precioUsd || 0), 0);
+    const totalUsdtCanal = carrito.reduce(
+      (acc, it) => acc + it.cantidad * (it.precioEditadoManual ? Number(it.precioUsd || 0) : Number(it.precioVentaUsdt || it.precioUsd || 0)),
+      0
+    );
+    const totalBcvCanal = carrito.reduce(
+      (acc, it) => acc + it.cantidad * (it.precioEditadoManual ? Number(it.precioUsd || 0) : Number(it.precioVentaBcvUsd || it.precioUsd || 0)),
+      0
+    );
+    const totalEurCanal = carrito.reduce(
+      (acc, it) => acc + it.cantidad * (it.precioEditadoManual ? Number(it.precioUsd || 0) : Number(it.precioVentaEurBcv || it.precioUsd || 0)),
+      0
+    );
 
     const tasas = getTasaActiva(state);
     const seleccionadas = obtenerMonedasOrdenadas();
@@ -559,15 +640,15 @@ export async function mount(root, state) {
         return `
           <div class="${cls}">
             <span>${esModoCalzado && tarifaVentaModo === "BCV" ? "TOTAL USD (BCV)" : "TOTAL USD"}</span>
-            <span class="font-mono-ve">$${montoUsdMostrar.toFixed(2)}</span>
+            <span class="font-mono-ve">$${formatearMilesComa(montoUsdMostrar)}</span>
           </div>
         `;
       }
 
       if (mon === "BS") {
         const montoParaBs = esModoCalzado ? totalBcvCanal : totalBase;
-        const valBs = tasas.bcvActiva ? `Bs. ${(montoParaBs * tasas.bcvActiva).toFixed(2)}` : "Bs. --";
-        const tasaTxt = tasas.bcvActiva ? ` (${etiquetaBcv} ${tasas.bcvActiva.toFixed(2)})` : ` (${etiquetaBcv})`;
+        const valBs = tasas.bcvActiva ? `Bs. ${formatearMilesComa(montoParaBs * tasas.bcvActiva)}` : "Bs. --";
+        const tasaTxt = tasas.bcvActiva ? ` (${etiquetaBcv} ${formatearMilesComa(tasas.bcvActiva)})` : ` (${etiquetaBcv})`;
         return `
           <div class="${cls}">
             <span>Total Bs.<span class="text-[10px] font-semibold text-slate-400">${tasaTxt}</span></span>
@@ -578,11 +659,11 @@ export async function mount(root, state) {
 
       if (mon === "USDT") {
         const valUsdt = esModoCalzado
-          ? `${totalUsdtCanal.toFixed(2)} USDT`
+          ? `${formatearMilesComa(totalUsdtCanal)} USDT`
           : ((tasas.bcvActiva > 0 && tasas.usdtActiva > 0)
-              ? `${((totalBase * tasas.bcvActiva) / tasas.usdtActiva).toFixed(2)} USDT`
-              : `${totalBase.toFixed(2)} USDT`);
-        const tasaTxt = tasas.usdtActiva ? ` (${tasas.usdtActiva.toFixed(2)} Bs)` : "";
+              ? `${formatearMilesComa((totalBase * tasas.bcvActiva) / tasas.usdtActiva)} USDT`
+              : `${formatearMilesComa(totalBase)} USDT`);
+        const tasaTxt = tasas.usdtActiva ? ` (${formatearMilesComa(tasas.usdtActiva)} Bs)` : "";
         return `
           <div class="${cls}">
             <span>Total USDT<span class="text-[10px] font-semibold text-slate-400">${tasaTxt}</span></span>
@@ -593,11 +674,11 @@ export async function mount(root, state) {
 
       if (mon === "EUR") {
         const valEur = esModoCalzado
-          ? `€ ${totalEurCanal.toFixed(2)}`
+          ? `€ ${formatearMilesComa(totalEurCanal)}`
           : ((tasas.bcvActiva > 0 && tasas.eurActiva > 0)
-              ? `€ ${((totalBase * tasas.bcvActiva) / tasas.eurActiva).toFixed(2)}`
+              ? `€ ${formatearMilesComa((totalBase * tasas.bcvActiva) / tasas.eurActiva)}`
               : "€ --");
-        const tasaTxt = tasas.eurActiva ? ` (${tasas.eurActiva.toFixed(2)} Bs)` : "";
+        const tasaTxt = tasas.eurActiva ? ` (${formatearMilesComa(tasas.eurActiva)} Bs)` : "";
         return `
           <div class="${cls}">
             <span>Total EUR<span class="text-[10px] font-semibold text-slate-400">${tasaTxt}</span></span>
@@ -645,9 +726,9 @@ export async function mount(root, state) {
             </div>
             <div class="flex items-center gap-1">
               <span class="text-[10px] font-bold text-slate-500">${simbolo}</span>
-              <input type="text" inputmode="numeric" value="${Number(it.precioUsd).toFixed(2)}" class="inp-prec-cot w-20 h-7 bg-white border border-slate-300 rounded-lg px-1.5 text-xs font-bold text-right font-mono-ve" />
+              <input type="text" inputmode="decimal" value="${formatearMilesComa(it.precioUsd)}" class="inp-prec-cot w-24 h-7 bg-white border border-slate-300 rounded-lg px-1.5 text-xs font-bold text-right font-mono-ve" />
             </div>
-            <div class="item-sub-cot font-mono-ve text-xs font-extrabold text-slate-900">${simbolo}${(it.cantidad * it.precioUsd).toFixed(2)}</div>
+            <div class="item-sub-cot font-mono-ve text-xs font-extrabold text-slate-900">${simbolo}${formatearMilesComa(it.cantidad * it.precioUsd)}</div>
           </div>
         </div>
       `).join("");
@@ -703,7 +784,7 @@ export async function mount(root, state) {
             </div>
             <div class="text-[11px] font-semibold text-slate-600 truncate mt-0.5">${escaparHtml(p.descripcion)}</div>
           </div>
-          <button type="button" class="px-3 py-1.5 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer shrink-0">+ ${simbolo}${precio.toFixed(2)}</button>
+          <button type="button" class="px-3 py-1.5 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer shrink-0">+ ${simbolo}${formatearMilesComa(precio)}</button>
         </div>
       `;
     }).join("");
@@ -774,10 +855,11 @@ export async function mount(root, state) {
       carrito[idx].cantidad = Math.max(1, parseInt(e.target.value, 10) || 1);
     } else if (e.target.classList.contains("inp-prec-cot")) {
       carrito[idx].precioEditadoManual = true;
-      carrito[idx].precioUsd = formatearEntradaMoneda(e.target);
+      const res = formatearTextoEnInputConComa(e.target);
+      carrito[idx].precioUsd = res.valor;
     }
     const sub = row.querySelector(".item-sub-cot");
-    if (sub) sub.textContent = `${simbolo}${(carrito[idx].cantidad * carrito[idx].precioUsd).toFixed(2)}`;
+    if (sub) sub.textContent = `${simbolo}${formatearMilesComa(carrito[idx].cantidad * carrito[idx].precioUsd)}`;
     renderTotales();
   });
 
@@ -817,6 +899,20 @@ export async function mount(root, state) {
 
     const docCli = normalizarIdVE(docEl.value) || "V-00000000";
     const nomCli = nomEl.value.trim() || "Consumidor Final";
+
+    if (docCli !== "V-00000000") {
+      const cliRegistrado = buscarClientePorDocumentoFlexible(docCli);
+      if (cliRegistrado && cliRegistrado.nombre) {
+        if (normalizarTextoComparacion(nomCli) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
+          return alert(
+            `El nombre del cliente no corresponde a la cédula registrada.\n\n` +
+            `• Cédula / RIF: ${cliRegistrado.id || docCli}\n` +
+            `• Nombre registrado: ${cliRegistrado.nombre}`
+          );
+        }
+      }
+    }
+
     const totalUsd = Number(carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0).toFixed(2));
     const tasas = getTasaActiva(state);
     const etiquetaTasaBcv = state.modoTasaBCV === "manana" && tasas.bcvManana
@@ -929,7 +1025,7 @@ export async function mount(root, state) {
           </div>
           <div class="flex items-center gap-2">
             <div class="text-right mr-1">
-              <div class="font-mono-ve text-sm font-extrabold text-slate-950">${canalCot === "EUR" ? "€" : "$"}${Number(c.totalUsd || 0).toFixed(2)}</div>
+              <div class="font-mono-ve text-sm font-extrabold text-slate-950">${canalCot === "EUR" ? "€" : "$"}${formatearMilesComa(c.totalUsd)}</div>
               <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
             </div>
             <button type="button" class="btn-conv-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
