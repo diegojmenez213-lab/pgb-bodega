@@ -34,6 +34,13 @@ function normalizarTextoComparacion(str = "") {
     .replace(/\s+/g, " ");
 }
 
+function construirClaveVariantePrecio(item = {}) {
+  const cod = String(item.codigo || item.prodId || item.id || "").trim().toUpperCase();
+  const talla = String(item.talla || "").trim().toUpperCase();
+  const color = String(item.colorProducto || "").trim().toUpperCase();
+  return [cod, talla, color].filter(Boolean).join("__");
+}
+
 function getTasaActiva(state) {
   const t = state.tasas || {};
   const usaProxima = state.modoTasaBCV === "manana" && Boolean(t.bcvManana);
@@ -771,7 +778,7 @@ export async function mount(root, state) {
   let diasCredito = 15;
   let busqAbierta = false;
   let saldoFavorDisponible = 0;
-  let deudaActualCliente = 0;
+  let deudaActualClienteUsdt = 0;
   let limiteCreditoCliente = 0;
   let usarSaldoFavorEnNota = true;
   let modoExcedente = "vuelto";
@@ -827,6 +834,71 @@ export async function mount(root, state) {
         return false;
       }) || null
     );
+  }
+
+  function obtenerClienteActivoActual() {
+    const docId = normalizarIdVE(docEl.value);
+    if (!docId || docId === "V-00000000") return null;
+    return buscarClientePorDocumentoFlexible(docId);
+  }
+
+  function obtenerBaseUsdtCatalogo(prodOItem) {
+    const precios = obtenerPreciosCatalogoItem(prodOItem);
+    return Number(precios.usdt || 0);
+  }
+
+  function resolverBaseUsdtEfectivaParaCliente(prodOItem, cliObj = obtenerClienteActivoActual()) {
+    const baseCatalogo = obtenerBaseUsdtCatalogo(prodOItem);
+    if (!cliObj) return baseCatalogo;
+
+    const mapaPrecios = cliObj.preciosPorVariante && typeof cliObj.preciosPorVariante === "object"
+      ? cliObj.preciosPorVariante
+      : null;
+    if (!mapaPrecios) return baseCatalogo;
+
+    const clave = construirClaveVariantePrecio(prodOItem);
+    const registro = clave ? mapaPrecios[clave] : null;
+    const precioHistoricoUsdt = Number(registro?.precioUsdt ?? registro?.precioUsd ?? 0);
+    if (precioHistoricoUsdt <= 0) return baseCatalogo;
+
+    // Si el catálogo subió por encima del precio que pagó antes, toma el nuevo precio mayor
+    return Number(Math.max(baseCatalogo, precioHistoricoUsdt).toFixed(2));
+  }
+
+  function recalcularPreciosCarritoPorClienteYTarifa() {
+    if (!esModoCalzado || !carrito.length) return;
+    const cliObj = obtenerClienteActivoActual();
+
+    carrito = carrito.map((it) => {
+      const prod = buscarProdCatalogo(it) || it;
+      const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prod, cliObj);
+      const preciosEfectivos = {
+        usdt: baseEfectiva,
+        bcv: Number((baseEfectiva + 10).toFixed(2)),
+        eur: Number((baseEfectiva + 5).toFixed(2))
+      };
+
+      if (it.precioEditadoManual) {
+        return {
+          ...it,
+          precioVentaUsdt: preciosEfectivos.usdt,
+          precioVentaBcvUsd: preciosEfectivos.bcv,
+          precioVentaEurBcv: preciosEfectivos.eur
+        };
+      }
+
+      const nuevoPrecio = tarifaVentaModo === "BCV"
+        ? preciosEfectivos.bcv
+        : (tarifaVentaModo === "EUR" ? preciosEfectivos.eur : preciosEfectivos.usdt);
+
+      return {
+        ...it,
+        precioVentaUsdt: preciosEfectivos.usdt,
+        precioVentaBcvUsd: preciosEfectivos.bcv,
+        precioVentaEurBcv: preciosEfectivos.eur,
+        precioUsd: nuevoPrecio
+      };
+    });
   }
 
   function serializarBorradorActual() {
@@ -1058,14 +1130,14 @@ export async function mount(root, state) {
     };
   }
 
-  function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaEl.value, factor = factorActual, canal = tarifaVentaModo) {
+  function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaEl.value, factor = factorActual, canal = tarifaVentaModo, cliObj = obtenerClienteActivoActual()) {
     const costo = Number(prodOItem?.costoUsd || 0);
     const fijo = Number(prodOItem?.precioVentaFijoUsd || 0);
     if (esModoCalzado) {
-      const precios = obtenerPreciosCatalogoItem(prodOItem);
-      if (canal === "BCV") return precios.bcv;
-      if (canal === "EUR") return precios.eur;
-      return precios.usdt;
+      const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prodOItem, cliObj);
+      if (canal === "BCV") return Number((baseEfectiva + 10).toFixed(2));
+      if (canal === "EUR") return Number((baseEfectiva + 5).toFixed(2));
+      return baseEfectiva;
     }
     if (tarifaModo === "detal" && fijo > 0) {
       return Number(fijo.toFixed(2));
@@ -1092,14 +1164,7 @@ export async function mount(root, state) {
     actualizarBotonesTarifaVentaUI();
 
     if (esModoCalzado && carrito.length) {
-      carrito = carrito.map((it) => {
-        if (it.precioEditadoManual) return it;
-        const prod = buscarProdCatalogo(it);
-        return {
-          ...it,
-          precioUsd: calcularPrecioUnitarioItem(prod || it, tarifaEl.value, factorActual, tarifaVentaModo)
-        };
-      });
+      recalcularPreciosCarritoPorClienteYTarifa();
     }
 
     const tasas = getTasaActiva(state);
@@ -1623,8 +1688,13 @@ export async function mount(root, state) {
           Number(cli.ultimoMultiplicador) ||
           Number(cli.factorPersonalizado) ||
           (cli.tarifa === "mayor" ? fMayor : fDetal);
-        aplicarFactorPos(fCli, true, true);
+        aplicarFactorPos(fCli, true, false);
       }
+    }
+
+    if (esModoCalzado && carrito.length) {
+      recalcularPreciosCarritoPorClienteYTarifa();
+      renderCarrito();
     }
 
     usarSaldoFavorEnNota = true;
@@ -1840,6 +1910,22 @@ export async function mount(root, state) {
     }
   }
 
+  function convertirSaldoDeudaAUsdt(saldo, monedaDeuda = "USDT", tasas = getTasaActiva(state)) {
+    const val = Math.max(0, Number(saldo || 0));
+    if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
+    const tUsdt = Number(tasas.usdtActiva || 0);
+    if (tUsdt <= 0) return Number(val.toFixed(2));
+    if (monedaDeuda === "EUR_BCV") {
+      const tEur = Number(tasas.eurActiva || 0);
+      return tEur > 0 ? Number(((val * tEur) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+    }
+    if (monedaDeuda === "USD_BCV") {
+      const tBcv = Number(tasas.bcvActiva || 0);
+      return tBcv > 0 ? Number(((val * tBcv) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+    }
+    return Number(val.toFixed(2));
+  }
+
   function refrescarEstadoClienteActual() {
     if (!root.isConnected) return;
     const docId = normalizarIdVE(docEl.value);
@@ -1848,14 +1934,15 @@ export async function mount(root, state) {
       limiteBox.classList.add("hidden");
       favorBox.classList.add("hidden");
       saldoFavorDisponible = 0;
-      deudaActualCliente = 0;
+      deudaActualClienteUsdt = 0;
       limiteCreditoCliente = 0;
       actualizarAutoLlenadoUnicoSiAplica();
       renderTotalesYRestante();
       return;
     }
 
-    const cli = clientes.find((c) => c.id === docId);
+    const cli = buscarClientePorDocumentoFlexible(docId);
+    const tasas = getTasaActiva(state);
     saldoFavorDisponible = Number(cli?.saldoAFavorUsd || 0);
     limiteCreditoCliente = Number(cli?.limiteCreditoUsd || 0);
 
@@ -1865,17 +1952,19 @@ export async function mount(root, state) {
       return Number(n.saldoPendienteUsd || 0) > 0.01;
     });
 
-    deudaActualCliente = Number(
-      pendientes.reduce((acc, n) => acc + Number(n.saldoPendienteUsd || 0), 0).toFixed(2)
+    deudaActualClienteUsdt = Number(
+      pendientes
+        .reduce((acc, n) => acc + convertirSaldoDeudaAUsdt(n.saldoPendienteUsd || 0, n.monedaCredito || "USDT", tasas), 0)
+        .toFixed(2)
     );
 
     limiteBox.classList.remove("hidden");
     if (limiteCreditoCliente > 0) {
-      const cupo = Number((limiteCreditoCliente - deudaActualCliente).toFixed(2));
+      const cupo = Number((limiteCreditoCliente - deudaActualClienteUsdt).toFixed(2));
       root.querySelector("#txtLimiteActual").textContent = `$${formatearMilesComa(limiteCreditoCliente)}`;
       root.querySelector("#txtCupoDisponible").textContent = cupo >= 0
-        ? `(Cupo disponible: $${formatearMilesComa(cupo)})`
-        : `(Excedido en $${formatearMilesComa(Math.abs(cupo))})`;
+        ? `(Cupo disponible: ${formatearMilesComa(cupo)} USDT)`
+        : `(Excedido en ${formatearMilesComa(Math.abs(cupo))} USDT)`;
     } else {
       root.querySelector("#txtLimiteActual").textContent = "Sin límite";
       root.querySelector("#txtCupoDisponible").textContent = "";
@@ -1884,7 +1973,6 @@ export async function mount(root, state) {
 
     if (saldoFavorDisponible > 0.01) {
       const cliNombre = nomEl.value.trim() || cli?.nombre || docId;
-      const tasas = getTasaActiva(state);
       const metOrigen = cli?.saldoFavorMetodo || "";
       const esOrigenUsdt = cli?.saldoFavorTasaModo === "USDT" || String(metOrigen).toLowerCase().includes("usdt");
       const esOrigenEur = cli?.saldoFavorTasaModo === "EUR" || String(metOrigen).toLowerCase().includes("eur");
@@ -1919,10 +2007,10 @@ export async function mount(root, state) {
     } else {
       const nombreCli = nomEl.value.trim() || pendientes[0]?.cliente?.nombre || docId;
       root.querySelector("#txtAlertaDeuda").textContent =
-        `${nombreCli} (${docId}) tiene una deuda total de $${formatearMilesComa(deudaActualCliente)}.`;
+        `${nombreCli} (${docId}) tiene una deuda total de ${formatearMilesComa(deudaActualClienteUsdt)} USDT.`;
       root.querySelector("#subAlertaDeuda").textContent = pendientes.length === 1
-        ? `Corresponde a 1 nota pendiente por $${formatearMilesComa(deudaActualCliente)}.`
-        : `Suma de ${pendientes.length} notas pendientes: $${formatearMilesComa(deudaActualCliente)}.`;
+        ? `Corresponde a 1 nota pendiente (${formatearMilesComa(deudaActualClienteUsdt)} USDT ref.).`
+        : `Suma de ${pendientes.length} notas pendientes (${formatearMilesComa(deudaActualClienteUsdt)} USDT ref.).`;
       alertaBox.classList.remove("hidden");
     }
 
@@ -2107,9 +2195,9 @@ export async function mount(root, state) {
     }
 
     const alertaLim = root.querySelector("#alertaExcesoLimite");
-    if (esCredito && limiteCreditoCliente > 0 && (deudaActualCliente + restante) > limiteCreditoCliente + 0.01) {
-      const proyectada = Number((deudaActualCliente + restante).toFixed(2));
-      alertaLim.textContent = `⚠️ Supera el límite de crédito ($${formatearMilesComa(limiteCreditoCliente)}). La deuda total quedaría en $${formatearMilesComa(proyectada)}.`;
+    if (esCredito && limiteCreditoCliente > 0 && (deudaActualClienteUsdt + restante) > limiteCreditoCliente + 0.01) {
+      const proyectada = Number((deudaActualClienteUsdt + restante).toFixed(2));
+      alertaLim.textContent = `⚠️ Supera el límite de crédito ($${formatearMilesComa(limiteCreditoCliente)}). La deuda total quedaría en ${formatearMilesComa(proyectada)} USDT.`;
       alertaLim.classList.remove("hidden");
     } else {
       alertaLim.classList.add("hidden");
@@ -2446,12 +2534,26 @@ export async function mount(root, state) {
     const sum = Math.max(1, parseInt(cantAgregar, 10) || 1);
     const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
     const origenInicial = (!usaDobleInventario || dispAlm > 0) ? "almacen" : "planta";
+    const cliObj = obtenerClienteActivoActual();
+    const baseEfectiva = esModoCalzado ? resolverBaseUsdtEfectivaParaCliente(p, cliObj) : 0;
+    const preciosEfectivos = esModoCalzado
+      ? {
+          usdt: baseEfectiva,
+          bcv: Number((baseEfectiva + 10).toFixed(2)),
+          eur: Number((baseEfectiva + 5).toFixed(2))
+        }
+      : obtenerPreciosCatalogoItem(p);
 
     const ex = carrito.find((x) => x.prodId === p.id && x.origen === origenInicial);
     if (ex) {
       ex.cantidad += sum;
+      if (esModoCalzado && !ex.precioEditadoManual) {
+        ex.precioVentaUsdt = preciosEfectivos.usdt;
+        ex.precioVentaBcvUsd = preciosEfectivos.bcv;
+        ex.precioVentaEurBcv = preciosEfectivos.eur;
+        ex.precioUsd = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo, cliObj);
+      }
     } else {
-      const precios = obtenerPreciosCatalogoItem(p);
       carrito.push({
         id: p.id,
         prodId: p.id,
@@ -2464,11 +2566,11 @@ export async function mount(root, state) {
         proveedor: p.proveedor || "",
         fotoUrl: p.fotoUrl || p.fotoBase64 || "",
         costoUsd: Number(p.costoUsd || 0),
-        precioVentaFijoUsd: Number(p.precioVentaFijoUsd || precios.usdt || 0),
-        precioVentaUsdt: precios.usdt,
-        precioVentaBcvUsd: precios.bcv,
-        precioVentaEurBcv: precios.eur,
-        precioUsd: calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo),
+        precioVentaFijoUsd: Number(p.precioVentaFijoUsd || preciosEfectivos.usdt || 0),
+        precioVentaUsdt: preciosEfectivos.usdt,
+        precioVentaBcvUsd: preciosEfectivos.bcv,
+        precioVentaEurBcv: preciosEfectivos.eur,
+        precioUsd: calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo, cliObj),
         precioEditadoManual: false,
         cantidad: sum,
         origen: origenInicial
@@ -2580,12 +2682,14 @@ export async function mount(root, state) {
       return;
     }
 
+    const cliObj = obtenerClienteActivoActual();
+
     resEl.innerHTML = disponibles.map((p) => {
       const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
       const dispPla = Math.max(0, Number(p.stockPlanta || 0));
       const esAlmacen = !usaDobleInventario || dispAlm > 0;
       const esSinStock = Boolean(p.plantaSinStock);
-      const precio = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo);
+      const precio = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo, cliObj);
       const foto = p.fotoUrl || p.fotoBase64 || "";
       const simbolo = simboloCanalActual();
 
@@ -2754,7 +2858,7 @@ export async function mount(root, state) {
         pagos[idx].montoBs = tEur > 0 ? Number((res.valor * tEur).toFixed(2)) : 0;
       } else if (tEur > 0 && tCanal > 0) {
         const bsEquiv = Number((res.valor * tEur).toFixed(2));
-        pagos[idx].montoBs = bsEquiv;
+        p.montoBs = bsEquiv;
         pagos[idx].montoUsd = Number((bsEquiv / tCanal).toFixed(2));
       } else {
         pagos[idx].montoUsd = res.valor;
@@ -2842,6 +2946,10 @@ export async function mount(root, state) {
       sugCliEl.classList.add("hidden");
     } else {
       ultimoClienteAplicadoId = "";
+      if (esModoCalzado && carrito.length) {
+        recalcularPreciosCarritoPorClienteYTarifa();
+        renderCarrito();
+      }
       refrescarEstadoClienteActual();
       persistirBorradorPos();
     }
@@ -2904,12 +3012,17 @@ export async function mount(root, state) {
   });
 
   function limpiarCaja() {
+    docEl.value = "";
+    nomEl.value = "";
     carrito = [];
     esCredito = false;
     monedaCredito = "USDT";
     diasCredito = 15;
     usarSaldoFavorEnNota = true;
     modoExcedente = "vuelto";
+    saldoFavorDisponible = 0;
+    deudaActualClienteUsdt = 0;
+    limiteCreditoCliente = 0;
     cotizacionOrigenId = null;
     ultimoClienteAplicadoId = "";
     tipoEntrega = "retiro";
@@ -2934,6 +3047,9 @@ export async function mount(root, state) {
     }
 
     pagos = [];
+    alertaBox.classList.add("hidden");
+    limiteBox.classList.add("hidden");
+    favorBox.classList.add("hidden");
     root.querySelector("#avisoCostoCotizacion").classList.add("hidden");
     root.querySelector("#wrapDiasManual")?.classList.add("hidden");
     seleccionarDiasCredito(15, false);
@@ -3213,9 +3329,9 @@ export async function mount(root, state) {
       return alert("Para emitir una nota a Crédito debes ingresar la Cédula o RIF del cliente.");
     }
 
-    if (esCredito && limiteCreditoCliente > 0 && (deudaActualCliente + restanteSolicitado) > limiteCreditoCliente + 0.01) {
-      const proyectada = Number((deudaActualCliente + restanteSolicitado).toFixed(2));
-      if (!confirm(`⚠️ ${nomCli} supera su límite de crédito ($${formatearMilesComa(limiteCreditoCliente)}).\nSu deuda total quedaría en $${formatearMilesComa(proyectada)}.\n\n¿Autorizar y emitir esta nota de todas formas?`)) {
+    if (esCredito && limiteCreditoCliente > 0 && (deudaActualClienteUsdt + restanteSolicitado) > limiteCreditoCliente + 0.01) {
+      const proyectada = Number((deudaActualClienteUsdt + restanteSolicitado).toFixed(2));
+      if (!confirm(`⚠️ ${nomCli} supera su límite de crédito ($${formatearMilesComa(limiteCreditoCliente)}).\nSu deuda total quedaría en ${formatearMilesComa(proyectada)} USDT.\n\n¿Autorizar y emitir esta nota de todas formas?`)) {
         liberarBloqueo();
         return;
       }
@@ -3239,12 +3355,16 @@ export async function mount(root, state) {
 
         let cliFavorFresco = 0;
         let cliLimiteFresco = limiteCreditoCliente;
+        let cliPreciosPrevios = {};
         if (docCli !== "V-00000000") {
           const cliSnap = await tx.get(doc(refs.clientes(), docCli));
           const cliData = cliSnap.data() || {};
           cliFavorFresco = Number(cliData.saldoAFavorUsd || 0);
           if (cliData.limiteCreditoUsd !== undefined) {
             cliLimiteFresco = Number(cliData.limiteCreditoUsd || 0);
+          }
+          if (cliData.preciosPorVariante && typeof cliData.preciosPorVariante === "object") {
+            cliPreciosPrevios = { ...cliData.preciosPorVariante };
           }
         }
 
@@ -3259,7 +3379,7 @@ export async function mount(root, state) {
           throw new Error(`El saldo a favor cambió en línea: faltan ${sim}${formatearMilesComa(restanteReal)} por cubrir.`);
         }
 
-        if (esCredito && cliLimiteFresco > 0 && (deudaActualCliente + restanteReal) > cliLimiteFresco + 0.01) {
+        if (esCredito && cliLimiteFresco > 0 && (deudaActualClienteUsdt + restanteReal) > cliLimiteFresco + 0.01) {
           throw new Error(`Límite de crédito excedido ($${formatearMilesComa(cliLimiteFresco)}). Revisa el saldo del cliente antes de confirmar.`);
         }
 
@@ -3432,6 +3552,36 @@ export async function mount(root, state) {
             0,
             Number((cliFavorFresco - descuentoReal + sobrepagoGenerado).toFixed(2))
           );
+
+          if (esModoCalzado) {
+            for (const it of itemsFinales) {
+              const claveVar = construirClaveVariantePrecio(it);
+              if (!claveVar) continue;
+              const precioItem = Number(it.precioUsd || 0);
+              if (precioItem <= 0) continue;
+              const baseUsdtItem = tarifaVentaModo === "BCV"
+                ? Number((precioItem - 10).toFixed(2))
+                : (tarifaVentaModo === "EUR" ? Number((precioItem - 5).toFixed(2)) : precioItem);
+              const prodCat = buscarProdCatalogo(it);
+              const baseCat = obtenerBaseUsdtCatalogo(prodCat || it);
+              const prevReg = cliPreciosPrevios[claveVar];
+              const prevUsdt = Number(prevReg?.precioUsdt ?? prevReg?.precioUsd ?? 0);
+
+              if (baseUsdtItem > baseCat + 0.009 || prevUsdt > 0) {
+                const precioFinalMemoria = Number(Math.max(baseUsdtItem, prevUsdt, baseCat).toFixed(2));
+                cliPreciosPrevios[claveVar] = {
+                  codigo: it.codigo || "",
+                  talla: it.talla || "",
+                  colorProducto: it.colorProducto || "",
+                  precioUsdt: precioFinalMemoria,
+                  precioUsd: precioFinalMemoria,
+                  folio: sigFolio,
+                  actualizadoTs: now
+                };
+              }
+            }
+          }
+
           const payloadCli = {
             documento: docCli,
             nombre: nomCli,
@@ -3439,6 +3589,9 @@ export async function mount(root, state) {
             ultimoMultiplicador: esModoCalzado ? 1 : factorActual,
             actualizadoEn: serverTimestamp()
           };
+          if (esModoCalzado && Object.keys(cliPreciosPrevios).length) {
+            payloadCli.preciosPorVariante = cliPreciosPrevios;
+          }
           if (sobrepagoGenerado > 0.01) {
             payloadCli.saldoFavorMetodo = sobrepagoMetodo;
             payloadCli.saldoFavorTasaModo = sobrepagoTasaModo;
@@ -3533,6 +3686,10 @@ export async function mount(root, state) {
     }
     if (clave === "catalogo") {
       catalogo = state.live?.catalogo || catalogo;
+      if (esModoCalzado && carrito.length) {
+        recalcularPreciosCarritoPorClienteYTarifa();
+        renderCarrito();
+      }
       refrescarAvisoExcesoAlmacen();
       if (busqAbierta || busqEl.value.trim()) renderBusqueda();
     }
@@ -3540,6 +3697,10 @@ export async function mount(root, state) {
       clientes = state.live?.clientes || clientes;
       const todas = state.live?.notasEntrega || [];
       deudasActivas = todas.filter((n) => !n.anulada && Number(n.saldoPendienteUsd || 0) > 0.01);
+      if (esModoCalzado && carrito.length) {
+        recalcularPreciosCarritoPorClienteYTarifa();
+        renderCarrito();
+      }
       refrescarEstadoClienteActual();
     }
   }
@@ -3629,6 +3790,9 @@ export async function mount(root, state) {
     persistirBorradorPos();
   } else {
     cargarBorradorPos();
+    if (esModoCalzado && carrito.length) {
+      recalcularPreciosCarritoPorClienteYTarifa();
+    }
     refrescarEstadoClienteActual();
   }
 
