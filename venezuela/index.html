@@ -50,9 +50,23 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/ve-theme.css" />
   <style>
+    html, body {
+      max-width: 100%;
+      overflow-x: clip;
+    }
+
     body {
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
       -webkit-tap-highlight-color: transparent;
+    }
+
+    .ve-shell,
+    .ve-main-wrap,
+    .ve-content,
+    .ve-mod-host {
+      min-width: 0;
+      max-width: 100%;
+      overflow-x: clip;
     }
 
     /* ===== DISEÑO ESCRITORIO / PC (lg: >= 1024px) — CERO ESPACIO DESPERDICIADO ===== */
@@ -86,6 +100,8 @@
         margin: 0 12px 8px 12px !important;
         padding: 8px 10px !important;
         flex-shrink: 0 !important;
+        overflow: hidden !important;
+        border-radius: 14px !important;
       }
       .ve-nav {
         padding: 2px 0 4px 0 !important;
@@ -158,11 +174,11 @@
         box-shadow: 5px -5px 0 5px var(--ve-fondo, #f2f4f7);
       }
 
-      /* Área derecha ocupa el 100% restante sin márgenes muertos */
+      /* Área derecha ocupa el 100% restante sin márgenes muertos ni cortes */
       .ve-main-wrap {
-        flex: 1 1 auto !important;
+        flex: 1 1 0% !important;
         min-width: 0 !important;
-        width: calc(100% - 236px) !important;
+        width: auto !important;
         margin-left: 0 !important;
         padding-left: 0 !important;
         border-left: none !important;
@@ -173,6 +189,7 @@
         padding: 8px 20px !important;
         backdrop-filter: blur(10px);
         border-bottom: 1px solid rgba(203, 213, 225, 0.7) !important;
+        min-width: 0 !important;
       }
       .ve-topbar-rates-row {
         display: flex !important;
@@ -181,13 +198,14 @@
         gap: 10px !important;
         flex-wrap: nowrap !important;
         width: 100% !important;
+        min-width: 0 !important;
       }
       .ve-rates-strip {
         display: flex !important;
         align-items: center !important;
         gap: 6px !important;
         flex-wrap: nowrap !important;
-        overflow: visible !important;
+        min-width: 0 !important;
       }
       .ve-rate-pill {
         padding: 4px 10px !important;
@@ -218,11 +236,12 @@
       }
     }
 
-    /* Tarjetas limpias tipo Central */
+    /* Tarjetas limpias tipo Central con redondeo protegido */
     .ve-card {
       border-radius: 1.15rem !important;
       border-color: rgba(203, 213, 225, 0.75) !important;
       box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03), 0 4px 14px rgba(15, 23, 42, 0.02);
+      min-width: 0 !important;
     }
 
     .ve-rate-pill {
@@ -980,7 +999,8 @@
       }
 
       styleTag.textContent = `
-        html, body, .ve-shell, .ve-main-wrap, .ve-content {
+        html, body, .ve-shell, .ve-main-wrap, .ve-content, .ve-mod-host {
+          min-width: 0;
           max-width: 100%;
           overflow-x: clip;
         }
