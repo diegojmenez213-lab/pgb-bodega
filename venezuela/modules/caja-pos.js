@@ -17,6 +17,10 @@ import {
 
 const BORRADOR_POS_MEMORIA = new Map();
 
+function redondear2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
+
 function escaparHtml(str = "") {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -39,6 +43,14 @@ function construirClaveVariantePrecio(item = {}) {
   const talla = String(item.talla || "").trim().toUpperCase();
   const color = String(item.colorProducto || "").trim().toUpperCase();
   return [cod, talla, color].filter(Boolean).join("__");
+}
+
+function extraerBaseUsdtDesdePrecioYCanal(precio, canal = "USDT") {
+  const p = Number(precio || 0);
+  if (p <= 0) return 0;
+  if (canal === "BCV") return Math.max(0, redondear2(p - 10));
+  if (canal === "EUR") return Math.max(0, redondear2(p - 5));
+  return redondear2(p);
 }
 
 function getTasaActiva(state) {
@@ -177,34 +189,23 @@ function tasaOrigenFavorEnBs(origenModo, tasas) {
   return bcv > 0 ? bcv : usdt;
 }
 
-function convertirFavorAUnidadCanalVenta(montoFavor, origenModo, canalVenta, tasas) {
-  const val = Math.max(0, Number(montoFavor || 0));
-  if (val <= 0) return 0;
-  if (origenModo === "USDT" && canalVenta === "USDT") return Number(val.toFixed(2));
-  if (origenModo === "BCV" && canalVenta === "BCV") return Number(val.toFixed(2));
-  if (origenModo === "EUR" && canalVenta === "EUR") return Number(val.toFixed(2));
-
-  const tOrig = tasaOrigenFavorEnBs(origenModo, tasas);
-  const tDest = tasaCanalVentaBs(canalVenta, tasas);
+function convertirEntreModosTasa(monto, modoOrigen, modoDestino, tasas) {
+  const val = Math.max(0, Number(monto || 0));
+  if (val <= 0 || modoOrigen === modoDestino) return redondear2(val);
+  const tOrig = tasaOrigenFavorEnBs(modoOrigen, tasas);
+  const tDest = tasaOrigenFavorEnBs(modoDestino, tasas);
   if (tOrig > 0 && tDest > 0) {
-    return Number(((val * tOrig) / tDest).toFixed(2));
+    return redondear2((val * tOrig) / tDest);
   }
-  return Number(val.toFixed(2));
+  return redondear2(val);
+}
+
+function convertirFavorAUnidadCanalVenta(montoFavor, origenModo, canalVenta, tasas) {
+  return convertirEntreModosTasa(montoFavor, origenModo, canalVenta, tasas);
 }
 
 function convertirDescuentoCanalAUnidadFavor(descuentoCanal, origenModo, canalVenta, tasas) {
-  const val = Math.max(0, Number(descuentoCanal || 0));
-  if (val <= 0) return 0;
-  if (origenModo === "USDT" && canalVenta === "USDT") return Number(val.toFixed(2));
-  if (origenModo === "BCV" && canalVenta === "BCV") return Number(val.toFixed(2));
-  if (origenModo === "EUR" && canalVenta === "EUR") return Number(val.toFixed(2));
-
-  const tDest = tasaCanalVentaBs(canalVenta, tasas);
-  const tOrig = tasaOrigenFavorEnBs(origenModo, tasas);
-  if (tDest > 0 && tOrig > 0) {
-    return Number(((val * tDest) / tOrig).toFixed(2));
-  }
-  return Number(val.toFixed(2));
+  return convertirEntreModosTasa(descuentoCanal, canalVenta, origenModo, tasas);
 }
 
 function formatearSaldoFavorSegunOrigen(montoUsd, monedaVista, tasas, origenTasaModo = "USDT") {
@@ -231,6 +232,9 @@ function formatearSaldoFavorSegunOrigen(montoUsd, monedaVista, tasas, origenTasa
   }
   if (origenTasaModo === "USDT") {
     return { ok: true, texto: `${formatearMilesComa(usd)} USDT` };
+  }
+  if (origenTasaModo === "EUR") {
+    return { ok: true, texto: `€${formatearMilesComa(usd)}` };
   }
   return { ok: true, texto: `$${formatearMilesComa(usd)}` };
 }
@@ -938,17 +942,27 @@ export async function mount(root, state) {
     const precioHistoricoUsdt = Number(registro?.precioUsdt ?? registro?.precioUsd ?? 0);
     if (precioHistoricoUsdt <= 0) return baseCatalogo;
 
-    return Number(Math.max(baseCatalogo, precioHistoricoUsdt).toFixed(2));
+    return redondear2(Math.max(baseCatalogo, precioHistoricoUsdt));
   }
 
   function calcularPrecioDesdeBaseUsdt(baseUsdt, canal = tarifaVentaModo) {
     const b = Number(baseUsdt || 0);
-    if (canal === "BCV") return Number((b + 10).toFixed(2));
-    if (canal === "EUR") return Number((b + 5).toFixed(2));
-    return Number(b.toFixed(2));
+    if (canal === "BCV") return redondear2(b + 10);
+    if (canal === "EUR") return redondear2(b + 5);
+    return redondear2(b);
   }
 
-  function recalcularPreciosCarritoPorClienteYTarifa({ forzarCanal = false } = {}) {
+  function calcularPrecioParaItemManual(it, canalObjetivo = tarifaVentaModo) {
+    if (it.precioManualCanal && it.precioManualCanal === canalObjetivo && Number.isFinite(Number(it.precioManualValor))) {
+      return redondear2(Number(it.precioManualValor));
+    }
+    const baseManual = Number.isFinite(Number(it.baseManualUsdt))
+      ? Number(it.baseManualUsdt)
+      : extraerBaseUsdtDesdePrecioYCanal(it.precioUsd, it.precioManualCanal || "USDT");
+    return calcularPrecioDesdeBaseUsdt(baseManual, canalObjetivo);
+  }
+
+  function recalcularPreciosCarritoPorClienteYTarifa() {
     if (!esModoCalzado || !carrito.length) return;
     const cliObj = obtenerClienteActivoActual();
 
@@ -961,12 +975,14 @@ export async function mount(root, state) {
         eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR")
       };
 
-      if (it.precioEditadoManual && !forzarCanal) {
+      if (it.precioEditadoManual) {
+        const nuevoPrecioManual = calcularPrecioParaItemManual(it, tarifaVentaModo);
         return {
           ...it,
           precioVentaUsdt: preciosEfectivos.usdt,
           precioVentaBcvUsd: preciosEfectivos.bcv,
-          precioVentaEurBcv: preciosEfectivos.eur
+          precioVentaEurBcv: preciosEfectivos.eur,
+          precioUsd: nuevoPrecioManual
         };
       }
 
@@ -977,8 +993,7 @@ export async function mount(root, state) {
         precioVentaUsdt: preciosEfectivos.usdt,
         precioVentaBcvUsd: preciosEfectivos.bcv,
         precioVentaEurBcv: preciosEfectivos.eur,
-        precioUsd: nuevoPrecio,
-        precioEditadoManual: forzarCanal ? false : it.precioEditadoManual
+        precioUsd: nuevoPrecio
       };
     });
   }
@@ -1135,9 +1150,9 @@ export async function mount(root, state) {
       p.tasaBsModo = tarifaVentaModo;
       const tBs = tasaModoBsEspecifico(tarifaVentaModo, tarifaVentaModo, tasas);
       if (p.manualBs) {
-        p.montoUsd = tBs > 0 ? Number((Number(p.montoBs || 0) / tBs).toFixed(2)) : 0;
+        p.montoUsd = tBs > 0 ? redondear2(Number(p.montoBs || 0) / tBs) : 0;
       } else {
-        p.montoBs = tBs > 0 ? Number((montoCanal * tBs).toFixed(2)) : 0;
+        p.montoBs = tBs > 0 ? redondear2(montoCanal * tBs) : 0;
       }
       return;
     }
@@ -1145,11 +1160,11 @@ export async function mount(root, state) {
     if (esMetodoEur(p.metodo)) {
       if (tarifaVentaModo === "EUR") {
         p.montoEur = montoCanal;
-        p.montoBs = tEur > 0 ? Number((montoCanal * tEur).toFixed(2)) : 0;
+        p.montoBs = tEur > 0 ? redondear2(montoCanal * tEur) : 0;
       } else if (tCanal > 0 && tEur > 0) {
-        const bsEquiv = Number((montoCanal * tCanal).toFixed(2));
+        const bsEquiv = redondear2(montoCanal * tCanal);
         p.montoBs = bsEquiv;
-        p.montoEur = Number((bsEquiv / tEur).toFixed(2));
+        p.montoEur = redondear2(bsEquiv / tEur);
       } else {
         p.montoEur = montoCanal;
         p.montoBs = 0;
@@ -1157,7 +1172,7 @@ export async function mount(root, state) {
       return;
     }
 
-    p.montoBs = tCanal > 0 ? Number((montoCanal * tCanal).toFixed(2)) : 0;
+    p.montoBs = tCanal > 0 ? redondear2(montoCanal * tCanal) : 0;
   }
 
   function actualizarAutoLlenadoUnicoSiAplica() {
@@ -1201,14 +1216,14 @@ export async function mount(root, state) {
     const usdt = baseUsdt > 0 ? baseUsdt : costo;
     const bcv = Number(prodOItem?.precioVentaBcvUsd || 0) > 0
       ? Number(prodOItem.precioVentaBcvUsd)
-      : (baseUsdt > 0 ? Number((baseUsdt + 10).toFixed(2)) : costo);
+      : (baseUsdt > 0 ? redondear2(baseUsdt + 10) : costo);
     const eur = Number(prodOItem?.precioVentaEurBcv || 0) > 0
       ? Number(prodOItem.precioVentaEurBcv)
-      : (baseUsdt > 0 ? Number((baseUsdt + 5).toFixed(2)) : costo);
+      : (baseUsdt > 0 ? redondear2(baseUsdt + 5) : costo);
     return {
-      usdt: Number(usdt.toFixed(2)),
-      bcv: Number(bcv.toFixed(2)),
-      eur: Number(eur.toFixed(2))
+      usdt: redondear2(usdt),
+      bcv: redondear2(bcv),
+      eur: redondear2(eur)
     };
   }
 
@@ -1220,9 +1235,9 @@ export async function mount(root, state) {
       return calcularPrecioDesdeBaseUsdt(baseEfectiva, canal);
     }
     if (tarifaModo === "detal" && fijo > 0) {
-      return Number(fijo.toFixed(2));
+      return redondear2(fijo);
     }
-    return Number((costo * factor).toFixed(2));
+    return redondear2(costo * factor);
   }
 
   function detectarTarifaPorMetodosSeleccionados() {
@@ -1244,7 +1259,7 @@ export async function mount(root, state) {
     actualizarBotonesTarifaVentaUI();
 
     if (esModoCalzado && carrito.length) {
-      recalcularPreciosCarritoPorClienteYTarifa({ forzarCanal: manual });
+      recalcularPreciosCarritoPorClienteYTarifa();
     }
 
     const tasas = getTasaActiva(state);
@@ -1448,29 +1463,29 @@ export async function mount(root, state) {
       const eur = Number(tasas.eurActiva || 0);
 
       if (esMetodoBs(metodo)) {
-        const montoBs = Number(m.toFixed(2));
-        const montoUsd = bcv > 0 ? Number((montoBs / bcv).toFixed(2)) : 0;
-        const montoUsdt = usdt > 0 ? Number((montoBs / usdt).toFixed(2)) : montoUsd;
+        const montoBs = redondear2(m);
+        const montoUsd = bcv > 0 ? redondear2(montoBs / bcv) : 0;
+        const montoUsdt = usdt > 0 ? redondear2(montoBs / usdt) : montoUsd;
         return { montoUsd, montoUsdt, montoBs };
       }
 
       if (esMetodoEur(metodo)) {
-        const montoEur = Number(m.toFixed(2));
-        const montoBs = eur > 0 ? Number((montoEur * eur).toFixed(2)) : (bcv > 0 ? Number((montoEur * bcv).toFixed(2)) : 0);
-        const montoUsd = bcv > 0 && montoBs > 0 ? Number((montoBs / bcv).toFixed(2)) : montoEur;
-        const montoUsdt = usdt > 0 && montoBs > 0 ? Number((montoBs / usdt).toFixed(2)) : montoUsd;
+        const montoEur = redondear2(m);
+        const montoBs = eur > 0 ? redondear2(montoEur * eur) : (bcv > 0 ? redondear2(montoEur * bcv) : 0);
+        const montoUsd = bcv > 0 && montoBs > 0 ? redondear2(montoBs / bcv) : montoEur;
+        const montoUsdt = usdt > 0 && montoBs > 0 ? redondear2(montoBs / usdt) : montoUsd;
         return { montoUsd, montoUsdt, montoBs };
       }
 
       if (metodo.toLowerCase().includes("usdt")) {
-        const montoUsdt = Number(m.toFixed(2));
-        const montoBs = usdt > 0 ? Number((montoUsdt * usdt).toFixed(2)) : 0;
-        const montoUsd = bcv > 0 && montoBs > 0 ? Number((montoBs / bcv).toFixed(2)) : montoUsdt;
+        const montoUsdt = redondear2(m);
+        const montoBs = usdt > 0 ? redondear2(montoUsdt * usdt) : 0;
+        const montoUsd = bcv > 0 && montoBs > 0 ? redondear2(montoBs / bcv) : montoUsdt;
         return { montoUsd, montoUsdt, montoBs };
       }
 
-      const montoUsd = Number(m.toFixed(2));
-      const montoBs = usdt > 0 ? Number((montoUsd * usdt).toFixed(2)) : (bcv > 0 ? Number((montoUsd * bcv).toFixed(2)) : 0);
+      const montoUsd = redondear2(m);
+      const montoBs = usdt > 0 ? redondear2(montoUsd * usdt) : (bcv > 0 ? redondear2(montoUsd * bcv) : 0);
       return { montoUsd, montoUsdt: montoUsd, montoBs };
     }
 
@@ -1602,7 +1617,7 @@ export async function mount(root, state) {
         const now = Date.now();
         const tasas = getTasaActiva(state);
         const conv = calcularConversionGasto(montoIngresado, metodo, tasas);
-        const montoOriginal = Number(montoIngresado.toFixed(2));
+        const montoOriginal = redondear2(montoIngresado);
         const gastoId = `GAS-${now}`;
         const fechaIso = obtenerFechaLocalIso(now);
         const fechaHoraTxt = new Intl.DateTimeFormat("es-VE", {
@@ -1762,6 +1777,7 @@ export async function mount(root, state) {
     }
     if (recalcularCarrito && carrito.length) {
       carrito = carrito.map((it) => {
+        if (it.precioEditadoManual) return it;
         const prod = buscarProdCatalogo(it);
         const fijo = Number(it.precioVentaFijoUsd ?? prod?.precioVentaFijoUsd ?? 0);
         return {
@@ -1800,6 +1816,7 @@ export async function mount(root, state) {
       recalcularPreciosCarritoPorClienteYTarifa();
       renderCarrito();
     }
+    if (busqAbierta || busqEl.value.trim()) renderBusqueda();
 
     usarSaldoFavorEnNota = true;
     refrescarEstadoClienteActual();
@@ -1865,7 +1882,7 @@ export async function mount(root, state) {
 
   function subtotalProductos() {
     const base = carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0);
-    return Number(base.toFixed(2));
+    return redondear2(base);
   }
 
   function montoEnvioActual() {
@@ -1878,7 +1895,7 @@ export async function mount(root, state) {
   }
 
   function totalVenta() {
-    return Number((subtotalProductos() + montoEnvioActual()).toFixed(2));
+    return redondear2(subtotalProductos() + montoEnvioActual());
   }
 
   function montoDescuentoFavorActual(tasas = getTasaActiva(state)) {
@@ -1889,11 +1906,11 @@ export async function mount(root, state) {
       tarifaVentaModo,
       tasas
     );
-    return Number(Math.min(favorEnCanal, totalVenta()).toFixed(2));
+    return redondear2(Math.min(favorEnCanal, totalVenta()));
   }
 
   function montoObjetivoHoy(tasas = getTasaActiva(state)) {
-    return Math.max(0, Number((totalVenta() - montoDescuentoFavorActual(tasas)).toFixed(2)));
+    return Math.max(0, redondear2(totalVenta() - montoDescuentoFavorActual(tasas)));
   }
 
   function actualizarLogisticaUI() {
@@ -2022,18 +2039,18 @@ export async function mount(root, state) {
 
   function convertirSaldoDeudaAUsdt(saldo, monedaDeuda = "USDT", tasas = getTasaActiva(state)) {
     const val = Math.max(0, Number(saldo || 0));
-    if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
+    if (!monedaDeuda || monedaDeuda === "USDT") return redondear2(val);
     const tUsdt = Number(tasas.usdtActiva || 0);
-    if (tUsdt <= 0) return Number(val.toFixed(2));
+    if (tUsdt <= 0) return redondear2(val);
     if (monedaDeuda === "EUR_BCV") {
       const tEur = Number(tasas.eurActiva || 0);
-      return tEur > 0 ? Number(((val * tEur) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+      return tEur > 0 ? redondear2((val * tEur) / tUsdt) : redondear2(val);
     }
     if (monedaDeuda === "USD_BCV") {
       const tBcv = Number(tasas.bcvActiva || 0);
-      return tBcv > 0 ? Number(((val * tBcv) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+      return tBcv > 0 ? redondear2((val * tBcv) / tUsdt) : redondear2(val);
     }
-    return Number(val.toFixed(2));
+    return redondear2(val);
   }
 
   function refrescarEstadoClienteActual() {
@@ -2064,15 +2081,13 @@ export async function mount(root, state) {
       return Number(n.saldoPendienteUsd || 0) > 0.01;
     });
 
-    deudaActualClienteUsdt = Number(
-      pendientes
-        .reduce((acc, n) => acc + convertirSaldoDeudaAUsdt(n.saldoPendienteUsd || 0, n.monedaCredito || "USDT", tasas), 0)
-        .toFixed(2)
+    deudaActualClienteUsdt = redondear2(
+      pendientes.reduce((acc, n) => acc + convertirSaldoDeudaAUsdt(n.saldoPendienteUsd || 0, n.monedaCredito || "USDT", tasas), 0)
     );
 
     limiteBox.classList.remove("hidden");
     if (limiteCreditoCliente > 0) {
-      const cupo = Number((limiteCreditoCliente - deudaActualClienteUsdt).toFixed(2));
+      const cupo = redondear2(limiteCreditoCliente - deudaActualClienteUsdt);
       root.querySelector("#txtLimiteActual").textContent = `$${formatearMilesComa(limiteCreditoCliente)}`;
       root.querySelector("#txtCupoDisponible").textContent = cupo >= 0
         ? `(Cupo disponible: ${formatearMilesComa(cupo)} USDT)`
@@ -2090,7 +2105,7 @@ export async function mount(root, state) {
       const etiquetaOrigen = metOrigen || (origenModo === "USDT" ? "Binance USDT" : (origenModo === "EUR" ? "Efectivo EUR" : "Pago Móvil Bs."));
 
       const tasaDiaOrigen = tasaOrigenFavorEnBs(origenModo, tasas);
-      const bsActualizados = tasaDiaOrigen > 0 ? Number((saldoFavorDisponible * tasaDiaOrigen).toFixed(2)) : 0;
+      const bsActualizados = tasaDiaOrigen > 0 ? redondear2(saldoFavorDisponible * tasaDiaOrigen) : 0;
 
       const convFavor = formatearSaldoFavorSegunOrigen(saldoFavorDisponible, monedaVistaFavor, tasas, origenModo);
       const montoBaseEtiqueta = origenModo === "USDT"
@@ -2226,22 +2241,22 @@ export async function mount(root, state) {
       if (lblTotalPrincipal) lblTotalPrincipal.textContent = "TOTAL EUR (+5)";
       etiquetaTasaVuelto = "EUR";
       root.querySelector("#posTotalUsd").textContent = `€${formatearMilesComa(total)}`;
-      totalBsCalculado = eur > 0 ? Number((total * eur).toFixed(2)) : 0;
-      refEurCalculado = Number(total.toFixed(2));
+      totalBsCalculado = eur > 0 ? redondear2(total * eur) : 0;
+      refEurCalculado = redondear2(total);
       refUsdtCalculado = (totalBsCalculado > 0 && usdt > 0)
-        ? Number((totalBsCalculado / usdt).toFixed(2))
-        : Number(total.toFixed(2));
+        ? redondear2(totalBsCalculado / usdt)
+        : redondear2(total);
     } else if (tarifaVentaModo === "BCV") {
       if (lblBcv) lblBcv.textContent = tasas.etiquetaBcv || "BCV Hoy";
       if (lblTotalPrincipal) lblTotalPrincipal.textContent = `TOTAL (${tasas.etiquetaBcv || "BCV"})`;
       etiquetaTasaVuelto = tasas.etiquetaBcv || "BCV Hoy";
       root.querySelector("#posTotalUsd").textContent = `$${formatearMilesComa(total)}`;
-      totalBsCalculado = bcv > 0 ? Number((total * bcv).toFixed(2)) : 0;
+      totalBsCalculado = bcv > 0 ? redondear2(total * bcv) : 0;
       refUsdtCalculado = (totalBsCalculado > 0 && usdt > 0)
-        ? Number((totalBsCalculado / usdt).toFixed(2))
-        : Number(total.toFixed(2));
+        ? redondear2(totalBsCalculado / usdt)
+        : redondear2(total);
       refEurCalculado = (totalBsCalculado > 0 && eur > 0)
-        ? Number((totalBsCalculado / eur).toFixed(2))
+        ? redondear2(totalBsCalculado / eur)
         : 0;
     } else {
       if (lblBcv) lblBcv.textContent = usdt > 0 ? "USDT" : (tasas.etiquetaBcv || "BCV Hoy");
@@ -2249,10 +2264,10 @@ export async function mount(root, state) {
       etiquetaTasaVuelto = usdt > 0 ? "USDT" : (tasas.etiquetaBcv || "BCV Hoy");
       root.querySelector("#posTotalUsd").textContent = `$${formatearMilesComa(total)}`;
       const tasaUsdtBase = usdt > 0 ? usdt : bcv;
-      totalBsCalculado = tasaUsdtBase > 0 ? Number((total * tasaUsdtBase).toFixed(2)) : 0;
-      refUsdtCalculado = Number(total.toFixed(2));
+      totalBsCalculado = tasaUsdtBase > 0 ? redondear2(total * tasaUsdtBase) : 0;
+      refUsdtCalculado = redondear2(total);
       refEurCalculado = (totalBsCalculado > 0 && eur > 0)
-        ? Number((totalBsCalculado / eur).toFixed(2))
+        ? redondear2(totalBsCalculado / eur)
         : 0;
     }
 
@@ -2280,9 +2295,9 @@ export async function mount(root, state) {
       filaNeto.classList.add("hidden");
     }
 
-    const cubierto = Number(pagos.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0).toFixed(2));
-    const restante = Math.max(0, Number((objetivo - cubierto).toFixed(2)));
-    const excedente = Math.max(0, Number((cubierto - objetivo).toFixed(2)));
+    const cubierto = redondear2(pagos.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0));
+    const restante = Math.max(0, redondear2(objetivo - cubierto));
+    const excedente = Math.max(0, redondear2(cubierto - objetivo));
 
     const restEl = root.querySelector("#posRestante");
     restEl.textContent = `${sim}${formatearMilesComa(restante)}`;
@@ -2304,7 +2319,7 @@ export async function mount(root, state) {
 
     const alertaLim = root.querySelector("#alertaExcesoLimite");
     if (esCredito && limiteCreditoCliente > 0 && (deudaActualClienteUsdt + restante) > limiteCreditoCliente + 0.01) {
-      const proyectada = Number((deudaActualClienteUsdt + restante).toFixed(2));
+      const proyectada = redondear2(deudaActualClienteUsdt + restante);
       alertaLim.textContent = `⚠️ Supera el límite de crédito ($${formatearMilesComa(limiteCreditoCliente)}). La deuda total quedaría en ${formatearMilesComa(proyectada)} USDT.`;
       alertaLim.classList.remove("hidden");
     } else {
@@ -2680,6 +2695,9 @@ export async function mount(root, state) {
         precioVentaEurBcv: preciosEfectivos.eur,
         precioUsd: calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo, cliObj),
         precioEditadoManual: false,
+        baseManualUsdt: null,
+        precioManualValor: null,
+        precioManualCanal: null,
         cantidad: sum,
         origen: origenInicial
       });
@@ -2864,9 +2882,12 @@ export async function mount(root, state) {
       );
       refrescarAvisoExcesoAlmacen();
     } else if (e.target.classList.contains("inp-prec")) {
-      carrito[idx].precioEditadoManual = true;
       const res = formatearTextoEnInputConComa(e.target);
+      carrito[idx].precioEditadoManual = true;
       carrito[idx].precioUsd = res.valor;
+      carrito[idx].precioManualValor = res.valor;
+      carrito[idx].precioManualCanal = tarifaVentaModo;
+      carrito[idx].baseManualUsdt = extraerBaseUsdtDesdePrecioYCanal(res.valor, tarifaVentaModo);
     }
     const precioMostrado = Number(carrito[idx].precioUsd || 0);
     const subEl = row.querySelector(".item-subtotal");
@@ -2953,7 +2974,7 @@ export async function mount(root, state) {
       const res = formatearTextoEnInputConComa(e.target);
       pagos[idx].montoBs = res.valor;
       const tBs = tasaModoBsEspecifico(tarifaVentaModo, tarifaVentaModo, tasas);
-      pagos[idx].montoUsd = tBs > 0 ? Number((res.valor / tBs).toFixed(2)) : 0;
+      pagos[idx].montoUsd = tBs > 0 ? redondear2(res.valor / tBs) : 0;
       recalcularYRenderPagos(true);
       persistirBorradorPos();
     } else if (e.target.classList.contains("inp-pmontoeur")) {
@@ -2963,11 +2984,11 @@ export async function mount(root, state) {
       pagos[idx].montoEur = res.valor;
       if (tarifaVentaModo === "EUR") {
         pagos[idx].montoUsd = res.valor;
-        pagos[idx].montoBs = tEur > 0 ? Number((res.valor * tEur).toFixed(2)) : 0;
+        pagos[idx].montoBs = tEur > 0 ? redondear2(res.valor * tEur) : 0;
       } else if (tEur > 0 && tCanal > 0) {
-        const bsEquiv = Number((res.valor * tEur).toFixed(2));
+        const bsEquiv = redondear2(res.valor * tEur);
         pagos[idx].montoBs = bsEquiv;
-        pagos[idx].montoUsd = Number((bsEquiv / tCanal).toFixed(2));
+        pagos[idx].montoUsd = redondear2(bsEquiv / tCanal);
       } else {
         pagos[idx].montoUsd = res.valor;
         pagos[idx].montoBs = 0;
@@ -2996,7 +3017,7 @@ export async function mount(root, state) {
 
     if (e.target.closest(".btn-completar-restante")) {
       const otros = pagos.reduce((acc, p, i) => (i === idx ? acc : acc + Number(p.montoUsd || 0)), 0);
-      const faltante = Math.max(0, Number((montoObjetivoHoy(tasas) - otros).toFixed(2)));
+      const faltante = Math.max(0, redondear2(montoObjetivoHoy(tasas) - otros));
       pagos[idx].autoLlenado = false;
       pagos[idx].manualBs = false;
       pagos[idx].montoUsd = faltante;
@@ -3058,6 +3079,7 @@ export async function mount(root, state) {
         recalcularPreciosCarritoPorClienteYTarifa();
         renderCarrito();
       }
+      if (busqAbierta || busqEl.value.trim()) renderBusqueda();
       refrescarEstadoClienteActual();
       persistirBorradorPos();
     }
@@ -3180,7 +3202,7 @@ export async function mount(root, state) {
       const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
       const cantTotal = Math.max(1, Number(it.cantidad || 1));
       const costoFresco = prod ? Number(prod.costoUsd || 0) : Number(it.costoUsd || 0);
-      const precioUnitFinal = Number(Number(it.precioUsd || 0).toFixed(2));
+      const precioUnitFinal = redondear2(Number(it.precioUsd || 0));
       const metaExtra = {
         marca: it.marca || prod?.marca || "",
         talla: it.talla || prod?.talla || "",
@@ -3282,7 +3304,7 @@ export async function mount(root, state) {
           cedulaDestinatario: docCli !== "V-00000000" ? docCli : "",
           telefono,
           modalidadPagoEnvio: cargo > 0 ? "prepagado" : "incluido",
-          montoEnvioUsd: Number(cargo.toFixed(2)),
+          montoEnvioUsd: redondear2(cargo),
           guia: "",
           estadoEnvio: "por_despachar",
           actualizadoTs: now
@@ -3312,7 +3334,7 @@ export async function mount(root, state) {
         cedulaDestinatario,
         telefono,
         modalidadPagoEnvio,
-        montoEnvioUsd: Number(cargo.toFixed(2)),
+        montoEnvioUsd: redondear2(cargo),
         guia,
         estadoEnvio: guia ? "enviado" : "por_despachar",
         actualizadoTs: now
@@ -3380,33 +3402,33 @@ export async function mount(root, state) {
       }
     }
 
-    const subtotalProductosUsd = Number(
-      itemsFinales.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0).toFixed(2)
+    const subtotalProductosUsd = redondear2(
+      itemsFinales.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0)
     );
-    const costoTotalUsd = Number(
-      itemsFinales.reduce((acc, it) => acc + it.cantidad * Number(it.costoUsd || 0), 0).toFixed(2)
+    const costoTotalUsd = redondear2(
+      itemsFinales.reduce((acc, it) => acc + it.cantidad * Number(it.costoUsd || 0), 0)
     );
-    const cargoEnvioUsd = Number(logisticaRes.envio?.montoEnvioUsd || 0);
-    const totalUsd = Number((subtotalProductosUsd + cargoEnvioUsd).toFixed(2));
-    const utilidadUsd = Number((subtotalProductosUsd - costoTotalUsd).toFixed(2));
+    const cargoEnvioUsd = redondear2(Number(logisticaRes.envio?.montoEnvioUsd || 0));
+    const totalUsd = redondear2(subtotalProductosUsd + cargoEnvioUsd);
+    const utilidadUsd = redondear2(subtotalProductosUsd - costoTotalUsd);
 
     const descuentoSolicitado = montoDescuentoFavorActual(tasas);
-    const objetivoSolicitado = Math.max(0, Number((totalUsd - descuentoSolicitado).toFixed(2)));
+    const objetivoSolicitado = Math.max(0, redondear2(totalUsd - descuentoSolicitado));
 
     let pagosValidos = pagos
       .filter((p) => Number(p.montoUsd) > 0 || Boolean(p.capture))
       .map((p) => {
-        const usd = Number(Number(p.montoUsd || 0).toFixed(2));
+        const usd = redondear2(Number(p.montoUsd || 0));
         let bsReal = 0;
         if (esMetodoBs(p.metodo)) {
           const tBs = tasaModoBsEspecifico(tarifaVentaModo, tarifaVentaModo, tasas);
           bsReal = Number(p.montoBs || 0) > 0
-            ? Number(Number(p.montoBs).toFixed(2))
-            : (tBs > 0 ? Number((usd * tBs).toFixed(2)) : 0);
+            ? redondear2(Number(p.montoBs))
+            : (tBs > 0 ? redondear2(usd * tBs) : 0);
         } else if (esMetodoEur(p.metodo) && Number(p.montoEur || 0) > 0 && tasas.eurActiva > 0) {
-          bsReal = Number((Number(p.montoEur) * tasas.eurActiva).toFixed(2));
+          bsReal = redondear2(Number(p.montoEur) * tasas.eurActiva);
         } else {
-          bsReal = tCanal > 0 ? Number((usd * tCanal).toFixed(2)) : 0;
+          bsReal = tCanal > 0 ? redondear2(usd * tCanal) : 0;
         }
         const obj = {
           metodo: p.metodo,
@@ -3416,13 +3438,13 @@ export async function mount(root, state) {
           _captureDraft: p.capture || null
         };
         if (esMetodoBs(p.metodo)) obj.tasaBsModo = tarifaVentaModo;
-        if (esMetodoEur(p.metodo) && Number(p.montoEur || 0) > 0) obj.montoEur = Number(Number(p.montoEur).toFixed(2));
+        if (esMetodoEur(p.metodo) && Number(p.montoEur || 0) > 0) obj.montoEur = redondear2(Number(p.montoEur));
         return obj;
       });
 
-    const totalEntregadoHoy = Number(pagosValidos.reduce((acc, p) => acc + p.montoUsd, 0).toFixed(2));
-    const restanteSolicitado = Math.max(0, Number((objetivoSolicitado - totalEntregadoHoy).toFixed(2)));
-    const excedenteSolicitado = Math.max(0, Number((totalEntregadoHoy - objetivoSolicitado).toFixed(2)));
+    const totalEntregadoHoy = redondear2(pagosValidos.reduce((acc, p) => acc + p.montoUsd, 0));
+    const restanteSolicitado = Math.max(0, redondear2(objetivoSolicitado - totalEntregadoHoy));
+    const excedenteSolicitado = Math.max(0, redondear2(totalEntregadoHoy - objetivoSolicitado));
 
     if (!esCredito && restanteSolicitado > 0.01) {
       liberarBloqueo();
@@ -3438,7 +3460,7 @@ export async function mount(root, state) {
     }
 
     if (esCredito && limiteCreditoCliente > 0 && (deudaActualClienteUsdt + restanteSolicitado) > limiteCreditoCliente + 0.01) {
-      const proyectada = Number((deudaActualClienteUsdt + restanteSolicitado).toFixed(2));
+      const proyectada = redondear2(deudaActualClienteUsdt + restanteSolicitado);
       if (!confirm(`⚠️ ${nomCli} supera su límite de crédito ($${formatearMilesComa(limiteCreditoCliente)}).\nSu deuda total quedaría en ${formatearMilesComa(proyectada)} USDT.\n\n¿Autorizar y emitir esta nota de todas formas?`)) {
         liberarBloqueo();
         return;
@@ -3463,6 +3485,7 @@ export async function mount(root, state) {
 
         let cliFavorFresco = 0;
         let cliOrigenFavorFresco = "USDT";
+        let cliFavorMetodoFresco = "";
         let cliLimiteFresco = limiteCreditoCliente;
         let cliPreciosPrevios = {};
         if (docCli !== "V-00000000") {
@@ -3470,6 +3493,7 @@ export async function mount(root, state) {
           const cliData = cliSnap.data() || {};
           cliFavorFresco = Number(cliData.saldoAFavorUsd || 0);
           cliOrigenFavorFresco = obtenerOrigenFavorModo(cliData);
+          cliFavorMetodoFresco = cliData.saldoFavorMetodo || "";
           if (cliData.limiteCreditoUsd !== undefined) {
             cliLimiteFresco = Number(cliData.limiteCreditoUsd || 0);
           }
@@ -3481,13 +3505,13 @@ export async function mount(root, state) {
         const favorEnCanalFresco = usarSaldoFavorEnNota && docCli !== "V-00000000"
           ? convertirFavorAUnidadCanalVenta(cliFavorFresco, cliOrigenFavorFresco, tarifaVentaModo, tasas)
           : 0;
-        const descuentoRealCanal = Number(Math.min(favorEnCanalFresco, totalUsd).toFixed(2));
-        const descuentoRealUnidadFavor = Number(
-          Math.min(cliFavorFresco, convertirDescuentoCanalAUnidadFavor(descuentoRealCanal, cliOrigenFavorFresco, tarifaVentaModo, tasas)).toFixed(2)
+        const descuentoRealCanal = redondear2(Math.min(favorEnCanalFresco, totalUsd));
+        const descuentoRealUnidadFavor = redondear2(
+          Math.min(cliFavorFresco, convertirDescuentoCanalAUnidadFavor(descuentoRealCanal, cliOrigenFavorFresco, tarifaVentaModo, tasas))
         );
-        const objetivoReal = Math.max(0, Number((totalUsd - descuentoRealCanal).toFixed(2)));
-        const restanteReal = Math.max(0, Number((objetivoReal - totalEntregadoHoy).toFixed(2)));
-        const excedenteReal = Math.max(0, Number((totalEntregadoHoy - objetivoReal).toFixed(2)));
+        const objetivoReal = Math.max(0, redondear2(totalUsd - descuentoRealCanal));
+        const restanteReal = Math.max(0, redondear2(objetivoReal - totalEntregadoHoy));
+        const excedenteReal = Math.max(0, redondear2(totalEntregadoHoy - objetivoReal));
 
         if (!esCredito && restanteReal > 0.01) {
           throw new Error(`El saldo a favor cambió en línea: faltan ${sim}${formatearMilesComa(restanteReal)} por cubrir.`);
@@ -3498,7 +3522,7 @@ export async function mount(root, state) {
         }
 
         const vueltoEntregadoUsd = excedenteReal > 0.01 && modoExcedente === "vuelto" ? excedenteReal : 0;
-        const sobrepagoGenerado = excedenteReal > 0.01 && modoExcedente === "favor" && docCli !== "V-00000000"
+        const sobrepagoGeneradoCanal = excedenteReal > 0.01 && modoExcedente === "favor" && docCli !== "V-00000000"
           ? excedenteReal
           : 0;
 
@@ -3514,17 +3538,30 @@ export async function mount(root, state) {
             if (porRestar <= 0.005) break;
             const desc = Math.min(pagosAjustados[i].montoUsd, porRestar);
             pagosAjustados[i].recibidoUsd = pagosAjustados[i].montoUsd;
-            pagosAjustados[i].montoUsd = Number((pagosAjustados[i].montoUsd - desc).toFixed(2));
-            if (!esMetodoBs(pagosAjustados[i].metodo)) {
-              pagosAjustados[i].montoBs = tCanal > 0 ? Number((pagosAjustados[i].montoUsd * tCanal).toFixed(2)) : 0;
+            pagosAjustados[i].montoUsd = redondear2(pagosAjustados[i].montoUsd - desc);
+            if (esMetodoBs(pagosAjustados[i].metodo)) {
+              const tBs = tasaModoBsEspecifico(pagosAjustados[i].tasaBsModo || tarifaVentaModo, tarifaVentaModo, tasas);
+              pagosAjustados[i].montoBs = tBs > 0 ? redondear2(pagosAjustados[i].montoUsd * tBs) : 0;
+            } else if (esMetodoEur(pagosAjustados[i].metodo)) {
+              const tEur = Number(tasas.eurActiva || 0);
+              if (tarifaVentaModo === "EUR") {
+                pagosAjustados[i].montoEur = pagosAjustados[i].montoUsd;
+                pagosAjustados[i].montoBs = tEur > 0 ? redondear2(pagosAjustados[i].montoUsd * tEur) : 0;
+              } else if (tCanal > 0 && tEur > 0) {
+                pagosAjustados[i].montoBs = redondear2(pagosAjustados[i].montoUsd * tCanal);
+                pagosAjustados[i].montoEur = redondear2(pagosAjustados[i].montoBs / tEur);
+              }
+            } else {
+              pagosAjustados[i].montoBs = tCanal > 0 ? redondear2(pagosAjustados[i].montoUsd * tCanal) : 0;
             }
-            porRestar = Number((porRestar - desc).toFixed(2));
+            porRestar = redondear2(porRestar - desc);
           }
         }
 
         let sobrepagoMetodo = "";
         let sobrepagoTasaModo = tarifaVentaModo;
-        if (sobrepagoGenerado > 0.01 && pagosAjustados.length) {
+        let sobrepagoAcreditadoOriginal = 0;
+        if (sobrepagoGeneradoCanal > 0.01 && pagosAjustados.length) {
           const pagoOrigenSobrepago =
             [...pagosAjustados].reverse().find((p) => Number(p.montoUsd || 0) > 0) || pagosAjustados[0];
           sobrepagoMetodo = pagoOrigenSobrepago?.metodo || "Efectivo USD";
@@ -3533,6 +3570,12 @@ export async function mount(root, state) {
             : (String(sobrepagoMetodo).toLowerCase().includes("usdt")
                 ? "USDT"
                 : (esMetodoEur(sobrepagoMetodo) ? "EUR" : tarifaVentaModo));
+          sobrepagoAcreditadoOriginal = convertirEntreModosTasa(
+            sobrepagoGeneradoCanal,
+            tarifaVentaModo,
+            sobrepagoTasaModo,
+            tasas
+          );
         }
 
         const deltasPorProd = new Map();
@@ -3630,8 +3673,11 @@ export async function mount(root, state) {
           pagosConCaptureCount,
           vueltoEntregadoUsd,
           saldoFavorAplicadoUsd: descuentoRealCanal,
+          saldoFavorDescontadoOriginal: descuentoRealUnidadFavor,
+          saldoFavorOrigenModoUsado: descuentoRealUnidadFavor > 0.01 ? cliOrigenFavorFresco : "",
           saldoFavorDejadoAparte: !usarSaldoFavorEnNota && cliFavorFresco > 0.01,
-          sobrepagoUsd: sobrepagoGenerado,
+          sobrepagoUsd: sobrepagoGeneradoCanal,
+          sobrepagoAcreditadoOriginal,
           sobrepagoMetodo,
           sobrepagoTasaModo,
           esCredito: esCredito && saldoPendienteUsd > 0.01,
@@ -3662,10 +3708,19 @@ export async function mount(root, state) {
         tx.set(refs.empresaRef, { correlativos: { notaEntregaActual: sigNum } }, { merge: true });
 
         if (docCli !== "V-00000000") {
-          const nuevoSaldoFavorCli = Math.max(
-            0,
-            Number((cliFavorFresco - descuentoRealUnidadFavor + sobrepagoGenerado).toFixed(2))
-          );
+          const favorRestantePrevio = Math.max(0, redondear2(cliFavorFresco - descuentoRealUnidadFavor));
+          let nuevoSaldoFavorCli = favorRestantePrevio;
+          let finalFavorModo = cliOrigenFavorFresco;
+          let finalFavorMetodo = cliFavorMetodoFresco;
+
+          if (sobrepagoAcreditadoOriginal > 0.01) {
+            const previoConvertido = favorRestantePrevio > 0.01
+              ? convertirEntreModosTasa(favorRestantePrevio, cliOrigenFavorFresco, sobrepagoTasaModo, tasas)
+              : 0;
+            nuevoSaldoFavorCli = redondear2(previoConvertido + sobrepagoAcreditadoOriginal);
+            finalFavorModo = sobrepagoTasaModo;
+            finalFavorMetodo = sobrepagoMetodo;
+          }
 
           if (esModoCalzado) {
             for (const it of itemsFinales) {
@@ -3673,26 +3728,19 @@ export async function mount(root, state) {
               if (!claveVar) continue;
               const precioItem = Number(it.precioUsd || 0);
               if (precioItem <= 0) continue;
-              const baseUsdtItem = tarifaVentaModo === "BCV"
-                ? Number((precioItem - 10).toFixed(2))
-                : (tarifaVentaModo === "EUR" ? Number((precioItem - 5).toFixed(2)) : precioItem);
-              const prodCat = buscarProdCatalogo(it);
-              const baseCat = obtenerBaseUsdtCatalogo(prodCat || it);
-              const prevReg = cliPreciosPrevios[claveVar];
-              const prevUsdt = Number(prevReg?.precioUsdt ?? prevReg?.precioUsd ?? 0);
+              const baseUsdtItem = extraerBaseUsdtDesdePrecioYCanal(precioItem, tarifaVentaModo);
+              if (baseUsdtItem <= 0) continue;
 
-              if (baseUsdtItem > baseCat + 0.009 || prevUsdt > 0) {
-                const precioFinalMemoria = Number(Math.max(baseUsdtItem, prevUsdt, baseCat).toFixed(2));
-                cliPreciosPrevios[claveVar] = {
-                  codigo: it.codigo || "",
-                  talla: it.talla || "",
-                  colorProducto: it.colorProducto || "",
-                  precioUsdt: precioFinalMemoria,
-                  precioUsd: precioFinalMemoria,
-                  folio: sigFolio,
-                  actualizadoTs: now
-                };
-              }
+              // Guarda siempre el ÚLTIMO precio vendido en base USDT para esta variante
+              cliPreciosPrevios[claveVar] = {
+                codigo: it.codigo || "",
+                talla: it.talla || "",
+                colorProducto: it.colorProducto || "",
+                precioUsdt: baseUsdtItem,
+                precioUsd: baseUsdtItem,
+                folio: sigFolio,
+                actualizadoTs: now
+              };
             }
           }
 
@@ -3706,10 +3754,10 @@ export async function mount(root, state) {
           if (esModoCalzado && Object.keys(cliPreciosPrevios).length) {
             payloadCli.preciosPorVariante = cliPreciosPrevios;
           }
-          if (sobrepagoGenerado > 0.01) {
-            payloadCli.saldoFavorMetodo = sobrepagoMetodo;
-            payloadCli.saldoFavorTasaModo = sobrepagoTasaModo;
-          } else if (nuevoSaldoFavorCli <= 0.01) {
+          if (nuevoSaldoFavorCli > 0.01) {
+            payloadCli.saldoFavorMetodo = finalFavorMetodo;
+            payloadCli.saldoFavorTasaModo = finalFavorModo;
+          } else {
             payloadCli.saldoFavorMetodo = "";
             payloadCli.saldoFavorTasaModo = "";
           }
@@ -3848,18 +3896,18 @@ export async function mount(root, state) {
   if (state.cotizacionPendiente) {
     const cot = state.cotizacionPendiente;
     state.cotizacionPendiente = null;
+    limpiarBorradorPersistido();
     cotizacionOrigenId = cot.id || cot.folio || null;
-    docEl.value = cot.cliente?.documento || "";
-    nomEl.value = cot.cliente?.nombre || "";
+    docEl.value = cot.cliente?.documento && cot.cliente.documento !== "V-00000000" ? cot.cliente.documento : "";
+    nomEl.value = cot.cliente?.nombre && cot.cliente.nombre !== "Consumidor Final" ? cot.cliente.nombre : "";
 
     const docNormCot = normalizarIdVE(docEl.value);
     if (docNormCot && docNormCot !== "V-00000000") ultimoClienteAplicadoId = docNormCot;
 
-    if (["USDT", "BCV", "EUR"].includes(cot.tarifaVentaModo)) {
-      tarifaVentaModo = cot.tarifaVentaModo;
-      tarifaVentaManual = true;
-      actualizarBotonesTarifaVentaUI();
-    }
+    const canalCot = ["USDT", "BCV", "EUR"].includes(cot.tarifaVentaModo) ? cot.tarifaVentaModo : "USDT";
+    tarifaVentaModo = canalCot;
+    tarifaVentaManual = false;
+    actualizarBotonesTarifaVentaUI();
 
     if (cot.multiplicador && !esModoCalzado) aplicarFactorPos(cot.multiplicador, true, false);
 
@@ -3876,6 +3924,13 @@ export async function mount(root, state) {
       const dispAlm = Math.max(0, Number(prod?.stockAlmacen || 0));
       const origenActualizado = !usaDobleInventario ? "almacen" : (dispAlm > 0 ? "almacen" : (it.origen || "planta"));
       const precios = obtenerPreciosCatalogoItem(prod || it);
+      const baseCotUsdt = Number.isFinite(Number(it.baseManualUsdt))
+        ? Number(it.baseManualUsdt)
+        : extraerBaseUsdtDesdePrecioYCanal(it.precioUsd, canalCot);
+      const precioFinalCot = esModoCalzado
+        ? calcularPrecioDesdeBaseUsdt(Math.max(precios.usdt, baseCotUsdt), canalCot)
+        : Number(it.precioUsd || 0);
+
       return {
         ...it,
         id: prod?.id || it.prodId || it.id,
@@ -3889,7 +3944,11 @@ export async function mount(root, state) {
         precioVentaUsdt: precios.usdt,
         precioVentaBcvUsd: precios.bcv,
         precioVentaEurBcv: precios.eur,
+        precioUsd: precioFinalCot,
         precioEditadoManual: true,
+        baseManualUsdt: Math.max(precios.usdt, baseCotUsdt),
+        precioManualValor: precioFinalCot,
+        precioManualCanal: canalCot,
         costoUsd: costoActual,
         origen: origenActualizado
       };
@@ -3900,6 +3959,7 @@ export async function mount(root, state) {
       root.querySelector("#avisoCostoCotizacion").classList.remove("hidden");
     }
 
+    pagos = [];
     refrescarEstadoClienteActual();
     persistirBorradorPos();
   } else {
