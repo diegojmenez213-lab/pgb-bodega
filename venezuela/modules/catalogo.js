@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  deleteDoc,
   writeBatch,
   serverTimestamp,
   obtenerFechaLocalIso
@@ -816,7 +817,6 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <!-- Cabecera compacta en PC para ver los productos de inmediato -->
       <div class="ve-card p-3 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
@@ -920,7 +920,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Reporte Excel plegable en una línea compacta -->
       <details id="panelCambiosPlanta" class="hidden ve-card border-sky-200 bg-sky-50/50 px-3.5 py-2.5">
         <summary class="cursor-pointer list-none flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2 min-w-0">
@@ -945,14 +944,12 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 0: Detalle de Zapato (Tallas y Colores sin mover la cuadrícula) -->
     <div id="modalDetalleModelo" class="hidden fixed inset-0 z-[72] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full sm:max-w-xl flex flex-col rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:90dvh;">
         <div id="bodyModalDetalleModelo" class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 min-h-0"></div>
       </div>
     </div>
 
-    <!-- Modal 1: Crear ubicación -->
     <div id="modalCrearUbic" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-3 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl p-4 space-y-3 overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="flex items-center justify-between gap-2 shrink-0">
@@ -973,7 +970,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 2: Mover ubicación -->
     <div id="modalMoverUbic" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-3 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-md flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
@@ -999,7 +995,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 3: Añadir productos a ubicación -->
     <div id="modalAnadirProds" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-2xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
@@ -1030,7 +1025,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 4: Leyenda colores Excel -->
     <div id="modalColoresExcel" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-lg flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
@@ -1052,7 +1046,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 5: Producto Manual -->
     <div id="modalProductoManual" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
@@ -1130,15 +1123,17 @@ export async function mount(root, state) {
               <span id="pmWrapPreviewMayor" class="${esModoCalzado ? "hidden" : ""}">Mayor (×${fMayor}): <strong id="pmPreviewMayor" class="font-mono-ve text-slate-950">$0.00</strong></span>
             </div>
           </div>
-          <div class="flex items-center justify-end gap-2 pt-1">
-            <button type="button" class="btn-cerrar-modal px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Cancelar</button>
-            <button id="btnGuardarProdManual" type="submit" class="px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-extrabold cursor-pointer">✓ Guardar Producto</button>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button type="button" id="btnEliminarProdManual" class="hidden px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer">🗑 Eliminar</button>
+            <div class="flex items-center gap-2 ml-auto">
+              <button type="button" class="btn-cerrar-modal px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Cancelar</button>
+              <button id="btnGuardarProdManual" type="submit" class="px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-extrabold cursor-pointer">✓ Guardar Producto</button>
+            </div>
           </div>
         </form>
       </div>
     </div>
 
-    <!-- Modal 6: Editor de Categorías, Subfiltros y Rangos -->
     <div id="modalEditorFiltros" class="hidden fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-2xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px); max-width:100%;">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-white">
@@ -1176,7 +1171,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 7: Vista previa y confirmación de Orden de Fábrica -->
     <div id="modalOrdenFabrica" class="hidden fixed inset-0 z-[85] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
       <div class="bg-white w-full max-w-3xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
         <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-start justify-between gap-2 shrink-0">
@@ -1248,6 +1242,8 @@ export async function mount(root, state) {
   let productoEditandoId = null;
   let cargando = false;
   let guardandoUbic = false;
+  let guardandoManual = false;
+  let guardandoExcel = false;
 
   const tabAlm = root.querySelector("#tabAlmacen");
   const tabPla = root.querySelector("#tabPlanta");
@@ -1686,7 +1682,7 @@ export async function mount(root, state) {
   });
 
   root.querySelector("#btnConfirmarOrdenFabrica").addEventListener("click", async () => {
-    if (!ordenFabricaDraft) return;
+    if (!ordenFabricaDraft || guardandoExcel) return;
     const { provNombre, provId, modelos, destinoStockExcel } = ordenFabricaDraft;
 
     const nuevosSinNombre = modelos.filter((m) => !m.yaExiste && !textoSeguro(m.descripcion).trim());
@@ -1702,6 +1698,7 @@ export async function mount(root, state) {
     const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
     const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
 
+    guardandoExcel = true;
     const btn = root.querySelector("#btnConfirmarOrdenFabrica");
     btn.disabled = true;
     btn.textContent = "Guardando pares...";
@@ -1788,8 +1785,11 @@ export async function mount(root, state) {
     } catch (err) {
       alert("Error guardando orden: " + err.message);
     } finally {
-      btn.disabled = false;
-      btn.textContent = "✓ Confirmar y Cargar Pares al Inventario";
+      guardandoExcel = false;
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "✓ Confirmar y Cargar Pares al Inventario";
+      }
     }
   });
 
@@ -2074,8 +2074,9 @@ export async function mount(root, state) {
     if (esModoCalzado) {
       const bcvPreview = fijo > 0 ? fijo + 10 : 0;
       const eurPreview = fijo > 0 ? fijo + 5 : 0;
+      const bajoCosto = fijo > 0 && costo > 0 && fijo < costo;
       lblDetal.innerHTML = fijo > 0
-        ? `BCV (+10): <strong class="font-mono-ve text-sky-900">$${bcvPreview.toFixed(2)}</strong> • EUR (+5): <strong class="font-mono-ve text-violet-900">€${eurPreview.toFixed(2)}</strong>`
+        ? `BCV (+10): <strong class="font-mono-ve text-sky-900">$${bcvPreview.toFixed(2)}</strong> • EUR (+5): <strong class="font-mono-ve text-violet-900">€${eurPreview.toFixed(2)}</strong>${bajoCosto ? ` • <span class="text-rose-700 font-extrabold">⚠️ Venta &lt; Costo</span>` : ""}`
         : `Ingresa el precio Venta USDT ($)`;
       return;
     }
@@ -2091,6 +2092,7 @@ export async function mount(root, state) {
   function abrirModalProductoManual(prodEditar = null) {
     productoEditandoId = prodEditar ? prodEditar.id : null;
     root.querySelector("#titModalProdManual").textContent = prodEditar ? `Editar / Ajustar Stock: ${prodEditar.codigo || prodEditar.id}` : "Nuevo Producto";
+    root.querySelector("#btnEliminarProdManual").classList.toggle("hidden", !prodEditar);
 
     const sugCats = Array.from(new Set([...configFiltros.categorias.map((c) => c.id), "ZAPATOS", "CASUAL", "DEPORTIVO", "RUNNING", "BOTA", "CARTERAS", "RELOJES"]));
     root.querySelector("#listaCategoriasSug").innerHTML = sugCats.map((c) => `<option value="${escaparHtml(c)}"></option>`).join("");
@@ -2120,8 +2122,38 @@ export async function mount(root, state) {
 
   btnNuevoProdManual.addEventListener("click", () => abrirModalProductoManual(null));
 
+  root.querySelector("#btnEliminarProdManual").addEventListener("click", async () => {
+    if (!productoEditandoId || guardandoManual) return;
+    const prod = productos.find((x) => x.id === productoEditandoId);
+    if (!prod) return;
+    const stAlm = Math.max(0, Number(prod.stockAlmacen || 0));
+    const stPla = Math.max(0, Number(prod.stockPlanta || 0));
+
+    if (stAlm > 0 || stPla > 0) {
+      const okStock = confirm(
+        `⚠️ Esta variante todavía tiene stock registrado (${stAlm} en ${lblAlmTitulo}${usaDobleInventario ? `, ${stPla} en ${lblPlaTitulo}` : ""}).\n\n¿Seguro que deseas eliminar "${prod.codigo || prod.descripcion}" de forma permanente?`
+      );
+      if (!okStock) return;
+    } else if (!confirm(`¿Eliminar "${prod.codigo || prod.descripcion}" del catálogo?`)) {
+      return;
+    }
+
+    guardandoManual = true;
+    try {
+      await deleteDoc(doc(refs.catalogo(), prod.id));
+      modalProdManual.classList.add("hidden");
+      productoEditandoId = null;
+      if (modeloModalClave) renderModalDetalleModelo();
+    } catch (err) {
+      alert("No se pudo eliminar: " + err.message);
+    } finally {
+      guardandoManual = false;
+    }
+  });
+
   root.querySelector("#formProdManual").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (guardandoManual) return;
     const btn = root.querySelector("#btnGuardarProdManual");
     const descripcion = root.querySelector("#pmDescripcion").value.trim();
     if (!descripcion) return alert("Escribe la descripción o modelo del producto.");
@@ -2142,6 +2174,39 @@ export async function mount(root, state) {
     const stockPlanta = usaDobleInventario ? Math.max(0, parseInt(root.querySelector("#pmStockPla").value || "0", 10) || 0) : 0;
     const targetId = productoEditandoId || limpiarDocId(`${provId}__${limpiarDocId(codigoFinal)}`);
 
+    // Blindaje 1: evitar duplicados exactos de variante (código + talla + color o descripción + talla + color)
+    const codNormNuevo = normalizarCodigoClave(codigoFinal);
+    const descNormNuevo = normalizarTexto(descripcion);
+    const duplicado = productos.find((p) => {
+      if (!p || p.id === targetId) return false;
+      if (usaDobleInventario && normalizarIdProveedor(p.proveedor) !== provId) return false;
+      const mismaTalla = textoSeguro(p.talla).trim().toUpperCase() === talla;
+      const mismoColor = normalizarNombreColor(p.colorProducto) === colorProducto;
+      if (!mismaTalla || !mismoColor) return false;
+      const mismoCod = codNormNuevo && normalizarCodigoClave(p.codigo || p.id) === codNormNuevo;
+      const mismaDesc = descNormNuevo && normalizarTexto(p.descripcion) === descNormNuevo;
+      return mismoCod || mismoDesc;
+    });
+
+    if (duplicado) {
+      return alert(
+        `Ya existe una variante igual en el catálogo:\n\n` +
+        `• Código: ${duplicado.codigo || duplicado.id}\n` +
+        `• Modelo: ${duplicado.descripcion || "---"}\n` +
+        `${talla ? `• Talla: ${talla}\n` : ""}${colorProducto ? `• Color: ${colorProducto}\n` : ""}\n` +
+        `Edita esa variante directamente en vez de crear un duplicado.`
+      );
+    }
+
+    // Blindaje 2: advertir si el precio de venta está por debajo del costo
+    const ventaReferencia = precioVentaFijoUsd > 0 ? precioVentaFijoUsd : (esModoCalzado ? 0 : costoUsd * fDetal);
+    if (costoUsd > 0 && ventaReferencia > 0 && ventaReferencia < costoUsd - 0.009) {
+      const okPerdida = confirm(
+        `⚠️ El precio de venta ($${ventaReferencia.toFixed(2)}) es menor que el costo ($${costoUsd.toFixed(2)}).\n\n¿Deseas guardarlo así de todas formas?`
+      );
+      if (!okPerdida) return;
+    }
+
     const prevProd = productos.find((x) => x.id === targetId);
     const stockAnterior = Number(prevProd?.stockAlmacen || 0);
     const baseCiclo = stockAlmacen > stockAnterior
@@ -2152,6 +2217,7 @@ export async function mount(root, state) {
     const precioVentaBcvUsd = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 10).toFixed(2)) : 0;
     const precioVentaEurBcv = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 5).toFixed(2)) : 0;
 
+    guardandoManual = true;
     btn.disabled = true;
     btn.textContent = "Guardando...";
     try {
@@ -2176,8 +2242,11 @@ export async function mount(root, state) {
     } catch (err) {
       alert("Error guardando producto: " + err.message);
     } finally {
-      btn.disabled = false;
-      btn.textContent = "✓ Guardar Producto";
+      guardandoManual = false;
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "✓ Guardar Producto";
+      }
     }
   });
 
@@ -3019,7 +3088,6 @@ export async function mount(root, state) {
     return Array.from(mapa.values()).sort((a, b) => ordenarNatural(a.nombre, b.nombre));
   }
 
-  /* ===== Cuadrícula simétrica: 2 cols en laptop, 3 en monitores anchos, 3 bloques de precio, detalle en modal ===== */
   function renderCuadriculaCalzado(filtrados, esAlm) {
     const modelos = agruparModelosCalzado(filtrados, esAlm);
 
@@ -3240,6 +3308,8 @@ export async function mount(root, state) {
     file, provNombre, provId, itemsExcel, modoLista = "normal", noIncluyeStock = false,
     usaColores = false, coloresDisponiblesSet = null, coloresEtiquetasObj = null, destinoStockExcel = "planta"
   }) {
+    if (guardandoExcel) return;
+    guardandoExcel = true;
     const progWrap = root.querySelector("#progExcelWrap");
     const progBar = root.querySelector("#progExcelBar");
     const progPct = root.querySelector("#progExcelPct");
@@ -3409,6 +3479,8 @@ export async function mount(root, state) {
     } catch (err) {
       progWrap.classList.add("hidden");
       alert("Error actualizando Excel: " + err.message);
+    } finally {
+      guardandoExcel = false;
     }
   }
 
