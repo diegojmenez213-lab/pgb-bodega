@@ -7,6 +7,7 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
   runTransaction,
   normalizarIdVE,
   serverTimestamp,
@@ -14,6 +15,8 @@ import {
   procesarArchivoComprobante
 } from "../core/db.js";
 import { abrirDocumentoPDF } from "./documentos-pdf.js";
+
+const EXPIRACION_COT_MS = 3 * 24 * 60 * 60 * 1000; // 3 días exactos
 
 const METODOS_PAGO = [
   "Efectivo USD",
@@ -32,6 +35,10 @@ const AGENCIAS_ENVIO = [
   "Tealca",
   "Delivery Local"
 ];
+
+function redondear2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
 
 function escaparHtml(str = "") {
   return String(str)
@@ -57,16 +64,48 @@ function construirClaveVariantePrecio(item = {}) {
   return [cod, talla, color].filter(Boolean).join("__");
 }
 
-function obtenerBaseUsdtCatalogo(prodData = {}, item = {}) {
-  const costo = Number(prodData?.costoUsd ?? item?.costoUsd ?? 0);
-  const baseUsdt = Number(
-    prodData?.precioVentaUsdt ??
-    prodData?.precioVentaFijoUsd ??
-    item?.precioVentaUsdt ??
-    item?.precioVentaFijoUsd ??
-    0
-  );
-  return Number((baseUsdt > 0 ? baseUsdt : costo).toFixed(2));
+function extraerBaseUsdtDesdePrecioYCanal(precio, canal = "USDT") {
+  const p = Number(precio || 0);
+  if (p <= 0) return 0;
+  if (canal === "BCV") return Math.max(0, redondear2(p - 10));
+  if (canal === "EUR") return Math.max(0, redondear2(p - 5));
+  return redondear2(p);
+}
+
+function convertirEntreModosTasa(monto, modoOrigen, modoDestino, tasas = {}) {
+  const val = Math.max(0, Number(monto || 0));
+  if (val <= 0 || modoOrigen === modoDestino) return redondear2(val);
+  const bcv = Number(tasas.bcv || 0);
+  const usdt = Number(tasas.usdt || 0);
+  const eur = Number(tasas.eur || 0);
+  const tasaDe = (m) => {
+    if (m === "USDT") return usdt > 0 ? usdt : bcv;
+    if (m === "EUR") return eur > 0 ? eur : bcv;
+    return bcv > 0 ? bcv : usdt;
+  };
+  const tOrig = tasaDe(modoOrigen);
+  const tDest = tasaDe(modoDestino);
+  if (tOrig > 0 && tDest > 0) return redondear2((val * tOrig) / tDest);
+  return redondear2(val);
+}
+
+function esCotizacionVencida(cot, ahora = Date.now()) {
+  const creado = Number(cot?.creadoTs || 0);
+  const expira = Number(cot?.expiraTs || (creado > 0 ? creado + EXPIRACION_COT_MS : 0));
+  return expira > 0 && ahora > expira;
+}
+
+function textoVigenciaCotizacion(cot, ahora = Date.now()) {
+  const creado = Number(cot?.creadoTs || 0);
+  const expira = Number(cot?.expiraTs || (creado > 0 ? creado + EXPIRACION_COT_MS : 0));
+  if (!expira) return "Vigente 3 días";
+  const restMs = Math.max(0, expira - ahora);
+  const horas = Math.ceil(restMs / 3600000);
+  if (horas <= 0) return "Vencida";
+  if (horas < 24) return `Vence en ${horas}h`;
+  const dias = Math.floor(horas / 24);
+  const hRem = horas % 24;
+  return hRem > 0 ? `Vence en ${dias}d ${hRem}h` : `Vence en ${dias}d`;
 }
 
 function labelMonedaDeuda(mon = "USDT") {
@@ -77,6 +116,20 @@ function labelMonedaDeuda(mon = "USDT") {
 
 function simboloMonedaDeuda(mon = "USDT") {
   return mon === "EUR_BCV" ? "€" : "$";
+}
+
+function simboloCanalNota(n) {
+  return n?.tarifaVentaModo === "EUR" ? "€" : "$";
+}
+
+function parseFechaLocalInicioTs(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return 0;
+  return new Date(`${isoStr}T00:00:00-04:00`).getTime();
+}
+
+function parseFechaLocalFinTs(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return 0;
+  return new Date(`${isoStr}T23:59:59.999-04:00`).getTime();
 }
 
 function parsearNumeroConComa(raw) {
@@ -227,16 +280,20 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Archivo Histórico</h1>
-          <p class="text-xs text-slate-500">Filtra ventas, abonos, cierres de caja y gastos por rango Desde / Hasta con sus comprobantes.</p>
+          <p class="text-xs text-slate-500">Ventas, cotizaciones vigentes (3 días), cierres y gastos. Últimos 4 meses en vivo + historial completo en la nube.</p>
         </div>
         <button id="btnRecargarArchivo" type="button" class="px-3 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
           ↻ Sincronizar
         </button>
       </div>
 
-      <div class="grid grid-cols-3 gap-1.5 bg-slate-200/70 p-1 rounded-2xl">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-200/70 p-1 rounded-2xl">
         <button type="button" data-tab="ventas" class="btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer">
           🧾 Ventas y Abonos
+        </button>
+        <button type="button" data-tab="cotizaciones" class="btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold text-slate-700 cursor-pointer flex items-center justify-center gap-1.5">
+          <span>📄 Cotizaciones</span>
+          <span id="badgeCountCotsArchivo" class="hidden px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold">0</span>
         </button>
         <button type="button" data-tab="cierres" class="btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold text-slate-700 cursor-pointer">
           🔒 Cierres de Caja
@@ -267,11 +324,11 @@ export async function mount(root, state) {
           </div>
 
           <button id="btnTodoRangoArchivo" type="button" class="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
-            Todo el historial
+            ☁️ Todo historial
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+        <div id="barraRangosFechaArchivo" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
           <span class="text-[10px] font-extrabold uppercase text-slate-400 mr-1">Rango:</span>
           <button type="button" data-rango="hoy" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
             Hoy
@@ -289,8 +346,9 @@ export async function mount(root, state) {
             Mes pasado
           </button>
           <button type="button" data-rango="todo" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
-            Todo
+            ☁️ Todo (+4m nube)
           </button>
+          <span id="badgeEstadoNubeArchivo" class="hidden ml-auto text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">☁️ Historial completo cargado</span>
         </div>
 
         <div id="barraFiltrosRapidos" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
@@ -359,7 +417,7 @@ export async function mount(root, state) {
             <input id="editDiasCredito" type="number" min="1" max="365" value="15" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-mono-ve font-bold" />
           </div>
           <div class="text-right sm:col-start-3">
-            <div class="text-[10px] font-extrabold text-slate-500">NUEVO TOTAL USD</div>
+            <div class="text-[10px] font-extrabold text-slate-500">NUEVO TOTAL</div>
             <div id="editTotalUsd" class="text-base font-mono-ve font-extrabold text-slate-950">$0</div>
             <div id="editNetoMeta" class="text-[10px] font-mono-ve font-bold text-slate-600"></div>
           </div>
@@ -577,16 +635,18 @@ export async function mount(root, state) {
   let calHastaMes = hoyLocalIso.slice(0, 7);
 
   let notas = [];
+  let cotizaciones = [];
   let catalogo = [];
   let gastos = [];
   let cierres = [];
   let clientes = [];
+  const nubeCargada = { notasEntrega: false, gastosCaja: false, cierresCaja: false };
+  let cargandoNube = false;
 
   let notaEnEdicion = null;
   let itemsEdicion = [];
   let pagosEdicion = [];
   let modoExcedenteEdit = "vuelto";
-  let nombreEditadoManualEnModal = false;
   let guardandoEdicion = false;
   let notaEnvioActivo = null;
   let envTipoDraft = "nacional";
@@ -607,6 +667,81 @@ export async function mount(root, state) {
 
   function empUrl(emp) {
     return emp?.logoUrl || "";
+  }
+
+  function claveColeccionTabActual() {
+    if (tabActual === "cierres") return "cierresCaja";
+    if (tabActual === "gastos") return "gastosCaja";
+    if (tabActual === "cotizaciones") return "cotizaciones";
+    return "notasEntrega";
+  }
+
+  function actualizarBadgeEstadoNubeUI() {
+    const badge = root.querySelector("#badgeEstadoNubeArchivo");
+    if (!badge) return;
+    const clave = claveColeccionTabActual();
+    if (clave === "cotizaciones") {
+      badge.classList.add("hidden");
+      return;
+    }
+    if (cargandoNube) {
+      badge.textContent = "☁️ Consultando nube...";
+      badge.classList.remove("hidden");
+    } else if (nubeCargada[clave]) {
+      badge.textContent = "☁️ Historial > 4m activo";
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
+
+  function actualizarBadgeCotizacionesUI() {
+    const badge = root.querySelector("#badgeCountCotsArchivo");
+    if (!badge) return;
+    const ahora = Date.now();
+    const count = cotizaciones.filter((c) => !esCotizacionVencida(c, ahora)).length;
+    if (count > 0) {
+      badge.textContent = String(count);
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
+
+  async function asegurarHistoricoSiNecesario({ forzar = false, forzarTodo = false } = {}) {
+    const clave = claveColeccionTabActual();
+    if (clave === "cotizaciones" || typeof state.buscarHistoricoNube !== "function") return;
+
+    const limiteLive = Number(state.limiteVentanaLiveTs || 0);
+    const desdeTs = forzarTodo ? 0 : parseFechaLocalInicioTs(rangoDesdeIso);
+    const hastaTs = forzarTodo ? 0 : parseFechaLocalFinTs(rangoHastaIso);
+    const necesitaNube = Boolean(forzarTodo || !rangoDesdeIso || (limiteLive > 0 && desdeTs > 0 && desdeTs < limiteLive));
+
+    if (!necesitaNube && !forzar) return;
+    if (!forzar && nubeCargada[clave] && !necesitaNube) return;
+
+    cargandoNube = true;
+    actualizarBadgeEstadoNubeUI();
+    try {
+      const lista = await state.buscarHistoricoNube(clave, {
+        desdeTs: necesitaNube ? desdeTs : 0,
+        hastaTs: necesitaNube ? hastaTs : 0,
+        forzar
+      });
+      if (!root.isConnected) return;
+      if (clave === "notasEntrega") notas = lista;
+      else if (clave === "gastosCaja") gastos = lista;
+      else if (clave === "cierresCaja") cierres = lista;
+      if (necesitaNube || forzarTodo) nubeCargada[clave] = true;
+    } catch (err) {
+      console.warn("Error consultando historial en nube:", err);
+    } finally {
+      cargandoNube = false;
+      if (root.isConnected) {
+        actualizarBadgeEstadoNubeUI();
+        render();
+      }
+    }
   }
 
   function actualizarBotonesRangoRapidoUI() {
@@ -655,6 +790,7 @@ export async function mount(root, state) {
       else lblH.textContent = formatearCortaFecha(rangoHastaIso);
     }
     actualizarBotonesRangoRapidoUI();
+    actualizarBadgeEstadoNubeUI();
   }
 
   function construirHtmlSelectorRango(tipoExtremo, mesCursor, valorActual) {
@@ -723,7 +859,7 @@ export async function mount(root, state) {
     }
   });
 
-  const manejarClickPopoverRango = (e) => {
+  const manejarClickPopoverRango = async (e) => {
     const btnNav = e.target.closest(".btn-rango-mes-nav");
     if (btnNav) {
       e.stopPropagation();
@@ -759,6 +895,7 @@ export async function mount(root, state) {
       }
       actualizarEtiquetasRangoUI();
       render();
+      await asegurarHistoricoSiNecesario();
     }
   };
 
@@ -766,7 +903,7 @@ export async function mount(root, state) {
   popoverHasta.addEventListener("click", manejarClickPopoverRango);
 
   root.querySelectorAll(".btn-rango-rapido").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const tipo = btn.dataset.rango;
       const hoy = obtenerFechaLocalIso();
       rangoRapidoActivo = tipo || "";
@@ -798,10 +935,11 @@ export async function mount(root, state) {
       popoverHasta.classList.add("hidden");
       actualizarEtiquetasRangoUI();
       render();
+      await asegurarHistoricoSiNecesario({ forzarTodo: tipo === "todo" });
     });
   });
 
-  root.querySelector("#btnTodoRangoArchivo").addEventListener("click", () => {
+  root.querySelector("#btnTodoRangoArchivo").addEventListener("click", async () => {
     rangoRapidoActivo = "todo";
     rangoDesdeIso = "";
     rangoHastaIso = "";
@@ -810,6 +948,7 @@ export async function mount(root, state) {
     popoverHasta.classList.add("hidden");
     actualizarEtiquetasRangoUI();
     render();
+    await asegurarHistoricoSiNecesario({ forzarTodo: true });
   });
 
   root.addEventListener("click", (e) => {
@@ -833,6 +972,7 @@ export async function mount(root, state) {
     const descFavor = Number(n.saldoFavorAplicadoUsd || 0);
     const vuelto = Number(n.vueltoEntregadoUsd || 0);
     const sobrepago = Number(n.sobrepagoUsd || 0);
+    const sim = simboloCanalNota(n);
 
     root.querySelector("#titModalDesglose").textContent = `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Consumidor Final"}`;
 
@@ -851,8 +991,8 @@ export async function mount(root, state) {
                 <div class="text-[11px] text-slate-600 truncate">${escaparHtml(it.descripcion || "")}</div>
               </div>
               <div class="text-right font-mono-ve shrink-0">
-                <div class="font-extrabold text-slate-900">${cant} × $${formatearMilesComa(prec)}</div>
-                <div class="text-[10px] font-bold text-slate-500">$${formatearMilesComa(cant * prec)}</div>
+                <div class="font-extrabold text-slate-900">${cant} × ${sim}${formatearMilesComa(prec)}</div>
+                <div class="text-[10px] font-bold text-slate-500">${sim}${formatearMilesComa(cant * prec)}</div>
               </div>
             </div>
           `;
@@ -873,7 +1013,7 @@ export async function mount(root, state) {
                 </div>
                 ${esBs && mBs > 0 ? `<div class="text-[11px] font-mono-ve font-bold text-emerald-900 mt-0.5">Bs. ${formatearMilesComa(mBs)}</div>` : ""}
               </div>
-              <div class="font-mono-ve text-sm font-extrabold text-emerald-800 shrink-0">$${formatearMilesComa(mUsd)}</div>
+              <div class="font-mono-ve text-sm font-extrabold text-emerald-800 shrink-0">${sim}${formatearMilesComa(mUsd)}</div>
             </div>
           `;
         }).join("")
@@ -888,7 +1028,7 @@ export async function mount(root, state) {
         </div>
         <div class="text-right">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Nota</div>
-          <div class="font-mono-ve text-base font-extrabold text-slate-950">$${formatearMilesComa(n.totalUsd)}</div>
+          <div class="font-mono-ve text-base font-extrabold text-slate-950">${sim}${formatearMilesComa(n.totalUsd)}</div>
         </div>
       </div>
 
@@ -904,10 +1044,10 @@ export async function mount(root, state) {
 
       ${(montoEnvio > 0 || descFavor > 0 || vuelto > 0 || sobrepago > 0 || (n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01)) ? `
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-[11px] font-mono-ve font-bold">
-          ${montoEnvio > 0 ? `<div class="flex justify-between text-sky-900"><span>Envío / Delivery (${escaparHtml(env?.agencia || "Envío")}):</span><span>+$${formatearMilesComa(montoEnvio)}</span></div>` : ""}
-          ${descFavor > 0 ? `<div class="flex justify-between text-emerald-800"><span>Saldo a favor aplicado:</span><span>-$${formatearMilesComa(descFavor)}</span></div>` : ""}
-          ${vuelto > 0 ? `<div class="flex justify-between text-sky-800"><span>Vuelto entregado:</span><span>$${formatearMilesComa(vuelto)}</span></div>` : ""}
-          ${sobrepago > 0 ? `<div class="flex justify-between text-emerald-800"><span>Sobrepago a favor${n.sobrepagoMetodo ? ` (${escaparHtml(n.sobrepagoMetodo)})` : ""}:</span><span>+$${formatearMilesComa(sobrepago)}</span></div>` : ""}
+          ${montoEnvio > 0 ? `<div class="flex justify-between text-sky-900"><span>Envío / Delivery (${escaparHtml(env?.agencia || "Envío")}):</span><span>+${sim}${formatearMilesComa(montoEnvio)}</span></div>` : ""}
+          ${descFavor > 0 ? `<div class="flex justify-between text-emerald-800"><span>Saldo a favor aplicado:</span><span>-${sim}${formatearMilesComa(descFavor)}</span></div>` : ""}
+          ${vuelto > 0 ? `<div class="flex justify-between text-sky-800"><span>Vuelto entregado:</span><span>${sim}${formatearMilesComa(vuelto)}</span></div>` : ""}
+          ${sobrepago > 0 ? `<div class="flex justify-between text-emerald-800"><span>Sobrepago a favor${n.sobrepagoMetodo ? ` (${escaparHtml(n.sobrepagoMetodo)})` : ""}:</span><span>+${sim}${formatearMilesComa(sobrepago)}</span></div>` : ""}
           ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01 ? `<div class="flex justify-between text-amber-900"><span>Pendiente a crédito (${escaparHtml(labelMonedaDeuda(n.monedaCredito))}):</span><span>${simboloMonedaDeuda(n.monedaCredito)}${formatearMilesComa(n.saldoPendienteUsd)}</span></div>` : ""}
         </div>
       ` : ""}
@@ -996,33 +1136,34 @@ export async function mount(root, state) {
   }
 
   function calcularResumenEdicion() {
-    const subtotalProdUsd = Number(
-      itemsEdicion.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.precioUsd || 0), 0).toFixed(2)
+    const sim = simboloCanalNota(notaEnEdicion);
+    const subtotalProdUsd = redondear2(
+      itemsEdicion.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.precioUsd || 0), 0)
     );
-    const cargoEnvioFijo = Number(notaEnEdicion?.montoEnvioUsd || 0);
-    const totalUsd = Number((subtotalProdUsd + cargoEnvioFijo).toFixed(2));
+    const cargoEnvioFijo = redondear2(Number(notaEnEdicion?.montoEnvioUsd || 0));
+    const totalUsd = redondear2(subtotalProdUsd + cargoEnvioFijo);
     const docAnterior = normalizarIdVE(notaEnEdicion?.cliente?.documento || "");
     const docCli = normalizarIdVE(root.querySelector("#editCliDoc")?.value || notaEnEdicion?.cliente?.documento || "");
     const esClienteReal = Boolean(docCli && docCli !== "V-00000000");
     const mismoCliente = Boolean(esClienteReal && docCli === docAnterior);
-    const descFavorPrevio = Number(notaEnEdicion?.saldoFavorAplicadoUsd || 0);
-    const descFavorNuevo = mismoCliente ? Math.min(descFavorPrevio, totalUsd) : 0;
-    const objetivoHoy = Math.max(0, Number((totalUsd - descFavorNuevo).toFixed(2)));
-    const pagadoHoy = Number(pagosEdicion.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0).toFixed(2));
-    const restante = Math.max(0, Number((objetivoHoy - pagadoHoy).toFixed(2)));
-    const excedente = Math.max(0, Number((pagadoHoy - objetivoHoy).toFixed(2)));
+    const descFavorPrevio = redondear2(Number(notaEnEdicion?.saldoFavorAplicadoUsd || 0));
+    const descFavorNuevo = mismoCliente ? redondear2(Math.min(descFavorPrevio, totalUsd)) : 0;
+    const objetivoHoy = Math.max(0, redondear2(totalUsd - descFavorNuevo));
+    const pagadoHoy = redondear2(pagosEdicion.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0));
+    const restante = Math.max(0, redondear2(objetivoHoy - pagadoHoy));
+    const excedente = Math.max(0, redondear2(pagadoHoy - objetivoHoy));
     const esCre = root.querySelector("#editCondicion").value === "credito";
 
-    root.querySelector("#editTotalUsd").textContent = `$${formatearMilesComa(totalUsd)}`;
+    root.querySelector("#editTotalUsd").textContent = `${sim}${formatearMilesComa(totalUsd)}`;
     const partesMeta = [];
-    if (cargoEnvioFijo > 0.005) partesMeta.push(`Incluye envío: $${formatearMilesComa(cargoEnvioFijo)}`);
-    if (descFavorNuevo > 0.01) partesMeta.push(`Saldo a favor: -$${formatearMilesComa(descFavorNuevo)} • Neto: $${formatearMilesComa(objetivoHoy)}`);
+    if (cargoEnvioFijo > 0.005) partesMeta.push(`Incluye envío: ${sim}${formatearMilesComa(cargoEnvioFijo)}`);
+    if (descFavorNuevo > 0.01) partesMeta.push(`Saldo a favor: -${sim}${formatearMilesComa(descFavorNuevo)} • Neto: ${sim}${formatearMilesComa(objetivoHoy)}`);
     else if (descFavorPrevio > 0.01 && !mismoCliente) partesMeta.push("Al cambiar de cliente se devuelve el saldo a favor previo al cliente original.");
     root.querySelector("#editNetoMeta").textContent = partesMeta.join(" • ");
 
     root.querySelector("#editLblRestante").textContent = esCre ? "Quedará a crédito:" : "Restante por cubrir:";
     const valRestEl = root.querySelector("#editValRestante");
-    valRestEl.textContent = `$${formatearMilesComa(restante)}`;
+    valRestEl.textContent = `${sim}${formatearMilesComa(restante)}`;
     valRestEl.className = esCre
       ? "font-mono-ve text-amber-800"
       : (restante <= 0.01 ? "font-mono-ve text-emerald-700" : "font-mono-ve text-rose-600");
@@ -1033,7 +1174,7 @@ export async function mount(root, state) {
 
     if (excedente > 0.01) {
       if (!esClienteReal) modoExcedenteEdit = "vuelto";
-      root.querySelector("#editExcedenteUsd").textContent = `$${formatearMilesComa(excedente)}`;
+      root.querySelector("#editExcedenteUsd").textContent = `${sim}${formatearMilesComa(excedente)}`;
       btnExcFavor.classList.toggle("hidden", !esClienteReal);
       if (modoExcedenteEdit === "vuelto") {
         btnExcVuelto.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-sky-700 text-white cursor-pointer";
@@ -1085,6 +1226,7 @@ export async function mount(root, state) {
 
   function renderItemsEdicion() {
     const cont = root.querySelector("#listaItemsEditar");
+    const sim = simboloCanalNota(notaEnEdicion);
     if (!itemsEdicion.length) {
       cont.innerHTML = `<div class="text-xs text-rose-700 font-bold py-3 text-center">La nota debe tener al menos 1 ítem.</div>`;
       calcularResumenEdicion();
@@ -1104,7 +1246,7 @@ export async function mount(root, state) {
         <div class="flex items-center gap-1.5">
           <label class="text-[10px] font-bold text-slate-500">Cant:</label>
           <input type="number" min="1" value="${it.cantidad}" class="inp-ecant w-16 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1 text-xs font-mono-ve font-extrabold text-center" />
-          <label class="text-[10px] font-bold text-slate-500">$/u:</label>
+          <label class="text-[10px] font-bold text-slate-500">${sim}/u:</label>
           <input type="text" inputmode="decimal" value="${formatearMilesComa(it.precioUsd)}" class="inp-eprec w-24 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1 text-xs font-mono-ve font-bold text-right" />
           <button type="button" class="btn-erm-item text-xs font-bold text-rose-600 px-1.5 cursor-pointer">✕</button>
         </div>
@@ -1143,7 +1285,6 @@ export async function mount(root, state) {
       ? n.pagos.map((p) => ({ ...p }))
       : [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
     modoExcedenteEdit = Number(n.sobrepagoUsd || 0) > 0.01 ? "favor" : "vuelto";
-    nombreEditadoManualEnModal = false;
 
     const docActual = n.cliente?.documento && n.cliente.documento !== "V-00000000" ? n.cliente.documento : "";
     const nomActual = n.cliente?.nombre && n.cliente.nombre !== "Consumidor Final" ? n.cliente.nombre : "";
@@ -1165,7 +1306,6 @@ export async function mount(root, state) {
     itemsEdicion = [];
     pagosEdicion = [];
     modoExcedenteEdit = "vuelto";
-    nombreEditadoManualEnModal = false;
     root.querySelector("#panelEditarNota").classList.add("hidden");
   }
 
@@ -1175,15 +1315,10 @@ export async function mount(root, state) {
     calcularResumenEdicion();
   });
 
-  root.querySelector("#editCliNom").addEventListener("input", () => {
-    nombreEditadoManualEnModal = true;
-  });
-
   root.querySelector("#editCliDoc").addEventListener("input", (e) => {
     const inpNom = root.querySelector("#editCliNom");
     const cli = buscarClientePorDocumentoFlexible(e.target.value);
     if (cli && cli.nombre) {
-      nombreEditadoManualEnModal = false;
       inpNom.value = cli.nombre;
     }
     calcularResumenEdicion();
@@ -1228,7 +1363,6 @@ export async function mount(root, state) {
     if (e.target.classList.contains("inp-epmonto")) {
       const res = formatearTextoEnInputConComa(e.target);
       pagosEdicion[idx].montoUsd = res.valor;
-      pagosEdicion[idx].montoBsManual = false;
       calcularResumenEdicion();
     } else if (e.target.classList.contains("inp-epref")) {
       pagosEdicion[idx].referencia = e.target.value.trim();
@@ -1272,13 +1406,14 @@ export async function mount(root, state) {
     }
 
     const res = calcularResumenEdicion();
-    const { subtotalProdUsd, totalUsd, descFavorNuevo, restante, excedente, esCre } = res;
+    const { subtotalProdUsd, totalUsd, descFavorPrevio, descFavorNuevo, restante, excedente, esCre } = res;
     const diasCre = esCre ? Math.max(1, parseInt(root.querySelector("#editDiasCredito").value, 10) || 15) : 0;
 
-    const tarifaNota = notaEnEdicion.tarifaVentaModo || "BCV";
+    const tarifaNota = notaEnEdicion.tarifaVentaModo || "USDT";
     const tasaBcv = Number(notaEnEdicion.tasaBcvUsada || state.tasas?.bcvHoy || 0);
     const tasaUsdt = Number(notaEnEdicion.tasaUsdtUsada || state.tasas?.usdt || 0);
     const tasaEur = Number(notaEnEdicion.tasaEurUsada || state.tasas?.eur || 0);
+    const tasasNotaObj = { bcv: tasaBcv, usdt: tasaUsdt, eur: tasaEur };
     const tasaCanal = tarifaNota === "EUR"
       ? (tasaEur > 0 ? tasaEur : tasaBcv)
       : (tarifaNota === "USDT" ? (tasaUsdt > 0 ? tasaUsdt : tasaBcv) : (tasaBcv > 0 ? tasaBcv : tasaUsdt));
@@ -1296,7 +1431,7 @@ export async function mount(root, state) {
     };
 
     if (!esCre && restante > 0.01) {
-      return alert(`Faltan $${formatearMilesComa(restante)} por cubrir o cambia la condición a Crédito.`);
+      return alert(`Faltan ${simboloCanalNota(notaEnEdicion)}${formatearMilesComa(restante)} por cubrir o cambia la condición a Crédito.`);
     }
     if (esCre && restante > 0.01 && !esClienteRealEdit) {
       return alert("Para dejar saldo a Crédito la nota debe tener una Cédula o RIF real.");
@@ -1305,9 +1440,9 @@ export async function mount(root, state) {
     let pagosLimpios = pagosEdicion
       .filter((p) => Number(p.montoUsd) > 0 || Boolean(p.comprobanteId))
       .map((p) => {
-        const usd = Number(Number(p.montoUsd || 0).toFixed(2));
+        const usd = redondear2(Number(p.montoUsd || 0));
         const tPago = tasaParaPagoEdit(p);
-        const bsCalc = tPago > 0 ? Number((usd * tPago).toFixed(2)) : Number(p.montoBs || 0);
+        const bsCalc = tPago > 0 ? redondear2(usd * tPago) : redondear2(Number(p.montoBs || 0));
         const obj = {
           metodo: p.metodo,
           montoUsd: usd,
@@ -1338,16 +1473,17 @@ export async function mount(root, state) {
         if (porRestar <= 0.005) break;
         const desc = Math.min(pagosLimpios[i].montoUsd, porRestar);
         pagosLimpios[i].recibidoUsd = pagosLimpios[i].montoUsd;
-        pagosLimpios[i].montoUsd = Number((pagosLimpios[i].montoUsd - desc).toFixed(2));
+        pagosLimpios[i].montoUsd = redondear2(pagosLimpios[i].montoUsd - desc);
         const tPago = tasaParaPagoEdit(pagosLimpios[i]);
-        if (tPago > 0) pagosLimpios[i].montoBs = Number((pagosLimpios[i].montoUsd * tPago).toFixed(2));
-        porRestar = Number((porRestar - desc).toFixed(2));
+        if (tPago > 0) pagosLimpios[i].montoBs = redondear2(pagosLimpios[i].montoUsd * tPago);
+        porRestar = redondear2(porRestar - desc);
       }
       pagosLimpios = pagosLimpios.filter((p) => p.montoUsd > 0.005 || Boolean(p.comprobanteId));
     }
 
     let sobrepagoMetodo = "";
     let sobrepagoTasaModo = tarifaNota;
+    let sobrepagoNuevoOrig = 0;
     if (sobrepagoNuevo > 0.01 && pagosLimpios.length) {
       const pagoOrigen = [...pagosLimpios].reverse().find((p) => Number(p.montoUsd || 0) > 0) || pagosLimpios[0];
       sobrepagoMetodo = pagoOrigen?.metodo || "Efectivo USD";
@@ -1355,6 +1491,7 @@ export async function mount(root, state) {
       sobrepagoTasaModo = metLow.includes("bs")
         ? (pagoOrigen?.tasaBsModo || tarifaNota || "BCV")
         : (metLow.includes("usdt") ? "USDT" : (metLow.includes("eur") ? "EUR" : tarifaNota));
+      sobrepagoNuevoOrig = convertirEntreModosTasa(sobrepagoNuevo, tarifaNota, sobrepagoTasaModo, tasasNotaObj);
     }
 
     guardandoEdicion = true;
@@ -1398,73 +1535,73 @@ export async function mount(root, state) {
         const esClienteRealAnterior = Boolean(docAnterior && docAnterior !== "V-00000000");
 
         let cliAnteriorRef = null;
-        let favorAnteriorCli = 0;
+        let cliAnteriorData = {};
         if (esClienteRealAnterior) {
           cliAnteriorRef = doc(refs.clientes(), docAnterior);
           const cliSnap = await tx.get(cliAnteriorRef);
-          favorAnteriorCli = Number(cliSnap.data()?.saldoAFavorUsd || 0);
+          cliAnteriorData = cliSnap.data() || {};
         }
 
         let cliNuevoRef = null;
-        let favorNuevoCli = 0;
-        let preciosNuevoCli = {};
+        let cliNuevoData = {};
         if (esClienteRealEdit) {
-          cliNuevoRef = doc(refs.clientes(), docEditado);
-          if (docEditado === docAnterior) {
-            const cliSnapAnt = cliAnteriorRef ? await tx.get(cliAnteriorRef) : null;
-            const dAnt = cliSnapAnt?.data() || {};
-            favorNuevoCli = Number(dAnt.saldoAFavorUsd ?? favorAnteriorCli ?? 0);
-            if (dAnt.preciosPorVariante && typeof dAnt.preciosPorVariante === "object") {
-              preciosNuevoCli = { ...dAnt.preciosPorVariante };
-            }
+          if (docEditado === docAnterior && cliAnteriorRef) {
+            cliNuevoRef = cliAnteriorRef;
+            cliNuevoData = cliAnteriorData;
           } else {
+            cliNuevoRef = doc(refs.clientes(), docEditado);
             const cliNuevoSnap = await tx.get(cliNuevoRef);
-            const dNew = cliNuevoSnap.data() || {};
-            favorNuevoCli = Number(dNew.saldoAFavorUsd || 0);
-            if (dNew.preciosPorVariante && typeof dNew.preciosPorVariante === "object") {
-              preciosNuevoCli = { ...dNew.preciosPorVariante };
-            }
+            cliNuevoData = cliNuevoSnap.data() || {};
           }
         }
 
+        const favorAnteriorCli = Number(cliAnteriorData.saldoAFavorUsd || 0);
+        const favorNuevoCli = Number(cliNuevoData.saldoAFavorUsd || 0);
+        const preciosNuevoCli = (cliNuevoData.preciosPorVariante && typeof cliNuevoData.preciosPorVariante === "object")
+          ? { ...cliNuevoData.preciosPorVariante }
+          : {};
+
+        // Todas las lecturas listas; ahora aplicamos escrituras
         for (const [pid, r] of resumenProd.entries()) {
           const pData = prodSnaps.get(pid)?.data() || {};
           const curAlm = Number(pData.stockAlmacen || 0);
-          const curPla = Number(pData.stockPlanta || 0);
           const curPed = Number(pData.pedidosPlantaCount || 0);
           const payloadProd = {};
           if (r.oldAlm !== r.newAlm) payloadProd.stockAlmacen = Math.max(0, curAlm + r.oldAlm - r.newAlm);
           if (usaDobleInventario && r.oldPla !== r.newPla) {
-            const deltaPla = r.oldPla - r.newPla;
-            payloadProd.stockPlanta = Math.max(0, curPla + deltaPla);
-            payloadProd.pedidosPlantaCount = Math.max(0, curPed - deltaPla);
+            payloadProd.pedidosPlantaCount = Math.max(0, curPed - r.oldPla + r.newPla);
           }
           if (Object.keys(payloadProd).length) tx.set(doc(refs.catalogo(), pid), payloadProd, { merge: true });
         }
 
-        const descPrev = Number(actualData.saldoFavorAplicadoUsd || 0);
-        const sobrePrev = Number(actualData.sobrepagoUsd || 0);
+        const descPrevOrig = Number(actualData.saldoFavorDescontadoOriginal ?? actualData.saldoFavorAplicadoUsd ?? 0);
+        const sobrePrevOrig = Number(actualData.sobrepagoAcreditadoOriginal ?? actualData.sobrepagoUsd ?? 0);
+        const descFavorNuevoOrig = (descFavorPrevio > 0.01 && descFavorNuevo > 0.01)
+          ? redondear2(descPrevOrig * Math.min(1, descFavorNuevo / descFavorPrevio))
+          : 0;
 
         if (esClienteRealAnterior && docAnterior === docEditado && cliAnteriorRef) {
-          const deltaFavor = descPrev - sobrePrev - descFavorNuevo + sobrepagoNuevo;
-          const nuevoFavor = Math.max(0, Number((favorAnteriorCli + deltaFavor).toFixed(2)));
+          const deltaFavor = descPrevOrig - sobrePrevOrig - descFavorNuevoOrig + sobrepagoNuevoOrig;
+          const nuevoFavor = Math.max(0, redondear2(favorAnteriorCli + deltaFavor));
           const payloadCli = {
             documento: docEditado,
             nombre: nomEditado,
             saldoAFavorUsd: nuevoFavor,
             actualizadoEn: serverTimestamp()
           };
-          if (sobrepagoNuevo > 0.01) {
+          if (sobrepagoNuevoOrig > 0.01) {
             payloadCli.saldoFavorMetodo = sobrepagoMetodo;
             payloadCli.saldoFavorTasaModo = sobrepagoTasaModo;
           } else if (nuevoFavor <= 0.01) {
             payloadCli.saldoFavorMetodo = "";
             payloadCli.saldoFavorTasaModo = "";
+          } else if (!cliAnteriorData.saldoFavorTasaModo && actualData.saldoFavorOrigenModoUsado) {
+            payloadCli.saldoFavorTasaModo = actualData.saldoFavorOrigenModoUsado;
           }
           tx.set(cliAnteriorRef, payloadCli, { merge: true });
         } else {
-          if (esClienteRealAnterior && cliAnteriorRef && (descPrev > 0.01 || sobrePrev > 0.01)) {
-            const nuevoFavorAnt = Math.max(0, Number((favorAnteriorCli + descPrev - sobrePrev).toFixed(2)));
+          if (esClienteRealAnterior && cliAnteriorRef && (descPrevOrig > 0.01 || sobrePrevOrig > 0.01)) {
+            const nuevoFavorAnt = Math.max(0, redondear2(favorAnteriorCli + descPrevOrig - sobrePrevOrig));
             const payloadAnt = {
               saldoAFavorUsd: nuevoFavorAnt,
               actualizadoEn: serverTimestamp()
@@ -1472,18 +1609,20 @@ export async function mount(root, state) {
             if (nuevoFavorAnt <= 0.01) {
               payloadAnt.saldoFavorMetodo = "";
               payloadAnt.saldoFavorTasaModo = "";
+            } else if (!cliAnteriorData.saldoFavorTasaModo && actualData.saldoFavorOrigenModoUsado) {
+              payloadAnt.saldoFavorTasaModo = actualData.saldoFavorOrigenModoUsado;
             }
             tx.set(cliAnteriorRef, payloadAnt, { merge: true });
           }
           if (esClienteRealEdit && cliNuevoRef) {
-            const nuevoFavorNew = Math.max(0, Number((favorNuevoCli - descFavorNuevo + sobrepagoNuevo).toFixed(2)));
+            const nuevoFavorNew = Math.max(0, redondear2(favorNuevoCli - descFavorNuevoOrig + sobrepagoNuevoOrig));
             const payloadNew = {
               documento: docEditado,
               nombre: nomEditado,
               saldoAFavorUsd: nuevoFavorNew,
               actualizadoEn: serverTimestamp()
             };
-            if (sobrepagoNuevo > 0.01) {
+            if (sobrepagoNuevoOrig > 0.01) {
               payloadNew.saldoFavorMetodo = sobrepagoMetodo;
               payloadNew.saldoFavorTasaModo = sobrepagoTasaModo;
             } else if (nuevoFavorNew <= 0.01) {
@@ -1507,37 +1646,29 @@ export async function mount(root, state) {
             if (!claveVar) continue;
             const precioItem = Number(it.precioUsd || 0);
             if (precioItem <= 0) continue;
-            const baseUsdtItem = tarifaNota === "BCV"
-              ? Number((precioItem - 10).toFixed(2))
-              : (tarifaNota === "EUR" ? Number((precioItem - 5).toFixed(2)) : precioItem);
-            const pid = it.prodId || it.id;
-            const pData = prodSnaps.get(pid)?.data() || {};
-            const baseCat = obtenerBaseUsdtCatalogo(pData, it);
-            const prevReg = preciosNuevoCli[claveVar];
-            const prevUsdt = Number(prevReg?.precioUsdt ?? prevReg?.precioUsd ?? 0);
+            const baseUsdtItem = extraerBaseUsdtDesdePrecioYCanal(precioItem, tarifaNota);
+            if (baseUsdtItem <= 0) continue;
 
-            if (baseUsdtItem > baseCat + 0.009 || prevUsdt > 0) {
-              const precioFinalMemoria = Number(Math.max(baseUsdtItem, prevUsdt, baseCat).toFixed(2));
-              preciosNuevoCli[claveVar] = {
-                codigo: it.codigo || "",
-                talla: it.talla || "",
-                colorProducto: it.colorProducto || "",
-                precioUsdt: precioFinalMemoria,
-                precioUsd: precioFinalMemoria,
-                folio: actualData.folio || notaEnEdicion.folio || notaEnEdicion.id,
-                actualizadoTs: ahoraEdicion
-              };
-            }
+            // Guarda siempre el ÚLTIMO precio vendido en base USDT para esta variante
+            preciosNuevoCli[claveVar] = {
+              codigo: it.codigo || "",
+              talla: it.talla || "",
+              colorProducto: it.colorProducto || "",
+              precioUsdt: baseUsdtItem,
+              precioUsd: baseUsdtItem,
+              folio: actualData.folio || notaEnEdicion.folio || notaEnEdicion.id,
+              actualizadoTs: ahoraEdicion
+            };
           }
           if (Object.keys(preciosNuevoCli).length) {
             tx.set(cliNuevoRef, { preciosPorVariante: preciosNuevoCli }, { merge: true });
           }
         }
 
-        const costoTotalUsd = Number(
-          itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0).toFixed(2)
+        const costoTotalUsd = redondear2(
+          itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0)
         );
-        const utilidadUsd = Number((subtotalProdUsd - costoTotalUsd).toFixed(2));
+        const utilidadUsd = redondear2(subtotalProdUsd - costoTotalUsd);
         const saldoPendienteUsd = esCre ? restante : 0;
         const esCreditoFinal = esCre && saldoPendienteUsd > 0.01;
         const baseTs = Number(actualData.creadoTs || Date.now());
@@ -1556,7 +1687,9 @@ export async function mount(root, state) {
           costoTotalUsd,
           utilidadUsd,
           saldoFavorAplicadoUsd: descFavorNuevo,
+          saldoFavorDescontadoOriginal: descFavorNuevoOrig,
           sobrepagoUsd: sobrepagoNuevo,
+          sobrepagoAcreditadoOriginal: sobrepagoNuevoOrig,
           sobrepagoMetodo,
           sobrepagoTasaModo,
           esCredito: esCreditoFinal,
@@ -1632,7 +1765,7 @@ export async function mount(root, state) {
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-extrabold text-slate-900">${escaparHtml(p.metodo || "Pago")}</span>
-              <span class="font-mono-ve font-extrabold text-emerald-800">$${formatearMilesComa(p.montoUsd)}</span>
+              <span class="font-mono-ve font-extrabold text-emerald-800">${simboloCanalNota(n)}${formatearMilesComa(p.montoUsd)}</span>
               ${p.montoBs > 0 && String(p.metodo || "").includes("Bs") ? `<span class="font-mono-ve text-[10px] font-bold text-slate-600">(Bs. ${formatearMilesComa(p.montoBs)})</span>` : ""}
               ${p.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Ref: ${escaparHtml(p.referencia)}</span>` : ""}
             </div>
@@ -1664,7 +1797,7 @@ export async function mount(root, state) {
 
     const primerCap = (n.pagos || []).find((p) => Boolean(p.comprobanteId));
     if (primerCap?.comprobanteId) {
-      mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo} ($${formatearMilesComa(primerCap.montoUsd)})`);
+      mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo} (${simboloCanalNota(n)}${formatearMilesComa(primerCap.montoUsd)})`);
     }
   }
 
@@ -1682,7 +1815,7 @@ export async function mount(root, state) {
     const pago = notaCapturesActiva.pagos?.[Number(row.dataset.capPidx)];
     if (!pago) return;
     if (e.target.closest(".btn-ver-cap-modal") && pago.comprobanteId) {
-      mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo} ($${formatearMilesComa(pago.montoUsd)})`);
+      mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo} (${simboloCanalNota(notaCapturesActiva)}${formatearMilesComa(pago.montoUsd)})`);
     } else if (e.target.closest(".btn-subir-cap-modal")) {
       row.querySelector(".inp-dif-cap")?.click();
     }
@@ -1742,7 +1875,7 @@ export async function mount(root, state) {
 
       renderModalCapturesNota();
       render();
-      await mostrarArchivoEnVisor(compId, `${pago.metodo} ($${formatearMilesComa(pago.montoUsd)})`);
+      await mostrarArchivoEnVisor(compId, `${pago.metodo} (${simboloCanalNota(n)}${formatearMilesComa(pago.montoUsd)})`);
     } catch (err) {
       e.target.value = "";
       alert(err.message);
@@ -2004,6 +2137,19 @@ export async function mount(root, state) {
     }
   });
 
+  function botonBuscarNubeHtml() {
+    const clave = claveColeccionTabActual();
+    if (clave === "cotizaciones" || nubeCargada[clave]) return "";
+    return `
+      <div class="ve-card p-3 bg-sky-50/70 border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-bold text-sky-950">¿Buscas registros de hace más de 4 meses?</span>
+        <button type="button" class="btn-buscar-nube-archivo px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">
+          ☁️ Buscar en historial completo
+        </button>
+      </div>
+    `;
+  }
+
   function renderVentasYAbonos() {
     const q = busqEl.value.trim().toLowerCase();
     const porDia = new Map();
@@ -2014,10 +2160,10 @@ export async function mount(root, state) {
       const g = porDia.get(f);
       if (tipo === "nota") {
         g.notas.push(item);
-        if (!item.anulada) g.totalNotasUsd = Number((g.totalNotasUsd + Number(item.totalUsd || 0)).toFixed(2));
+        if (!item.anulada) g.totalNotasUsd = redondear2(g.totalNotasUsd + Number(item.totalUsd || 0));
       } else {
         g.abonos.push(item);
-        if (!item.usandoSaldoFavor) g.totalAbonosUsd = Number((g.totalAbonosUsd + Number(item.totalFisicoUsd || 0)).toFixed(2));
+        if (!item.usandoSaldoFavor) g.totalAbonosUsd = redondear2(g.totalAbonosUsd + Number(item.totalFisicoUsd || 0));
       }
     };
 
@@ -2069,7 +2215,7 @@ export async function mount(root, state) {
             clienteDoc: n.cliente?.documento || "",
             montoUsd: monto,
             sobrepagoUsd: sobre,
-            totalFisicoUsd: Number((monto + sobre).toFixed(2)),
+            totalFisicoUsd: redondear2(monto + sobre),
             montoBs: Number(ab.montoBs || 0),
             metodo: ab.metodo || "Efectivo USD",
             referencia: ab.referencia || "",
@@ -2084,7 +2230,10 @@ export async function mount(root, state) {
 
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay ventas ni abonos registrados en este rango.</div>`;
+      contEl.innerHTML = `
+        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay ventas ni abonos registrados en este rango.</div>
+        ${botonBuscarNubeHtml()}
+      `;
       return;
     }
 
@@ -2099,6 +2248,7 @@ export async function mount(root, state) {
         const mostrarBtnEnvio = !n.anulada && (esEnviosActivos || Boolean(env));
         const monCred = n.monedaCredito || "USDT";
         const simMon = simboloMonedaDeuda(monCred);
+        const simNota = simboloCanalNota(n);
         const montoEnvioNota = Number(env?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0);
 
         return `
@@ -2115,14 +2265,14 @@ export async function mount(root, state) {
                   ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01
                     ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Pendiente: ${simMon}${formatearMilesComa(n.saldoPendienteUsd)} (${escaparHtml(labelMonedaDeuda(monCred))})</span>`
                     : ""}
-                  ${env ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">${env.tipo === "nacional" ? "🚚" : "🛵"} ${escaparHtml(env.agencia || "Entrega")}${env.guia ? ` • Guía ${escaparHtml(env.guia)}` : ""}${montoEnvioNota > 0 ? ` (+$${formatearMilesComa(montoEnvioNota)})` : ""}</span>` : ""}
+                  ${env ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">${env.tipo === "nacional" ? "🚚" : "🛵"} ${escaparHtml(env.agencia || "Entrega")}${env.guia ? ` • Guía ${escaparHtml(env.guia)}` : ""}${montoEnvioNota > 0 ? ` (+${simNota}${formatearMilesComa(montoEnvioNota)})` : ""}</span>` : ""}
                 </div>
                 <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(n.cliente?.nombre || "Consumidor Final")} (${escaparHtml(n.cliente?.documento || "---")})</div>
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
                 <div class="text-right mr-1">
-                  <div class="font-mono-ve text-sm font-extrabold text-slate-950">$${formatearMilesComa(n.totalUsd)}</div>
+                  <div class="font-mono-ve text-sm font-extrabold text-slate-950">${simNota}${formatearMilesComa(n.totalUsd)}</div>
                   <div class="font-mono-ve text-[10px] text-slate-500">${(n.items || []).length} ítem(s)</div>
                 </div>
                 <button type="button" class="btn-desglose-nota px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-[11px] font-extrabold cursor-pointer">🔍 Desglose</button>
@@ -2176,6 +2326,67 @@ export async function mount(root, state) {
           </div>
         </details>
       `;
+    }).join("") + (q ? botonBuscarNubeHtml() : "");
+  }
+
+  function renderCotizacionesTab() {
+    const ahora = Date.now();
+    const q = busqEl.value.trim().toLowerCase();
+    const vigentes = cotizaciones.filter((c) => !esCotizacionVencida(c, ahora));
+
+    if (vigentes.length < cotizaciones.length) {
+      state.purgarCotizacionesVencidas?.(cotizaciones);
+    }
+
+    const filtradas = vigentes.filter((c) => {
+      if (!q) return true;
+      return `${c.folio || ""} ${c.cliente?.nombre || ""} ${c.cliente?.documento || ""}`.toLowerCase().includes(q);
+    });
+
+    if (!filtradas.length) {
+      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes. Las cotizaciones no confirmadas se borran automáticamente a los 3 días.</div>`;
+      return;
+    }
+
+    contEl.innerHTML = filtradas.map((c) => {
+      const canalCot = c.tarifaVentaModo || "USDT";
+      const sim = canalCot === "EUR" ? "€" : "$";
+      const vigenciaTxt = textoVigenciaCotizacion(c, ahora);
+      const mons = Array.isArray(c.monedas) && c.monedas.length ? c.monedas : ["USD", "BS"];
+
+      return `
+        <div class="ve-card p-3.5 flex flex-wrap items-center justify-between gap-2" data-cotid="${escaparHtml(c.id)}">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono-ve text-xs font-extrabold text-slate-950">COT #${escaparHtml(c.folio || c.id)}</span>
+              <span class="text-[10px] font-mono-ve text-slate-500">${formatearFechaHora(c.creadoTs, c.fechaIso)}</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ ${escaparHtml(vigenciaTxt)}</span>
+              <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(canalCot)}</span>
+              <span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escaparHtml(mons.join(" · "))}</span>
+            </div>
+            <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(c.cliente?.nombre || "Consumidor Final")} (${escaparHtml(c.cliente?.documento || "---")})</div>
+            <div class="text-[11px] text-slate-500 mt-0.5 truncate">
+              ${(c.items || []).map((it) => `${it.cantidad}× ${it.codigo || it.descripcion}`).join(" • ")}
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div class="text-right mr-1">
+              <div class="font-mono-ve text-sm font-extrabold text-slate-950">${sim}${formatearMilesComa(c.totalUsd)}</div>
+              <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
+            </div>
+            <button type="button" class="btn-generar-venta-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer">
+              🧾 Generar Venta →
+            </button>
+            <button type="button" class="btn-pdf-cot-archivo px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">
+              PDF
+            </button>
+            <button type="button" class="btn-del-cot-archivo px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">
+              ✕
+            </button>
+          </div>
+        </div>
+      `;
     }).join("");
   }
 
@@ -2192,13 +2403,20 @@ export async function mount(root, state) {
     });
 
     if (!filtrados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados en este rango.</div>`;
+      contEl.innerHTML = `
+        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados en este rango.</div>
+        ${botonBuscarNubeHtml()}
+      `;
       return;
     }
 
     contEl.innerHTML = filtrados.map((ci) => {
       const metodosCierre = ci.desgloseMetodos && typeof ci.desgloseMetodos === "object" ? Object.entries(ci.desgloseMetodos) : [];
       const netoCi = Number(ci.netoCajaUsd ?? ci.totalVentasUsd ?? 0);
+      const netoUsdt = Number(ci.totalNetoUsdtDia ?? 0);
+      const bancoBs = Number(ci.cuentaBancoBs ?? 0);
+      const bancoBsUsdt = Number(ci.cuentaBsUsdtDia ?? 0);
+
       return `
         <details class="ve-card p-3.5 text-xs">
           <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
@@ -2206,13 +2424,16 @@ export async function mount(root, state) {
               <span class="font-mono-ve font-extrabold text-slate-950">${escaparHtml(ci.id)}</span>
               <span class="text-slate-500 ml-2">${escaparHtml(ci.fechaHoraTxt || ci.fechaIso || "")} • ${ci.cantidadNotas || 0} notas • ${ci.cantidadAbonos || 0} abonos • ${ci.cantidadGastos || 0} salidas</span>
             </div>
-            <div class="font-mono-ve font-extrabold text-emerald-800">Neto: $${formatearMilesComa(netoCi)}</div>
+            <div class="font-mono-ve font-extrabold text-emerald-800">
+              ${netoUsdt > 0 ? `${formatearMilesComa(netoUsdt)} USDT` : `Neto: $${formatearMilesComa(netoCi)}`}
+            </div>
           </summary>
           <div class="mt-3 pt-3 border-t border-slate-200 space-y-2.5">
             <div class="flex flex-wrap gap-3 text-[11px] font-mono-ve font-bold text-slate-700">
               <span>Ventas: $${formatearMilesComa(ci.totalVentasUsd)}</span>
               <span class="text-sky-700">Abonos: +$${formatearMilesComa(ci.totalAbonosUsd)}</span>
               <span class="text-rose-700">Salidas: -$${formatearMilesComa(ci.totalGastosUsd)}</span>
+              ${bancoBs > 0 ? `<span class="text-sky-900">En cuenta Bs.: Bs. ${formatearMilesComa(bancoBs)}${bancoBsUsdt > 0 ? ` (${formatearMilesComa(bancoBsUsdt)} USDT)` : ""}</span>` : ""}
               ${Number(ci.totalGastosExternosUsd || 0) > 0 ? `<span class="text-indigo-800">Cap. Externo: $${formatearMilesComa(ci.totalGastosExternosUsd)}</span>` : ""}
               <span class="text-slate-500">Cerró: ${escaparHtml(ci.usuario || "Admin")}</span>
             </div>
@@ -2229,7 +2450,7 @@ export async function mount(root, state) {
           </div>
         </details>
       `;
-    }).join("");
+    }).join("") + (q ? botonBuscarNubeHtml() : "");
   }
 
   function renderGastos() {
@@ -2244,15 +2465,19 @@ export async function mount(root, state) {
         if (!txt.includes(q)) continue;
       }
       const fKey = fIso || "Sin fecha";
-      if (!porDia.has(fKey)) porDia.set(fKey, { fechaIso: fKey, items: [], totalUsd: 0 });
+      if (!porDia.has(fKey)) porDia.set(fKey, { fechaIso: fKey, items: [], totalUsdt: 0 });
       const grp = porDia.get(fKey);
-      grp.items.push(g);
-      grp.totalUsd = Number((grp.totalUsd + Number(g.montoUsd || 0)).toFixed(2));
+      const valUsdt = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : Number(g.montoUsd || 0);
+      grp.items.push({ ...g, _valUsdt: valUsdt });
+      grp.totalUsdt = redondear2(grp.totalUsdt + valUsdt);
     }
 
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>`;
+      contEl.innerHTML = `
+        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>
+        ${botonBuscarNubeHtml()}
+      `;
       return;
     }
 
@@ -2263,58 +2488,69 @@ export async function mount(root, state) {
             <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
             <div class="text-[11px] text-slate-500 font-bold">${dia.items.length} salida(s) registrada(s)</div>
           </div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700">-$${formatearMilesComa(dia.totalUsd)}</div>
+          <div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(dia.totalUsdt)} USDT</div>
         </summary>
         <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">
           ${dia.items.map((g) => {
-            const montoUsdVal = Number(g.montoUsd || 0);
-            const montoUsdtVal = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : montoUsdVal;
+            const montoUsdtVal = g._valUsdt;
             const montoBsVal = Number(g.montoBs || 0);
             const esExterno = g.origenFondos === "capital_externo" || g.esCapitalExterno === true;
+            const esOperativo = g.tipoGasto === "operativo";
             return `
               <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="min-w-0 flex-1 space-y-0.5">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
+                    <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esOperativo ? "bg-amber-200 text-amber-950" : "bg-slate-200 text-slate-800"}">${esOperativo ? "Gasto Operativo" : "Gasto Directo"}</span>
                     <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esExterno ? "bg-indigo-100 text-indigo-900" : "bg-emerald-100 text-emerald-900"}">${esExterno ? "Capital Externo" : "Caja Operativa"}</span>
                     <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
                     ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
                   </div>
                   <div class="text-[11px] text-slate-600 font-mono-ve">
-                    ${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong>${montoBsVal > 0 && String(g.metodo || "").includes("Bs") ? ` • Bs. ${formatearMilesComa(montoBsVal)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
+                    ${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong>${montoBsVal > 0 && String(g.metodo || "").includes("Bs") ? ` • Bs. ${formatearMilesComa(montoBsVal)}` : ""}${Number(g.tasaUsdtUsada || 0) > 0 ? ` • Tasa USDT día: ${formatearMilesComa(g.tasaUsdtUsada)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
                   </div>
                 </div>
                 <div class="text-right shrink-0">
-                  <div class="font-mono-ve text-sm font-extrabold text-rose-700">-$${formatearMilesComa(montoUsdVal)}</div>
-                  <div class="font-mono-ve text-[10px] font-bold text-slate-500">-${formatearMilesComa(montoUsdtVal)} USDT</div>
+                  <div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(montoUsdtVal)} USDT</div>
                 </div>
               </div>
             `;
           }).join("")}
         </div>
       </details>
-    `).join("");
+    `).join("") + (q ? botonBuscarNubeHtml() : "");
   }
 
   function render() {
     if (!root.isConnected) return;
     actualizarEtiquetasRangoUI();
+    actualizarBadgeCotizacionesUI();
+
+    const esTabCots = tabActual === "cotizaciones";
     root.querySelector("#barraFiltrosRapidos").classList.toggle("hidden", tabActual !== "ventas");
+    root.querySelector("#barraRangosFechaArchivo").classList.toggle("hidden", esTabCots);
+    root.querySelector("#wrapRangoDesde").classList.toggle("hidden", esTabCots);
+    root.querySelector("#wrapRangoHasta").classList.toggle("hidden", esTabCots);
+    root.querySelector("#btnTodoRangoArchivo").classList.toggle("hidden", esTabCots);
+
     if (tabActual === "ventas") renderVentasYAbonos();
+    else if (tabActual === "cotizaciones") renderCotizacionesTab();
     else if (tabActual === "cierres") renderCierres();
     else renderGastos();
   }
 
   root.querySelectorAll(".btn-tab-archivo").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       tabActual = btn.dataset.tab || "ventas";
       root.querySelectorAll(".btn-tab-archivo").forEach((b) => {
         const act = b.dataset.tab === tabActual;
+        const extraFlex = b.dataset.tab === "cotizaciones" ? " flex items-center justify-center gap-1.5" : "";
         b.className = act
-          ? "btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer"
-          : "btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold text-slate-700 cursor-pointer";
+          ? `btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer${extraFlex}`
+          : `btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold text-slate-700 cursor-pointer${extraFlex}`;
       });
       render();
+      await asegurarHistoricoSiNecesario();
     });
   });
 
@@ -2334,12 +2570,37 @@ export async function mount(root, state) {
   busqEl.addEventListener("input", render);
 
   contEl.addEventListener("click", async (e) => {
+    if (e.target.closest(".btn-buscar-nube-archivo")) {
+      rangoRapidoActivo = "todo";
+      rangoDesdeIso = "";
+      rangoHastaIso = "";
+      actualizarEtiquetasRangoUI();
+      await asegurarHistoricoSiNecesario({ forzarTodo: true });
+      return;
+    }
+
     const btnCompSimple = e.target.closest(".btn-ver-comp-simple");
     if (btnCompSimple) {
       abrirVisorSimple(
         decodeURIComponent(btnCompSimple.dataset.compid || ""),
         decodeURIComponent(btnCompSimple.dataset.title || "Comprobante")
       );
+      return;
+    }
+
+    const cotCard = e.target.closest("[data-cotid]");
+    if (cotCard) {
+      const cot = cotizaciones.find((x) => x.id === cotCard.dataset.cotid);
+      if (!cot) return;
+      if (e.target.closest(".btn-generar-venta-cot")) {
+        state.cotizacionPendiente = cot;
+        if (typeof window.NEXUS_VE_NAV === "function") window.NEXUS_VE_NAV("caja-pos");
+      } else if (e.target.closest(".btn-pdf-cot-archivo")) {
+        abrirDocumentoPDF("cotizacion", cot, state);
+      } else if (e.target.closest(".btn-del-cot-archivo")) {
+        if (!confirm(`¿Eliminar la cotización #${cot.folio || cot.id}?`)) return;
+        await deleteDoc(doc(refs.cotizaciones(), cot.id));
+      }
       return;
     }
 
@@ -2391,14 +2652,14 @@ export async function mount(root, state) {
 
           const docCli = normalizarIdVE(nData.cliente?.documento || "");
           const esClienteReal = Boolean(docCli && docCli !== "V-00000000");
-          const descFavor = Number(nData.saldoFavorAplicadoUsd || 0);
-          const sobrepago = Number(nData.sobrepagoUsd || 0);
+          const descFavorOrig = Number(nData.saldoFavorDescontadoOriginal ?? nData.saldoFavorAplicadoUsd ?? 0);
+          const sobrepagoOrig = Number(nData.sobrepagoAcreditadoOriginal ?? nData.sobrepagoUsd ?? 0);
           let cliRef = null;
-          let cliFavorActual = 0;
-          if (esClienteReal && (descFavor > 0.01 || sobrepago > 0.01)) {
+          let cliDataActual = {};
+          if (esClienteReal && (descFavorOrig > 0.01 || sobrepagoOrig > 0.01)) {
             cliRef = doc(refs.clientes(), docCli);
             const cliSnap = await tx.get(cliRef);
-            cliFavorActual = Number(cliSnap.data()?.saldoAFavorUsd || 0);
+            cliDataActual = cliSnap.data() || {};
           }
 
           for (const [pid, rec] of revertPorProd.entries()) {
@@ -2406,14 +2667,14 @@ export async function mount(root, state) {
             const upd = {};
             if (rec.alm > 0) upd.stockAlmacen = Number(pData.stockAlmacen || 0) + rec.alm;
             if (usaDobleInventario && rec.pla > 0) {
-              upd.stockPlanta = Number(pData.stockPlanta || 0) + rec.pla;
               upd.pedidosPlantaCount = Math.max(0, Number(pData.pedidosPlantaCount || 0) - rec.pla);
             }
             if (Object.keys(upd).length) tx.set(doc(refs.catalogo(), pid), upd, { merge: true });
           }
 
           if (cliRef) {
-            const nuevoFavorRev = Math.max(0, Number((cliFavorActual + descFavor - sobrepago).toFixed(2)));
+            const cliFavorActual = Number(cliDataActual.saldoAFavorUsd || 0);
+            const nuevoFavorRev = Math.max(0, redondear2(cliFavorActual + descFavorOrig - sobrepagoOrig));
             const payloadRev = {
               saldoAFavorUsd: nuevoFavorRev,
               actualizadoEn: serverTimestamp()
@@ -2421,6 +2682,8 @@ export async function mount(root, state) {
             if (nuevoFavorRev <= 0.01) {
               payloadRev.saldoFavorMetodo = "";
               payloadRev.saldoFavorTasaModo = "";
+            } else if (!cliDataActual.saldoFavorTasaModo) {
+              payloadRev.saldoFavorTasaModo = nData.saldoFavorOrigenModoUsado || nData.sobrepagoTasaModo || "USDT";
             }
             tx.set(cliRef, payloadRev, { merge: true });
           }
@@ -2441,9 +2704,17 @@ export async function mount(root, state) {
     }
   });
 
+  function mezclarConLive(actuales = [], liveArr = [], sortFn) {
+    const mapa = new Map();
+    for (const item of actuales) mapa.set(item.id, item);
+    for (const item of liveArr) mapa.set(item.id, item);
+    return Array.from(mapa.values()).sort(sortFn);
+  }
+
   async function cargarDatos(forzar = false) {
-    const [listaNotas, listaCat, listaGastos, listaCierres, listaClientes] = await Promise.all([
+    const [listaNotas, listaCots, listaCat, listaGastos, listaCierres, listaClientes] = await Promise.all([
       typeof state.obtenerNotas === "function" ? state.obtenerNotas({ forzar }) : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      typeof state.obtenerCotizaciones === "function" ? state.obtenerCotizaciones({ forzar }) : getDocs(refs.cotizaciones()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       typeof state.obtenerCatalogo === "function" ? state.obtenerCatalogo({ forzar }) : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       typeof state.obtenerGastos === "function" ? state.obtenerGastos({ forzar }) : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       typeof state.obtenerCierres === "function" ? state.obtenerCierres({ forzar }) : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
@@ -2451,10 +2722,17 @@ export async function mount(root, state) {
     ]);
     if (!root.isConnected) return;
     notas = [...listaNotas].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+    cotizaciones = [...listaCots].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
     catalogo = listaCat;
     gastos = [...listaGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
     cierres = [...listaCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
     clientes = Array.isArray(listaClientes) ? listaClientes : [];
+    state.purgarCotizacionesVencidas?.(cotizaciones);
+    if (forzar) {
+      nubeCargada.notasEntrega = true;
+      nubeCargada.gastosCaja = true;
+      nubeCargada.cierresCaja = true;
+    }
     if (notaCapturesActiva) {
       const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
       if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
@@ -2465,13 +2743,28 @@ export async function mount(root, state) {
   root.querySelector("#btnRecargarArchivo").addEventListener("click", () => cargarDatos(true));
 
   const unsubLive = typeof state.suscribir === "function"
-    ? state.suscribir(["notasEntrega", "catalogo", "gastosCaja", "cierresCaja", "clientes", "empresa"], () => {
+    ? state.suscribir(["notasEntrega", "cotizaciones", "catalogo", "gastosCaja", "cierresCaja", "clientes", "empresa"], () => {
         if (!root.isConnected) return;
-        notas = [...(state.live?.notasEntrega || notas)].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+        const liveNotas = state.live?.notasEntrega || [];
+        const liveGastos = state.live?.gastosCaja || [];
+        const liveCierres = state.live?.cierresCaja || [];
+
+        notas = nubeCargada.notasEntrega
+          ? mezclarConLive(notas, liveNotas, (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+          : [...liveNotas].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+
+        gastos = nubeCargada.gastosCaja
+          ? mezclarConLive(gastos, liveGastos, (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+          : [...liveGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+
+        cierres = nubeCargada.cierresCaja
+          ? mezclarConLive(cierres, liveCierres, (a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0))
+          : [...liveCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+
+        cotizaciones = [...(state.live?.cotizaciones || [])].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
         catalogo = state.live?.catalogo || catalogo;
-        gastos = [...(state.live?.gastosCaja || gastos)].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-        cierres = [...(state.live?.cierresCaja || cierres)].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
         clientes = state.live?.clientes || clientes;
+
         if (notaCapturesActiva) {
           const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
           if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
