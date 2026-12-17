@@ -209,7 +209,6 @@ function convertirDescuentoCanalAUnidadFavor(descuentoCanal, origenModo, canalVe
 
 function formatearSaldoFavorSegunOrigen(montoUsd, monedaVista, tasas, origenTasaModo = "USDT") {
   const usd = Number(montoUsd || 0);
-  const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eurActiva || tasas.eur || 0);
   const usdt = Number(tasas.usdtActiva || tasas.usdt || 0);
   const tasaOrigen = tasaOrigenFavorEnBs(origenTasaModo, tasas);
@@ -308,20 +307,49 @@ const METODOS_PAGO = [
 const AGENCIAS_ENVIO = ["MRW", "Zoom", "Tealca"];
 
 const CATEGORIAS_GASTO_DEFAULT = [
-  { id: "bolsas", label: "🛍️ Bolsas" },
-  { id: "tecnologia_contenido", label: "📱 Tecnología para la creación de contenido" },
-  { id: "delivery", label: "🛵 Delivery" },
-  { id: "publicidad", label: "📣 Publicidad" },
-  { id: "gasolina_moto", label: "⛽ Gasolina moto delivery" }
+  { id: "bolsas", label: "🛍️ Bolsas", tipoGasto: "directo" },
+  { id: "tecnologia_contenido", label: "📱 Tecnología para la creación de contenido", tipoGasto: "directo" },
+  { id: "delivery", label: "🛵 Delivery", tipoGasto: "operativo" },
+  { id: "publicidad", label: "📣 Publicidad", tipoGasto: "operativo" },
+  { id: "gasolina_moto", label: "⛽ Gasolina moto delivery", tipoGasto: "operativo" }
 ];
+
+function inferirTipoGastoPorDefecto(id = "", label = "") {
+  const cid = String(id || "").toLowerCase();
+  const clbl = String(label || "").toLowerCase();
+  if (
+    cid === "delivery" ||
+    cid === "gasolina_moto" ||
+    cid === "gasolina_delivery" ||
+    cid === "publicidad" ||
+    clbl.includes("delivery") ||
+    clbl.includes("gasolina") ||
+    clbl.includes("publicidad") ||
+    clbl.includes("operativ")
+  ) {
+    return "operativo";
+  }
+  return "directo";
+}
+
+function normalizarTipoGasto(tipo, id = "", label = "") {
+  const t = String(tipo || "").toLowerCase();
+  if (t === "operativo" || t === "directo") return t;
+  return inferirTipoGastoPorDefecto(id, label);
+}
 
 function obtenerCategoriasGastoEmpresa(emp) {
   if (Array.isArray(emp?.categoriasGasto) && emp.categoriasGasto.length) {
     return emp.categoriasGasto
-      .map((c, idx) => ({
-        id: String(c.id || `cat_${idx}`).trim(),
-        label: String(c.label || "").trim()
-      }))
+      .map((c, idx) => {
+        const id = String(c.id || `cat_${idx}`).trim();
+        const label = String(c.label || "").trim();
+        return {
+          id,
+          label,
+          tipoGasto: normalizarTipoGasto(c.tipoGasto, id, label)
+        };
+      })
       .filter((c) => c.label);
   }
   return CATEGORIAS_GASTO_DEFAULT.map((c) => ({ ...c }));
@@ -733,10 +761,14 @@ export async function mount(root, state) {
             <div id="gridCatsGastoPos" class="grid grid-cols-2 gap-1.5"></div>
 
             <div id="panelEditCatsGastoPos" class="hidden p-2.5 rounded-xl bg-slate-100 border border-slate-300 space-y-2">
-              <div class="text-[10px] font-extrabold uppercase text-slate-600">Modificar o añadir categorías de gasto</div>
-              <div id="listaEditCatsGastoPos" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
-              <div class="flex items-center gap-1.5 pt-1">
-                <input id="inpNuevaCatGastoPos" type="text" maxlength="48" placeholder="Nueva categoría (ej. Alquiler, Agua...)" class="flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none focus:border-slate-950" />
+              <div class="text-[10px] font-extrabold uppercase text-slate-600">Define si cada categoría es Operativa o Directa/Neta</div>
+              <div id="listaEditCatsGastoPos" class="space-y-1.5 max-h-48 overflow-y-auto"></div>
+              <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                <input id="inpNuevaCatGastoPos" type="text" maxlength="48" placeholder="Nueva categoría (ej. Alquiler, Agua...)" class="flex-1 min-w-[140px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold outline-none focus:border-slate-950" />
+                <select id="selTipoNuevaCatGastoPos" class="bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-[11px] font-extrabold text-slate-800">
+                  <option value="directo">Gasto Directo / Neto</option>
+                  <option value="operativo">Gasto Operativo</option>
+                </select>
                 <button type="button" id="btnAddCatGastoPos" class="px-3 py-1.5 rounded-lg bg-slate-950 text-white text-[11px] font-extrabold cursor-pointer shrink-0">+ Añadir</button>
               </div>
               <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-200">
@@ -1275,6 +1307,7 @@ export async function mount(root, state) {
     const panelEditCatsPos = root.querySelector("#panelEditCatsGastoPos");
     const listaEditCatsPos = root.querySelector("#listaEditCatsGastoPos");
     const inpNuevaCatPos = root.querySelector("#inpNuevaCatGastoPos");
+    const selTipoNuevaCatPos = root.querySelector("#selTipoNuevaCatGastoPos");
     const btnPickGastoFile = root.querySelector("#btnPickGastoFile");
     const lblPickGastoFile = root.querySelector("#lblPickGastoFile");
     const btnClearGastoFile = root.querySelector("#btnClearGastoFile");
@@ -1285,8 +1318,9 @@ export async function mount(root, state) {
       }
       gridCatsGastoPos.innerHTML = categoriasGastoLista.map((c) => {
         const act = c.id === gastoCatSeleccionada;
+        const tipoTag = c.tipoGasto === "operativo" ? "Op." : "Directo";
         return `
-          <button type="button" data-gcat="${escaparHtml(c.id)}" title="${escaparHtml(c.label)}" class="btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${act ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800"}">
+          <button type="button" data-gcat="${escaparHtml(c.id)}" title="${escaparHtml(c.label)} (${tipoTag})" class="btn-gcat-pos py-2 px-2.5 rounded-xl border text-left text-[11px] font-extrabold cursor-pointer truncate transition ${act ? "bg-slate-950 border-slate-950 text-white shadow-2xs" : "bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-800"}">
             ${escaparHtml(c.label)}
           </button>
         `;
@@ -1297,6 +1331,10 @@ export async function mount(root, state) {
       listaEditCatsPos.innerHTML = draftCatsGasto.map((c, idx) => `
         <div class="flex items-center gap-1.5" data-ecatg-idx="${idx}">
           <input type="text" value="${escaparHtml(c.label)}" class="inp-edit-catg flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900" />
+          <select class="sel-edit-tipo-catg bg-white border border-slate-300 rounded-lg px-1.5 py-1 text-[10px] font-extrabold text-slate-800 shrink-0">
+            <option value="directo" ${c.tipoGasto !== "operativo" ? "selected" : ""}>Directo / Neto</option>
+            <option value="operativo" ${c.tipoGasto === "operativo" ? "selected" : ""}>Operativo</option>
+          </select>
           ${draftCatsGasto.length > 1 ? `<button type="button" class="btn-rm-catg px-2 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-extrabold cursor-pointer">✕</button>` : ""}
         </div>
       `).join("");
@@ -1323,6 +1361,14 @@ export async function mount(root, state) {
       if (draftCatsGasto[idx]) draftCatsGasto[idx].label = e.target.value;
     });
 
+    listaEditCatsPos.addEventListener("change", (e) => {
+      if (!e.target.classList.contains("sel-edit-tipo-catg")) return;
+      const idx = Number(e.target.closest("[data-ecatg-idx]")?.dataset.ecatgIdx);
+      if (draftCatsGasto[idx]) {
+        draftCatsGasto[idx].tipoGasto = e.target.value === "operativo" ? "operativo" : "directo";
+      }
+    });
+
     listaEditCatsPos.addEventListener("click", (e) => {
       const btnRm = e.target.closest(".btn-rm-catg");
       if (!btnRm) return;
@@ -1334,14 +1380,20 @@ export async function mount(root, state) {
     root.querySelector("#btnAddCatGastoPos").addEventListener("click", () => {
       const txt = inpNuevaCatPos.value.trim();
       if (!txt) return;
-      draftCatsGasto.push({ id: `cat_${Date.now()}`, label: txt });
+      const tipoElegido = selTipoNuevaCatPos?.value === "operativo" ? "operativo" : "directo";
+      draftCatsGasto.push({ id: `cat_${Date.now()}`, label: txt, tipoGasto: tipoElegido });
       inpNuevaCatPos.value = "";
       renderListaEditorCatsPos();
     });
 
     root.querySelector("#btnGuardarCatsGastoPos").addEventListener("click", async () => {
       const limpias = draftCatsGasto
-        .map((c, idx) => ({ id: c.id || `cat_${idx}_${Date.now()}`, label: String(c.label || "").trim() }))
+        .map((c, idx) => {
+          const id = c.id || `cat_${idx}_${Date.now()}`;
+          const label = String(c.label || "").trim();
+          const tipoGasto = c.tipoGasto === "operativo" ? "operativo" : "directo";
+          return { id, label, tipoGasto };
+        })
         .filter((c) => c.label.length > 0);
       if (!limpias.length) return alert("Deja al menos una categoría.");
       const btn = root.querySelector("#btnGuardarCatsGastoPos");
@@ -1535,7 +1587,8 @@ export async function mount(root, state) {
       const montoIngresado = parsearNumeroConComa(posGastoMontoEl.value);
       const motivo = root.querySelector("#posGastoMotivo").value.trim();
       const metodo = gastoMetodoSeleccionado;
-      const catObj = categoriasGastoLista.find((c) => c.id === gastoCatSeleccionada) || categoriasGastoLista[0] || { id: "otros", label: "Otros" };
+      const catObj = categoriasGastoLista.find((c) => c.id === gastoCatSeleccionada) || categoriasGastoLista[0] || { id: "otros", label: "Otros", tipoGasto: "directo" };
+      const tipoGastoCat = normalizarTipoGasto(catObj.tipoGasto, catObj.id, catObj.label);
       const esExterno = gastoOrigenSeleccionado === "capital_externo";
 
       if (montoIngresado <= 0) return alert("Ingresa un monto mayor a 0.");
@@ -1568,6 +1621,7 @@ export async function mount(root, state) {
             origenTipo: "gasto",
             gastoId,
             origenFondos: gastoOrigenSeleccionado,
+            tipoGasto: tipoGastoCat,
             metodo,
             montoOriginal,
             montoUsd: conv.montoUsd,
@@ -1589,6 +1643,7 @@ export async function mount(root, state) {
           id: gastoId,
           categoriaId: catObj.id,
           categoriaNombre: catObj.label,
+          tipoGasto: tipoGastoCat,
           origenFondos: gastoOrigenSeleccionado,
           esCapitalExterno: esExterno,
           monedaOriginal,
@@ -1619,6 +1674,7 @@ export async function mount(root, state) {
 
         alert(
           `✓ Movimiento de Gasto Registrado\n\n` +
+          `• Clasificación: ${tipoGastoCat === "operativo" ? "Gasto Operativo" : "Gasto Directo / Neto"}\n` +
           `• Origen: ${esExterno ? "Capital Externo (no resta de caja)" : "Caja Operativa"}\n` +
           `• Categoría: ${catObj.label}\n` +
           `• Concepto: ${motivo}\n` +
