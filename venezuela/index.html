@@ -174,7 +174,6 @@
         box-shadow: 5px -5px 0 5px var(--ve-fondo, #f2f4f7);
       }
 
-      /* Área derecha ocupa el 100% restante sin márgenes muertos ni cortes */
       .ve-main-wrap {
         flex: 1 1 0% !important;
         min-width: 0 !important;
@@ -184,7 +183,6 @@
         border-left: none !important;
       }
 
-      /* Barra superior en UNA sola fila compacta en PC */
       .ve-topbar {
         padding: 8px 20px !important;
         backdrop-filter: blur(10px);
@@ -220,7 +218,6 @@
         white-space: nowrap !important;
       }
 
-      /* Contenido aprovecha todo el ancho de pantalla en PC */
       .ve-content {
         padding: 14px 20px 24px 20px !important;
         width: 100% !important;
@@ -236,7 +233,6 @@
       }
     }
 
-    /* Tarjetas limpias tipo Central con redondeo protegido */
     .ve-card {
       border-radius: 1.15rem !important;
       border-color: rgba(203, 213, 225, 0.75) !important;
@@ -253,7 +249,6 @@
       transform: scale(0.97);
     }
 
-    /* ===== DISEÑO MÓVIL (< 1024px) — INTACTO ===== */
     @media (max-width: 1023px) {
       .ve-topbar {
         backdrop-filter: blur(10px);
@@ -286,7 +281,6 @@
 </head>
 <body>
   <div class="ve-shell">
-    <!-- Barra lateral oscura estilo escritorio moderno (PC) -->
     <aside class="ve-sidebar">
       <div id="pcBrandHeader" class="ve-brand">
         <div id="brandLogoWrap" class="ve-brand-badge">VE</div>
@@ -343,10 +337,8 @@
       </div>
     </aside>
 
-    <!-- Contenedor principal -->
     <div class="ve-main-wrap">
       <header class="ve-topbar">
-        <!-- Franja de identidad corporativa (Móvil) -->
         <div class="ve-mob-brand">
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
             <div id="mobTopLogoSlot" class="ve-mob-logo-slot is-fallback">VE</div>
@@ -365,7 +357,6 @@
           </div>
         </div>
 
-        <!-- Tira de tasas -->
         <div class="ve-topbar-rates-row">
           <div class="ve-rates-strip" id="ratesStrip">
             <button type="button" id="pillBcvHoy" class="ve-rate-pill active-bcv">
@@ -410,7 +401,6 @@
     </div>
   </div>
 
-  <!-- Barra inferior fija (Móvil con Inicio como base) -->
   <nav class="ve-bottom-nav" id="mobNav">
     <button class="ve-mob-btn active" data-route="inicio"><span class="text-base">⌂</span>Inicio</button>
     <button class="ve-mob-btn" data-route="caja-pos"><span class="text-base">🧾</span>Caja</button>
@@ -422,7 +412,6 @@
     <button class="ve-mob-btn" id="btnMobMore"><span class="text-base">☰</span>Menú</button>
   </nav>
 
-  <!-- Hoja inferior desplegable "Menú" en móvil -->
   <div class="ve-drawer-backdrop" id="mobDrawer">
     <div class="ve-drawer-sheet space-y-2">
       <div class="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
@@ -460,7 +449,22 @@
 
   <script type="module">
     import { verificarAccesoVE, cerrarSesionVE, obtenerSesionVE } from "./core/auth-tenant.js";
-    import { getTenantRefs, getDocs, onSnapshot, obtenerFechaLocalIso } from "./core/db.js";
+    import {
+      db,
+      doc,
+      getTenantRefs,
+      getDocs,
+      query,
+      where,
+      writeBatch,
+      onSnapshot,
+      obtenerFechaLocalIso
+    } from "./core/db.js";
+
+    const VENTANA_LIVE_DIAS = 120; // 4 meses en memoria en vivo; > 4 meses queda en la nube bajo demanda
+    const VENTANA_LIVE_MS = VENTANA_LIVE_DIAS * 24 * 60 * 60 * 1000;
+    const EXPIRACION_COT_MS = 3 * 24 * 60 * 60 * 1000; // 3 días exactos (72 horas)
+    const MODULO_CACHE_VER = "v3";
 
     const TEMAS_GUARDADOS = {
       "azul-metalico": {
@@ -651,7 +655,7 @@
       });
     }
 
-    /* ===== MOTOR CENTRAL EN TIEMPO REAL (onSnapshot) ===== */
+    /* ===== MOTOR CENTRAL EN TIEMPO REAL (VENTANA 4 MESES + HISTÓRICO EN LA NUBE) ===== */
     const liveData = {
       catalogo: [],
       proveedores: [],
@@ -662,11 +666,25 @@
       cierresCaja: []
     };
 
+    const historicoNubeCache = {
+      notasEntrega: new Map(),
+      gastosCaja: new Map(),
+      cierresCaja: new Map()
+    };
+
+    const historicoCompletoCargado = {
+      notasEntrega: false,
+      gastosCaja: false,
+      cierresCaja: false
+    };
+
+    let limiteVentanaLiveTs = Date.now() - VENTANA_LIVE_MS;
     const liveReady = {};
     const liveResolvers = {};
     const livePromises = {};
     const liveUnsubs = [];
     const suscriptores = new Set();
+    let purgandoCotizaciones = false;
 
     function prepararPromesaLive(clave) {
       liveReady[clave] = false;
@@ -676,6 +694,39 @@
     }
 
     Object.keys(liveData).forEach(prepararPromesaLive);
+
+    function esCotizacionVencida(cot, ahora = Date.now()) {
+      const creado = Number(cot?.creadoTs || 0);
+      const expira = Number(cot?.expiraTs || (creado > 0 ? creado + EXPIRACION_COT_MS : 0));
+      return expira > 0 && ahora > expira;
+    }
+
+    async function purgarCotizacionesVencidas(listaRaw = null) {
+      if (purgandoCotizaciones || !state.sesion?.tenantId) return 0;
+      const ahora = Date.now();
+      const base = Array.isArray(listaRaw) ? listaRaw : liveData.cotizaciones;
+      const vencidas = base.filter((c) => esCotizacionVencida(c, ahora));
+      if (!vencidas.length) return 0;
+
+      purgandoCotizaciones = true;
+      try {
+        const refs = getTenantRefs(state.sesion.tenantId);
+        for (let i = 0; i < vencidas.length; i += 400) {
+          const slice = vencidas.slice(i, i + 400);
+          const batch = writeBatch(db);
+          for (const c of slice) {
+            if (c.id) batch.delete(doc(refs.cotizaciones(), c.id));
+          }
+          await batch.commit();
+        }
+        return vencidas.length;
+      } catch (err) {
+        console.warn("Purga cotizaciones vencidas:", err);
+        return 0;
+      } finally {
+        purgandoCotizaciones = false;
+      }
+    }
 
     function notificarCambioLive(clave) {
       for (const sub of suscriptores) {
@@ -703,6 +754,8 @@
     function iniciarMotorTiempoReal(tenantId) {
       detenerMotorTiempoReal();
       const refs = getTenantRefs(tenantId);
+      limiteVentanaLiveTs = Date.now() - VENTANA_LIVE_MS;
+      state.limiteVentanaLiveTs = limiteVentanaLiveTs;
 
       liveUnsubs.push(
         onSnapshot(refs.empresaRef, (snap) => {
@@ -714,7 +767,7 @@
         }, (err) => console.warn("onSnapshot empresa:", err))
       );
 
-      const suscribirColeccion = (clave, colRef, transform) => {
+      const suscribirColeccionCompleta = (clave, colRef, transform) => {
         const unsub = onSnapshot(
           colRef,
           (snap) => {
@@ -723,9 +776,6 @@
             if (!liveReady[clave]) {
               liveReady[clave] = true;
               liveResolvers[clave]?.(liveData[clave]);
-            }
-            if (clave === "notasEntrega") {
-              recalcularAlertasDeudoresDesdeLive();
             }
             notificarCambioLive(clave);
           },
@@ -740,54 +790,220 @@
         liveUnsubs.push(unsub);
       };
 
-      suscribirColeccion("catalogo", refs.catalogo());
-      suscribirColeccion("proveedores", refs.proveedores(), (arr) =>
+      const suscribirMultiBuckets = (clave, consultas, sortFn, onAfterMerge) => {
+        const buckets = consultas.map(() => new Map());
+        const listos = consultas.map(() => false);
+
+        const reconstruir = () => {
+          const combinado = new Map();
+          for (const b of buckets) {
+            for (const [id, item] of b.entries()) {
+              combinado.set(id, item);
+            }
+          }
+          const arr = Array.from(combinado.values());
+          if (sortFn) arr.sort(sortFn);
+          liveData[clave] = arr;
+
+          // Sincronizar con caché histórico en nube si estaba cargado
+          if (historicoNubeCache[clave]) {
+            for (const item of arr) {
+              historicoNubeCache[clave].set(item.id, item);
+            }
+          }
+
+          if (!liveReady[clave] && listos.every(Boolean)) {
+            liveReady[clave] = true;
+            liveResolvers[clave]?.(liveData[clave]);
+          }
+          if (typeof onAfterMerge === "function") onAfterMerge(arr);
+          notificarCambioLive(clave);
+        };
+
+        consultas.forEach((qRef, idx) => {
+          const unsub = onSnapshot(
+            qRef,
+            (snap) => {
+              const prevIds = new Set(buckets[idx].keys());
+              const nuevoMapa = new Map();
+              snap.docs.forEach((d) => {
+                nuevoMapa.set(d.id, { id: d.id, ...d.data() });
+              });
+              buckets[idx] = nuevoMapa;
+
+              // Si un documento salió de un bucket crítico (ej. deuda saldada > 4 meses), invalidar caché histórico para evitar datos viejos
+              if (historicoCompletoCargado[clave]) {
+                for (const pid of prevIds) {
+                  if (!nuevoMapa.has(pid)) {
+                    historicoCompletoCargado[clave] = false;
+                    break;
+                  }
+                }
+              }
+
+              listos[idx] = true;
+              reconstruir();
+            },
+            (err) => {
+              console.warn(`onSnapshot ${clave}[${idx}]:`, err);
+              listos[idx] = true;
+              reconstruir();
+            }
+          );
+          liveUnsubs.push(unsub);
+        });
+      };
+
+      suscribirColeccionCompleta("catalogo", refs.catalogo());
+      suscribirColeccionCompleta("proveedores", refs.proveedores(), (arr) =>
         arr.sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"))
       );
-      suscribirColeccion("clientes", refs.clientes(), (arr) =>
+      suscribirColeccionCompleta("clientes", refs.clientes(), (arr) =>
         arr.sort((a, b) => String(a.nombre || a.id || "").localeCompare(String(b.nombre || b.id || ""), "es"))
       );
-      suscribirColeccion("notasEntrega", refs.notasEntrega(), (arr) =>
-        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+
+      // Cotizaciones con purga automática a los 3 días (72h)
+      suscribirColeccionCompleta("cotizaciones", refs.cotizaciones(), (arr) => {
+        const ahora = Date.now();
+        const vencidas = arr.filter((c) => esCotizacionVencida(c, ahora));
+        if (vencidas.length) {
+          purgarCotizacionesVencidas(vencidas);
+        }
+        return arr
+          .filter((c) => !esCotizacionVencida(c, ahora))
+          .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+      });
+
+      // Notas de entrega: últimos 4 meses + TODAS las deudas abiertas + TODA caja sin cerrar + abonos sin cerrar
+      suscribirMultiBuckets(
+        "notasEntrega",
+        [
+          query(refs.notasEntrega(), where("creadoTs", ">=", limiteVentanaLiveTs)),
+          query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0)),
+          query(refs.notasEntrega(), where("cierreId", "==", null)),
+          query(refs.notasEntrega(), where("tieneAbonosSinCerrar", "==", true))
+        ],
+        (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0),
+        () => recalcularAlertasDeudoresDesdeLive()
       );
-      suscribirColeccion("cotizaciones", refs.cotizaciones(), (arr) =>
-        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
+
+      // Gastos: últimos 4 meses + todos los gastos sin cerrar
+      suscribirMultiBuckets(
+        "gastosCaja",
+        [
+          query(refs.gastosCaja(), where("creadoTs", ">=", limiteVentanaLiveTs)),
+          query(refs.gastosCaja(), where("cierreId", "==", null))
+        ],
+        (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0)
       );
-      suscribirColeccion("gastosCaja", refs.gastosCaja(), (arr) =>
-        arr.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
-      );
-      suscribirColeccion("cierresCaja", refs.cierresCaja(), (arr) =>
-        arr.sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0))
+
+      // Cierres: últimos 4 meses en vivo
+      suscribirMultiBuckets(
+        "cierresCaja",
+        [
+          query(refs.cierresCaja(), where("cerradoTs", ">=", limiteVentanaLiveTs))
+        ],
+        (a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0)
       );
     }
 
-    async function obtenerColeccionLive(clave, { forzar = false } = {}) {
+    function ordenarColeccion(clave, lista) {
+      if (clave === "proveedores") {
+        lista.sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"));
+      } else if (clave === "clientes") {
+        lista.sort((a, b) => String(a.nombre || a.id || "").localeCompare(String(b.nombre || b.id || ""), "es"));
+      } else if (clave === "notasEntrega" || clave === "cotizaciones" || clave === "gastosCaja") {
+        lista.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+      } else if (clave === "cierresCaja") {
+        lista.sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+      }
+      return lista;
+    }
+
+    async function buscarHistoricoNube(clave, { desdeTs = 0, hastaTs = 0, forzar = false } = {}) {
+      if (!state.sesion?.tenantId) return liveData[clave] || [];
+      if (!["notasEntrega", "gastosCaja", "cierresCaja"].includes(clave)) {
+        return obtenerColeccionLive(clave, { forzar });
+      }
+
+      if (!liveReady[clave]) await livePromises[clave];
+
+      const requiereNube = Boolean(forzar || !desdeTs || desdeTs < limiteVentanaLiveTs);
+      if (!requiereNube) {
+        return [...(liveData[clave] || [])];
+      }
+
+      const combinarConLive = (docsExtra = []) => {
+        const mapa = new Map();
+        for (const item of docsExtra) mapa.set(item.id, item);
+        for (const item of historicoNubeCache[clave].values()) mapa.set(item.id, item);
+        for (const item of liveData[clave] || []) mapa.set(item.id, item);
+        return ordenarColeccion(clave, Array.from(mapa.values()));
+      };
+
+      if (!forzar && historicoCompletoCargado[clave]) {
+        return combinarConLive();
+      }
+
+      const refs = getTenantRefs(state.sesion.tenantId);
+      const colRef = clave === "notasEntrega"
+        ? refs.notasEntrega()
+        : (clave === "gastosCaja" ? refs.gastosCaja() : refs.cierresCaja());
+      const campoTs = clave === "cierresCaja" ? "cerradoTs" : "creadoTs";
+
+      let qRef = colRef;
+      const esCargaTotal = !desdeTs && !hastaTs;
+      if (desdeTs > 0 && hastaTs > 0) {
+        qRef = query(colRef, where(campoTs, ">=", desdeTs), where(campoTs, "<=", hastaTs));
+      } else if (desdeTs > 0) {
+        qRef = query(colRef, where(campoTs, ">=", desdeTs));
+      } else if (hastaTs > 0) {
+        qRef = query(colRef, where(campoTs, "<=", hastaTs));
+      }
+
+      const snap = await getDocs(qRef);
+      const descargados = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+      if (esCargaTotal) {
+        historicoNubeCache[clave].clear();
+        for (const item of descargados) historicoNubeCache[clave].set(item.id, item);
+        historicoCompletoCargado[clave] = true;
+      } else {
+        for (const item of descargados) historicoNubeCache[clave].set(item.id, item);
+      }
+
+      return combinarConLive(descargados);
+    }
+
+    async function obtenerColeccionLive(clave, { forzar = false, incluirHistorico = false } = {}) {
+      if (incluirHistorico && ["notasEntrega", "gastosCaja", "cierresCaja"].includes(clave)) {
+        return buscarHistoricoNube(clave, { desdeTs: 0, hastaTs: 0, forzar });
+      }
+
       if (forzar && state.sesion?.tenantId) {
+        if (["notasEntrega", "gastosCaja", "cierresCaja"].includes(clave)) {
+          return buscarHistoricoNube(clave, { desdeTs: 0, hastaTs: 0, forzar: true });
+        }
+
         const refs = getTenantRefs(state.sesion.tenantId);
         const mapaRefs = {
           catalogo: refs.catalogo(),
           proveedores: refs.proveedores(),
           clientes: refs.clientes(),
-          notasEntrega: refs.notasEntrega(),
-          cotizaciones: refs.cotizaciones(),
-          gastosCaja: refs.gastosCaja(),
-          cierresCaja: refs.cierresCaja()
+          cotizaciones: refs.cotizaciones()
         };
         if (mapaRefs[clave]) {
           const snap = await getDocs(mapaRefs[clave]);
           let lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          if (clave === "proveedores") {
-            lista.sort((a, b) => String(a.nombre || "").localeCompare(String(b.nombre || ""), "es"));
-          } else if (clave === "clientes") {
-            lista.sort((a, b) => String(a.nombre || a.id || "").localeCompare(String(b.nombre || b.id || ""), "es"));
-          } else if (clave === "notasEntrega" || clave === "cotizaciones" || clave === "gastosCaja") {
-            lista.sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-          } else if (clave === "cierresCaja") {
-            lista.sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+          if (clave === "cotizaciones") {
+            const ahora = Date.now();
+            const vencidas = lista.filter((c) => esCotizacionVencida(c, ahora));
+            if (vencidas.length) purgarCotizacionesVencidas(vencidas);
+            lista = lista.filter((c) => !esCotizacionVencida(c, ahora));
           }
+          ordenarColeccion(clave, lista);
           liveData[clave] = lista;
           liveReady[clave] = true;
-          if (clave === "notasEntrega") recalcularAlertasDeudoresDesdeLive();
           return lista;
         }
       }
@@ -800,6 +1016,8 @@
       empresa: null,
       rutaActual: "inicio",
       modoTasaBCV: "hoy",
+      VENTANA_LIVE_DIAS,
+      limiteVentanaLiveTs,
       tasas: {
         bcvHoy: 0,
         bcvManana: 0,
@@ -823,6 +1041,8 @@
       },
 
       detenerTiempoReal: detenerMotorTiempoReal,
+      purgarCotizacionesVencidas,
+      buscarHistoricoNube,
 
       invalidarCacheCatalogo() {},
 
@@ -1222,7 +1442,7 @@
 
       let mod;
       try {
-        mod = await import(`./modules/${rutaDestinoReal}.js`);
+        mod = await import(`./modules/${rutaDestinoReal}.js?v=${MODULO_CACHE_VER}`);
       } catch (err) {
         if (mySeq !== navSeq) return;
         console.error(`Error importando módulo ${rutaDestinoReal}:`, err);
