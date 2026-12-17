@@ -50,6 +50,25 @@ function normalizarTextoComparacion(str = "") {
     .replace(/\s+/g, " ");
 }
 
+function construirClaveVariantePrecio(item = {}) {
+  const cod = String(item.codigo || item.prodId || item.id || "").trim().toUpperCase();
+  const talla = String(item.talla || "").trim().toUpperCase();
+  const color = String(item.colorProducto || "").trim().toUpperCase();
+  return [cod, talla, color].filter(Boolean).join("__");
+}
+
+function obtenerBaseUsdtCatalogo(prodData = {}, item = {}) {
+  const costo = Number(prodData?.costoUsd ?? item?.costoUsd ?? 0);
+  const baseUsdt = Number(
+    prodData?.precioVentaUsdt ??
+    prodData?.precioVentaFijoUsd ??
+    item?.precioVentaUsdt ??
+    item?.precioVentaFijoUsd ??
+    0
+  );
+  return Number((baseUsdt > 0 ? baseUsdt : costo).toFixed(2));
+}
+
 function labelMonedaDeuda(mon = "USDT") {
   if (mon === "USD_BCV") return "USD BCV";
   if (mon === "EUR_BCV") return "EUR BCV";
@@ -215,7 +234,6 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <!-- Pestañas principales -->
       <div class="grid grid-cols-3 gap-1.5 bg-slate-200/70 p-1 rounded-2xl">
         <button type="button" data-tab="ventas" class="btn-tab-archivo py-2.5 px-2 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer">
           🧾 Ventas y Abonos
@@ -228,12 +246,10 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <!-- Barra de filtros: Buscador + Desde / Hasta propios -->
       <div class="ve-card p-3 space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
           <input id="busqArchivo" type="text" placeholder="Buscar folio, cliente, RIF, ref., guía o concepto..." class="sm:col-span-4 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
 
-          <!-- Selector propio: Desde -->
           <div id="wrapRangoDesde" class="sm:col-span-3 relative">
             <button type="button" id="btnToggleDesde" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
               <span class="truncate">Desde: <span id="lblRangoDesde" class="font-mono-ve">---</span></span>
@@ -242,7 +258,6 @@ export async function mount(root, state) {
             <div id="popoverRangoDesde" class="hidden absolute left-0 right-0 mt-1.5 p-3 rounded-2xl bg-white border border-slate-200 shadow-2xl z-40 space-y-2 min-w-[240px]"></div>
           </div>
 
-          <!-- Selector propio: Hasta -->
           <div id="wrapRangoHasta" class="sm:col-span-3 relative">
             <button type="button" id="btnToggleHasta" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
               <span class="truncate">Hasta: <span id="lblRangoHasta" class="font-mono-ve">Hoy</span></span>
@@ -256,7 +271,6 @@ export async function mount(root, state) {
           </button>
         </div>
 
-        <!-- Atajos de rango rápido -->
         <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
           <span class="text-[10px] font-extrabold uppercase text-slate-400 mr-1">Rango:</span>
           <button type="button" data-rango="hoy" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
@@ -279,7 +293,6 @@ export async function mount(root, state) {
           </button>
         </div>
 
-        <!-- Filtros rápidos solo para Ventas y Abonos -->
         <div id="barraFiltrosRapidos" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
           <button type="button" data-frapido="todas" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
             Todo el rango
@@ -309,7 +322,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Panel de edición financiera y de datos de nota activa -->
       <div id="panelEditarNota" class="hidden ve-card border-2 border-sky-400 bg-sky-50/40 p-4 space-y-3">
         <div class="flex items-center justify-between gap-2 border-b border-sky-200 pb-2">
           <div>
@@ -321,7 +333,6 @@ export async function mount(root, state) {
           </button>
         </div>
 
-        <!-- Datos de Cédula/RIF y Nombre editables sin tener que anular -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-white border border-sky-200">
           <div>
             <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cédula / RIF del Cliente</label>
@@ -393,13 +404,11 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Contenedor dinámico de la pestaña activa -->
       <div id="contenidoArchivo" class="space-y-3">
         <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando archivo histórico...</div>
       </div>
     </div>
 
-    <!-- Modal 0: Desglose Rápido de Venta y Pagos -->
     <div id="modalDesgloseVenta" class="hidden fixed inset-0 z-[74] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -413,7 +422,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 1: Ficha / Registro de Datos de Entrega (separada de la Nota de Entrega) -->
     <div id="modalGestionEnvio" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -519,7 +527,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 2: Visor y Subida Diferida de Comprobantes de Pago (Notas) -->
     <div id="modalCapturesNota" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -546,7 +553,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal 3: Visor Rápido de Comprobante (Abonos y Gastos) -->
     <div id="modalVisorSimple" class="hidden fixed inset-0 z-[85] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
       <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -1359,6 +1365,7 @@ export async function mount(root, state) {
     try {
       const notaRef = doc(refs.notasEntrega(), notaEnEdicion.id);
       const itemsFinales = itemsEdicion.map((it) => ({ ...it, cantidad: Math.max(1, Number(it.cantidad || 1)) }));
+      const ahoraEdicion = Date.now();
 
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(notaRef);
@@ -1400,13 +1407,23 @@ export async function mount(root, state) {
 
         let cliNuevoRef = null;
         let favorNuevoCli = 0;
+        let preciosNuevoCli = {};
         if (esClienteRealEdit) {
           cliNuevoRef = doc(refs.clientes(), docEditado);
           if (docEditado === docAnterior) {
-            favorNuevoCli = favorAnteriorCli;
+            const cliSnapAnt = cliAnteriorRef ? await tx.get(cliAnteriorRef) : null;
+            const dAnt = cliSnapAnt?.data() || {};
+            favorNuevoCli = Number(dAnt.saldoAFavorUsd ?? favorAnteriorCli ?? 0);
+            if (dAnt.preciosPorVariante && typeof dAnt.preciosPorVariante === "object") {
+              preciosNuevoCli = { ...dAnt.preciosPorVariante };
+            }
           } else {
             const cliNuevoSnap = await tx.get(cliNuevoRef);
-            favorNuevoCli = Number(cliNuevoSnap.data()?.saldoAFavorUsd || 0);
+            const dNew = cliNuevoSnap.data() || {};
+            favorNuevoCli = Number(dNew.saldoAFavorUsd || 0);
+            if (dNew.preciosPorVariante && typeof dNew.preciosPorVariante === "object") {
+              preciosNuevoCli = { ...dNew.preciosPorVariante };
+            }
           }
         }
 
@@ -1483,6 +1500,39 @@ export async function mount(root, state) {
           const costoDef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(pData.costoUsd || 0);
           return { ...it, costoUsd: costoDef };
         });
+
+        if (esModoCalzado && esClienteRealEdit && cliNuevoRef) {
+          for (const it of itemsEnriquecidos) {
+            const claveVar = construirClaveVariantePrecio(it);
+            if (!claveVar) continue;
+            const precioItem = Number(it.precioUsd || 0);
+            if (precioItem <= 0) continue;
+            const baseUsdtItem = tarifaNota === "BCV"
+              ? Number((precioItem - 10).toFixed(2))
+              : (tarifaNota === "EUR" ? Number((precioItem - 5).toFixed(2)) : precioItem);
+            const pid = it.prodId || it.id;
+            const pData = prodSnaps.get(pid)?.data() || {};
+            const baseCat = obtenerBaseUsdtCatalogo(pData, it);
+            const prevReg = preciosNuevoCli[claveVar];
+            const prevUsdt = Number(prevReg?.precioUsdt ?? prevReg?.precioUsd ?? 0);
+
+            if (baseUsdtItem > baseCat + 0.009 || prevUsdt > 0) {
+              const precioFinalMemoria = Number(Math.max(baseUsdtItem, prevUsdt, baseCat).toFixed(2));
+              preciosNuevoCli[claveVar] = {
+                codigo: it.codigo || "",
+                talla: it.talla || "",
+                colorProducto: it.colorProducto || "",
+                precioUsdt: precioFinalMemoria,
+                precioUsd: precioFinalMemoria,
+                folio: actualData.folio || notaEnEdicion.folio || notaEnEdicion.id,
+                actualizadoTs: ahoraEdicion
+              };
+            }
+          }
+          if (Object.keys(preciosNuevoCli).length) {
+            tx.set(cliNuevoRef, { preciosPorVariante: preciosNuevoCli }, { merge: true });
+          }
+        }
 
         const costoTotalUsd = Number(
           itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0).toFixed(2)
