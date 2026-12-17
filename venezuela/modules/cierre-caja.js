@@ -51,11 +51,6 @@ function esMetodoEur(metodo = "") {
   return String(metodo || "").toLowerCase().includes("eur");
 }
 
-function esMetodoDivisaUsd(metodo = "") {
-  const m = String(metodo || "").toLowerCase();
-  return m === "efectivo usd" || m === "zelle" || m === "binance usdt" || m === "usdt";
-}
-
 function esGastoCajaOperativa(g) {
   if (!g) return true;
   if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
@@ -174,9 +169,9 @@ export async function mount(root, state) {
           <div id="ccGastosCount" class="text-[11px] text-slate-500 font-bold mt-0.5">0 salidas</div>
         </div>
         <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Neto Real en Caja</div>
-          <div id="ccNetoUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0</div>
-          <div id="ccNetoBs" class="font-mono-ve text-[11px] text-emerald-800/80 font-bold mt-0.5">Bs. 0</div>
+          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Neto Total en USDT (Día)</div>
+          <div id="ccNetoUsdtDia" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">0 USDT</div>
+          <div id="ccNetoBs" class="font-mono-ve text-xs text-slate-900 font-extrabold mt-0.5">En cuenta Bs.: Bs. 0</div>
         </div>
         <div class="ve-card p-3.5 border-indigo-200 bg-indigo-50/40">
           <div class="text-[10px] font-extrabold uppercase text-indigo-800">Cap. Externo (Info)</div>
@@ -271,17 +266,18 @@ export async function mount(root, state) {
     const tBcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
     const tUsdt = Number(tasas.usdtActiva || tasas.usdt || 0);
     const tEur = Number(tasas.eurActiva || tasas.eur || 0);
+    const tasaRefDia = tUsdt > 0 ? tUsdt : tBcv;
 
     const porMetodo = new Map();
     const movimientosPorMetodo = new Map();
     for (const m of METODOS_PAGO) {
-      porMetodo.set(m, { cobradoUsd: 0, cobradoBs: 0, gastoUsd: 0, gastoBs: 0, netoUsd: 0, netoBs: 0, count: 0 });
+      porMetodo.set(m, { cobradoUsd: 0, cobradoBs: 0, gastoUsd: 0, gastoBs: 0, netoUsd: 0, netoBs: 0, netoUsdtDia: 0, count: 0 });
       movimientosPorMetodo.set(m, []);
     }
 
     const asegurarMetodo = (m) => {
       if (!porMetodo.has(m)) {
-        porMetodo.set(m, { cobradoUsd: 0, cobradoBs: 0, gastoUsd: 0, gastoBs: 0, netoUsd: 0, netoBs: 0, count: 0 });
+        porMetodo.set(m, { cobradoUsd: 0, cobradoBs: 0, gastoUsd: 0, gastoBs: 0, netoUsd: 0, netoBs: 0, netoUsdtDia: 0, count: 0 });
         movimientosPorMetodo.set(m, []);
       }
     };
@@ -416,10 +412,15 @@ export async function mount(root, state) {
     }
 
     let totalNetoBs = 0;
+    let totalNetoUsdtDia = 0;
     for (const [, rec] of porMetodo.entries()) {
       rec.netoUsd = Number((rec.cobradoUsd - rec.gastoUsd).toFixed(2));
       rec.netoBs = Number((rec.cobradoBs - rec.gastoBs).toFixed(2));
+      rec.netoUsdtDia = tasaRefDia > 0
+        ? Number((rec.netoBs / tasaRefDia).toFixed(2))
+        : rec.netoUsd;
       totalNetoBs = Number((totalNetoBs + rec.netoBs).toFixed(2));
+      totalNetoUsdtDia = Number((totalNetoUsdtDia + rec.netoUsdtDia).toFixed(2));
     }
 
     const netoCajaUsd = Number((totalVentasUsd + totalAbonosUsd - totalGastosCajaOpUsd).toFixed(2));
@@ -434,6 +435,8 @@ export async function mount(root, state) {
       cantidadGastosExternos,
       netoCajaUsd,
       totalNetoBs,
+      totalNetoUsdtDia,
+      tasaRefDia,
       porMetodo,
       movimientosPorMetodo
     };
@@ -457,7 +460,7 @@ export async function mount(root, state) {
         <div>
           <div class="text-xs font-extrabold text-slate-950">Detalle de ${escaparHtml(met)}</div>
           <div class="text-[11px] font-mono-ve text-slate-600">
-            Entradas: <strong class="text-emerald-700">+$${formatearMilesComa(rec.cobradoUsd)}</strong> • Salidas caja: <strong class="text-rose-700">-$${formatearMilesComa(rec.gastoUsd)}</strong> • Neto: <strong class="text-slate-950">$${formatearMilesComa(rec.netoUsd)}</strong>
+            Entradas: <strong class="text-emerald-700">+$${formatearMilesComa(rec.cobradoUsd)}</strong> • Salidas caja: <strong class="text-rose-700">-$${formatearMilesComa(rec.gastoUsd)}</strong> • Neto: <strong class="text-slate-950">$${formatearMilesComa(rec.netoUsd)}</strong>${esMetodoBs(met) ? ` • En cuenta Bs.: <strong class="text-slate-950">Bs. ${formatearMilesComa(rec.netoBs)}</strong>` : ""}
           </div>
         </div>
         <button type="button" id="btnCerrarDetalleMetodo" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕ Cerrar</button>
@@ -522,8 +525,10 @@ export async function mount(root, state) {
     root.querySelector("#ccAbonosCount").textContent = `${arq.cantidadAbonos} abono(s)`;
     root.querySelector("#ccGastosUsd").textContent = `-$${formatearMilesComa(arq.totalGastosUsd)}`;
     root.querySelector("#ccGastosCount").textContent = `${arq.cantidadGastos} salida(s)`;
-    root.querySelector("#ccNetoUsd").textContent = `${arq.netoCajaUsd < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(arq.netoCajaUsd))}`;
-    root.querySelector("#ccNetoBs").textContent = arq.totalNetoBs > 0 ? `Bs. ${formatearMilesComa(arq.totalNetoBs)}` : "Bs. 0";
+    root.querySelector("#ccNetoUsdtDia").textContent = `${arq.totalNetoUsdtDia < 0 ? "-" : ""}${formatearMilesComa(Math.abs(arq.totalNetoUsdtDia))} USDT`;
+    root.querySelector("#ccNetoBs").textContent = arq.totalNetoBs > 0
+      ? `En cuenta Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}`
+      : "En cuenta Bs.: Bs. 0";
     root.querySelector("#ccGastosExternosUsd").textContent = `$${formatearMilesComa(arq.totalGastosExternosUsd)}`;
     root.querySelector("#ccGastosExternosCount").textContent = `${arq.cantidadGastosExternos} mov. externo(s)`;
 
@@ -539,8 +544,8 @@ export async function mount(root, state) {
           <div class="font-mono-ve text-sm font-extrabold ${sel ? "text-emerald-300" : (rec.netoUsd < 0 ? "text-rose-700" : "text-emerald-700")}">
             ${rec.netoUsd < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(rec.netoUsd))}
           </div>
-          ${rec.montoBs !== undefined && esMetodoBs(met) && rec.netoBs > 0
-            ? `<div class="font-mono-ve text-[10px] font-bold ${sel ? "text-slate-300" : "text-slate-500"}">Bs. ${formatearMilesComa(rec.netoBs)}</div>`
+          ${esMetodoBs(met)
+            ? `<div class="font-mono-ve text-[10px] font-bold ${sel ? "text-slate-300" : "text-slate-600"}">En cuenta: Bs. ${formatearMilesComa(rec.netoBs)} • ${formatearMilesComa(rec.netoUsdtDia)} USDT</div>`
             : `<div class="font-mono-ve text-[10px] ${sel ? "text-slate-300" : "text-slate-500"}">Entradas: $${formatearMilesComa(rec.cobradoUsd)} • Sal: -$${formatearMilesComa(rec.gastoUsd)}</div>`}
         </button>
       `;
@@ -570,7 +575,7 @@ export async function mount(root, state) {
       return alert("No hay ventas, abonos ni gastos abiertos para cerrar.");
     }
 
-    if (!confirm(`¿Confirmar el Cierre de Caja por un neto real en caja de $${formatearMilesComa(arq.netoCajaUsd)}?`)) return;
+    if (!confirm(`¿Confirmar el Cierre de Caja por ${formatearMilesComa(arq.totalNetoUsdtDia)} USDT (En cuenta Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)})?`)) return;
 
     cerrando = true;
     const btn = root.querySelector("#btnEjecutarCierre");
@@ -595,6 +600,8 @@ export async function mount(root, state) {
         totalGastosUsd: arq.totalGastosUsd,
         totalGastosExternosUsd: arq.totalGastosExternosUsd,
         netoCajaUsd: arq.netoCajaUsd,
+        totalNetoBs: arq.totalNetoBs,
+        totalNetoUsdtDia: arq.totalNetoUsdtDia,
         cantidadNotas: notasACerrar.length,
         cantidadAbonos: arq.cantidadAbonos,
         cantidadGastos: arq.cantidadGastos,
