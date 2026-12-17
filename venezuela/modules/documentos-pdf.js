@@ -1,5 +1,9 @@
 // venezuela/modules/documentos-pdf.js
-import { obtenerFechaLocalIso } from "../core/db.js";
+import { obtenerFechaLocalIso, sumarDiasLocalIso } from "../core/db.js";
+
+function redondear2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
 
 function fmtNum(n) {
   return Number(n || 0).toLocaleString("es-VE", {
@@ -16,18 +20,20 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
-function formatearFechaVE(fechaInput = "", fallbackTs = 0) {
+function formatearSoloFechaVE(fechaInput = "", fallbackTs = 0) {
   const raw = String(fechaInput || "").trim();
-  let fechaStr = raw;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     const [y, m, d] = raw.split("-");
-    fechaStr = `${d}/${m}/${y}`;
-  } else if (!raw) {
-    const iso = obtenerFechaLocalIso(fallbackTs || Date.now());
-    const [y, m, d] = iso.split("-");
-    fechaStr = `${d}/${m}/${y}`;
+    return `${d}/${m}/${y}`;
   }
+  if (raw) return raw;
+  const iso = obtenerFechaLocalIso(fallbackTs || Date.now());
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
 
+function formatearFechaVE(fechaInput = "", fallbackTs = 0) {
+  const fechaStr = formatearSoloFechaVE(fechaInput, fallbackTs);
   if (fallbackTs) {
     try {
       const hora = new Intl.DateTimeFormat("es-VE", {
@@ -106,6 +112,17 @@ function etiquetaColumnaMoneda(moneda) {
   return "$";
 }
 
+function simboloPorTarifa(tarifaVentaModo = "USDT") {
+  return tarifaVentaModo === "EUR" ? "€" : "$";
+}
+
+function formatearSaldoCreditoObs(saldo, monedaCredito = "USDT") {
+  const val = fmtNum(saldo);
+  if (monedaCredito === "EUR_BCV") return `€ ${val} (EUR BCV)`;
+  if (monedaCredito === "USD_BCV") return `$${val} (USD BCV)`;
+  return `${val} USDT`;
+}
+
 function formatearMontoEnMoneda(montoBase, moneda, tasas = {}, tarifaVentaModo = "USDT") {
   const val = Number(montoBase || 0);
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
@@ -152,11 +169,11 @@ function construirFilasTotales(
   tasas = {},
   { subtotalProductosUsd = 0, montoEnvioUsd = 0, envio = null, tarifaVentaModo = "USDT" } = {}
 ) {
-  const base = Number(totalUsd || 0);
-  const envioVal = Math.max(0, Number(montoEnvioUsd || envio?.montoEnvioUsd || 0));
+  const base = redondear2(totalUsd);
+  const envioVal = Math.max(0, redondear2(montoEnvioUsd || envio?.montoEnvioUsd || 0));
   const subProd = Number(subtotalProductosUsd || 0) > 0
-    ? Number(subtotalProductosUsd)
-    : Math.max(0, Number((base - envioVal).toFixed(2)));
+    ? redondear2(subtotalProductosUsd)
+    : Math.max(0, redondear2(base - envioVal));
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eur || 0);
   const usdt = Number(tasas.usdt || 0);
@@ -196,6 +213,14 @@ function construirFilasTotales(
         <tr class="tot-row">
           <td>TOTAL Bs. ${eur > 0 ? `(EUR ${eur.toFixed(2)})` : ""}</td>
           <td class="num">${eur > 0 ? `Bs. ${fmtNum(base * eur)}` : "Bs. --"}</td>
+        </tr>
+      `);
+    }
+    if (listaMonedas.includes("USDT") && eur > 0 && usdt > 0) {
+      filas.push(`
+        <tr class="tot-row">
+          <td>REF. USDT (${usdt.toFixed(2)} Bs)</td>
+          <td class="num">${fmtNum((base * eur) / usdt)} USDT</td>
         </tr>
       `);
     }
@@ -316,12 +341,13 @@ function construirTextoVarianteItem(it = {}) {
   return partes.join(" • ");
 }
 
-function etiquetaModalidadFlete(envio = {}) {
+function etiquetaModalidadFlete(envio = {}, tarifaVentaModo = "USDT") {
   const mod = envio.modalidadPagoEnvio || "cod";
   if (mod === "cod") return "Cobro a Destino (COD)";
   if (mod === "prepagado") {
     const m = Number(envio.montoEnvioUsd || 0);
-    return m > 0 ? `Flete Prepagado ($${fmtNum(m)})` : "Flete Prepagado";
+    const sim = simboloPorTarifa(tarifaVentaModo);
+    return m > 0 ? `Flete Prepagado (${sim}${fmtNum(m)})` : "Flete Prepagado";
   }
   return "Incluido / Cortesía";
 }
@@ -332,7 +358,27 @@ function etiquetaEstadoEnvio(envio = {}) {
   return "Por despachar";
 }
 
-function construirFichaEntregaEjecutiva(envio) {
+function construirFichaDerechaEjecutiva({
+  esCotizacion = false,
+  validezDias = 3,
+  venceFechaTxt = "",
+  envio = null,
+  tarifaVentaModo = "USDT"
+} = {}) {
+  if (esCotizacion) {
+    const dias = Math.max(1, Number(validezDias || 3));
+    return `
+      <div class="ficha-box ficha-cotizacion-validez">
+        <div class="ficha-top-row">
+          <span class="ficha-label">Validez de la Cotización</span>
+          <span class="ficha-badge-amber">${dias} ${dias === 1 ? "día" : "días"}</span>
+        </div>
+        <div class="ficha-valor">Válida hasta: <span class="mono-ref">${escaparHtml(venceFechaTxt || "---")}</span></div>
+        <div class="ficha-sub">Presupuesto referencial sujeto a disponibilidad de inventario y tasas vigentes al confirmar.</div>
+      </div>
+    `;
+  }
+
   if (!envio) {
     return `
       <div class="ficha-box">
@@ -370,7 +416,7 @@ function construirFichaEntregaEjecutiva(envio) {
         </div>
       ` : ""}
       <div class="ficha-sub">
-        <strong>Flete:</strong> ${escaparHtml(etiquetaModalidadFlete(envio))}
+        <strong>Flete:</strong> ${escaparHtml(etiquetaModalidadFlete(envio, tarifaVentaModo))}
         ${esNac ? ` • <strong>N° Guía:</strong> <span class="mono-ref">${envio.guia ? escaparHtml(envio.guia) : "Pendiente"}</span>` : ""}
       </div>
     </div>
@@ -388,11 +434,16 @@ function abrirVentanaImpresion(html, titulo) {
   win.document.close();
   win.document.title = titulo;
 
+  let impreso = false;
   const lanzarPrint = () => {
+    if (impreso) return;
+    impreso = true;
     setTimeout(() => {
-      win.focus();
-      win.print();
-    }, 250);
+      try {
+        win.focus();
+        win.print();
+      } catch {}
+    }, 220);
   };
 
   const imgs = Array.from(win.document.images || []);
@@ -411,11 +462,16 @@ function abrirVentanaImpresion(html, titulo) {
         img.onerror = check;
       }
     });
+    // Respaldo de seguridad si una imagen externa demora
+    setTimeout(lanzarPrint, 1500);
   }
 }
 
 export function imprimirDocumentoCarta({
   tipo = "NOTA DE ENTREGA",
+  esCotizacion = false,
+  validezDias = 3,
+  venceFechaTxt = "",
   folio = "00001",
   empresa = {},
   cliente = {},
@@ -432,6 +488,7 @@ export function imprimirDocumentoCarta({
   observaciones = "",
   anulada = false
 } = {}) {
+  const esCot = Boolean(esCotizacion || String(tipo || "").toUpperCase().includes("COTIZAC"));
   const logo = obtenerLogoDocumento(empresa);
   const fechaTxt = formatearFechaVE(fecha);
   const usaDobleInventario = empresa?.modulos?.dobleInventario !== false;
@@ -446,6 +503,7 @@ export function imprimirDocumentoCarta({
 
   const monedaBase = obtenerMonedaBaseTabla(monedas, tarifaVentaModo);
   const simboloCol = etiquetaColumnaMoneda(monedaBase);
+  const simCanal = simboloPorTarifa(tarifaVentaModo);
 
   const filasItems = (items || []).map((it, idx) => {
     const cant = Number(it.cantidad || 1);
@@ -471,20 +529,31 @@ export function imprimirDocumentoCarta({
     `;
   }).join("");
 
-  const fichaEntregaHtml = construirFichaEntregaEjecutiva(envio);
+  const fichaDerechaHtml = construirFichaDerechaEjecutiva({
+    esCotizacion: esCot,
+    validezDias,
+    venceFechaTxt,
+    envio,
+    tarifaVentaModo
+  });
 
-  const pagosHtml = Array.isArray(pagos) && pagos.length
+  const pagosHtml = !esCot && Array.isArray(pagos) && pagos.length
     ? `
       <div class="pagos-box">
         <div class="pagos-title">Formas de Pago Registradas</div>
         ${pagos.map((p) => {
-          const esBs = String(p.metodo || "").toLowerCase().includes("bs");
+          const metLow = String(p.metodo || "").toLowerCase();
+          const esBs = metLow.includes("bs");
+          const esEur = metLow.includes("eur");
           const bsTxt = esBs && Number(p.montoBs || 0) > 0 ? ` • Bs. ${fmtNum(p.montoBs)}` : "";
           const tasaBsTag = esBs && p.tasaBsModo ? ` [${escaparHtml(p.tasaBsModo)}]` : "";
+          const montoLinea = esEur && Number(p.montoEur || 0) > 0
+            ? `€ ${fmtNum(p.montoEur)}`
+            : `${simCanal}${fmtNum(p.montoUsd)}`;
           return `
             <div class="pago-line">
               <span>${escaparHtml(p.metodo || "Efectivo USD")}${tasaBsTag}${p.referencia ? ` (Ref: ${escaparHtml(p.referencia)})` : ""}${bsTxt}</span>
-              <strong>$${fmtNum(p.montoUsd)}</strong>
+              <strong>${montoLinea}</strong>
             </div>
           `;
         }).join("")}
@@ -638,6 +707,10 @@ export function imprimirDocumentoCarta({
           background: #eff6ff;
           border-color: #93c5fd;
         }
+        .ficha-cotizacion-validez {
+          background: #fffbeb;
+          border-color: #fcd34d;
+        }
         .ficha-top-row {
           display: flex;
           justify-content: space-between;
@@ -660,6 +733,15 @@ export function imprimirDocumentoCarta({
           border-radius: 999px;
           background: #dbeafe;
           color: #1e40af;
+        }
+        .ficha-badge-amber {
+          font-size: 10px;
+          font-weight: 800;
+          text-transform: uppercase;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: #fef3c7;
+          color: #92400e;
         }
         .ficha-valor {
           font-size: 13px;
@@ -871,7 +953,7 @@ export function imprimirDocumentoCarta({
               <div class="ficha-valor">${nomCli}</div>
               <div class="ficha-sub"><strong>Cédula / RIF:</strong> <span class="mono-ref">${docCli}</span></div>
             </div>
-            ${fichaEntregaHtml}
+            ${fichaDerechaHtml}
           </div>
 
           <div class="items-section">
@@ -921,6 +1003,9 @@ export function imprimirDocumentoCarta({
 
 export function imprimirTicket80mm({
   tipo = "NOTA DE ENTREGA",
+  esCotizacion = false,
+  validezDias = 3,
+  venceFechaTxt = "",
   folio = "00001",
   empresa = {},
   cliente = {},
@@ -937,21 +1022,29 @@ export function imprimirTicket80mm({
   observaciones = "",
   anulada = false
 } = {}) {
+  const esCot = Boolean(esCotizacion || String(tipo || "").toUpperCase().includes("COTIZAC"));
   const logo = obtenerLogoDocumento(empresa);
   const fechaTxt = formatearFechaVE(fecha);
   const monedaBase = obtenerMonedaBaseTabla(monedas, tarifaVentaModo);
+  const simCanal = simboloPorTarifa(tarifaVentaModo);
   const telEmp = empresa.telefonos || empresa.telefono || "";
 
-  const envioTicketHtml = envio
+  const extraTicketHtml = esCot
     ? `
       <hr />
-      <div class="bold">${envio.tipo === "nacional" ? `ENVÍO NACIONAL (${escaparHtml(envio.agencia || "Agencia")})` : "DELIVERY"}</div>
-      ${envio.destino ? `<div>Dirección / Destino: ${escaparHtml(envio.destino)}</div>` : ""}
-      ${envio.destinatario ? `<div>Recibe: ${escaparHtml(envio.destinatario)}${envio.telefono ? ` (${escaparHtml(envio.telefono)})` : ""}</div>` : ""}
-      <div>Flete: ${escaparHtml(etiquetaModalidadFlete(envio))}</div>
-      ${envio.guia ? `<div class="bold">Guía: ${escaparHtml(envio.guia)}</div>` : ""}
+      <div class="bold">VALIDEZ: ${Math.max(1, Number(validezDias || 3))} DÍAS</div>
+      ${venceFechaTxt ? `<div>Válida hasta: ${escaparHtml(venceFechaTxt)}</div>` : ""}
     `
-    : "";
+    : (envio
+      ? `
+        <hr />
+        <div class="bold">${envio.tipo === "nacional" ? `ENVÍO NACIONAL (${escaparHtml(envio.agencia || "Agencia")})` : "DELIVERY"}</div>
+        ${envio.destino ? `<div>Dirección / Destino: ${escaparHtml(envio.destino)}</div>` : ""}
+        ${envio.destinatario ? `<div>Recibe: ${escaparHtml(envio.destinatario)}${envio.telefono ? ` (${escaparHtml(envio.telefono)})` : ""}</div>` : ""}
+        <div>Flete: ${escaparHtml(etiquetaModalidadFlete(envio, tarifaVentaModo))}</div>
+        ${envio.guia ? `<div class="bold">Guía: ${escaparHtml(envio.guia)}</div>` : ""}
+      `
+      : "");
 
   const html = `
     <!DOCTYPE html>
@@ -1018,15 +1111,19 @@ export function imprimirTicket80mm({
       <table style="width:100%; border-collapse:collapse;">
         ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio, tarifaVentaModo })}
       </table>
-      ${envioTicketHtml}
-      ${Array.isArray(pagos) && pagos.length ? `
+      ${extraTicketHtml}
+      ${!esCot && Array.isArray(pagos) && pagos.length ? `
         <hr />
         <div class="bold">PAGOS:</div>
-        ${pagos.map((p) => `<div class="row"><span>${escaparHtml(p.metodo)}${p.referencia ? ` (${escaparHtml(p.referencia)})` : ""}</span><span>$${fmtNum(p.montoUsd)}</span></div>`).join("")}
+        ${pagos.map((p) => {
+          const esEur = String(p.metodo || "").toLowerCase().includes("eur");
+          const mTxt = esEur && Number(p.montoEur || 0) > 0 ? `€ ${fmtNum(p.montoEur)}` : `${simCanal}${fmtNum(p.montoUsd)}`;
+          return `<div class="row"><span>${escaparHtml(p.metodo)}${p.referencia ? ` (${escaparHtml(p.referencia)})` : ""}</span><span>${mTxt}</span></div>`;
+        }).join("")}
       ` : ""}
       ${observaciones ? `<hr /><div>${escaparHtml(observaciones)}</div>` : ""}
       <hr />
-      <div class="center">¡Gracias por su compra!</div>
+      <div class="center">${esCot ? "¡Esperamos su confirmación!" : "¡Gracias por su compra!"}</div>
     </body>
     </html>
   `;
@@ -1046,6 +1143,7 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
   const eurDoc = Number(registro.tasaEurUsada || 0) > 0 ? Number(registro.tasaEurUsada) : Number(tasasBase.eur || 0);
   const etiquetaBcvDoc = resolverEtiquetaBcvDocumento(registro, state);
   const tarifaVentaModo = registro.tarifaVentaModo || "USDT";
+  const simCanal = simboloPorTarifa(tarifaVentaModo);
 
   const tasasDoc = {
     ...tasasBase,
@@ -1062,6 +1160,17 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     : ["USD", "BS"];
 
   const fechaDoc = formatearFechaVE(registro.fechaIso || "", registro.creadoTs || 0);
+  const validezDias = Math.max(1, Number(registro.validezDias || 3));
+  let venceIso = String(registro.venceIso || "").trim();
+  if (!venceIso && esCotizacion) {
+    if (registro.expiraTs) {
+      venceIso = obtenerFechaLocalIso(Number(registro.expiraTs));
+    } else {
+      venceIso = sumarDiasLocalIso(validezDias, Number(registro.creadoTs || Date.now()));
+    }
+  }
+  const venceFechaTxt = esCotizacion ? formatearSoloFechaVE(venceIso) : "";
+
   const obsPartes = [];
 
   if (registro.anulada) {
@@ -1072,8 +1181,8 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     const soloUsd = monedasDoc.length === 1 && monedasDoc[0] === "USD";
     obsPartes.push(
       soloUsd
-        ? "Presupuesto referencial sujeto a disponibilidad de inventario."
-        : "Presupuesto referencial sujeto a disponibilidad de inventario y tasas vigentes al momento del pago."
+        ? `Cotización válida por ${validezDias} días (hasta ${venceFechaTxt}), sujeta a disponibilidad de inventario.`
+        : `Cotización válida por ${validezDias} días (hasta ${venceFechaTxt}), sujeta a disponibilidad de inventario y tasas vigentes al momento del pago.`
     );
   } else {
     const descFavor = Number(registro.saldoFavorAplicadoUsd || 0);
@@ -1081,13 +1190,13 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     const sobrepago = Number(registro.sobrepagoUsd || 0);
     const saldoPend = Number(registro.saldoPendienteUsd || 0);
 
-    if (descFavor > 0.01) obsPartes.push(`Saldo a favor descontado: -$${descFavor.toFixed(2)}.`);
-    if (vuelto > 0.01) obsPartes.push(`Vuelto entregado: $${vuelto.toFixed(2)}.`);
-    if (sobrepago > 0.01) obsPartes.push(`Acreditado a saldo a favor: +$${sobrepago.toFixed(2)}.`);
+    if (descFavor > 0.01) obsPartes.push(`Saldo a favor descontado: -${simCanal}${fmtNum(descFavor)}.`);
+    if (vuelto > 0.01) obsPartes.push(`Vuelto entregado: ${simCanal}${fmtNum(vuelto)}.`);
+    if (sobrepago > 0.01) obsPartes.push(`Acreditado a saldo a favor: +${simCanal}${fmtNum(sobrepago)}.`);
 
     if (!registro.anulada && (registro.esCredito || saldoPend > 0.01)) {
       const plazo = Number(registro.diasCredito || 15);
-      obsPartes.push(`Crédito (${plazo} días) • Saldo pendiente: $${saldoPend.toFixed(2)}.`);
+      obsPartes.push(`Crédito (${plazo} días) • Saldo pendiente: ${formatearSaldoCreditoObs(saldoPend, registro.monedaCredito || "USDT")}.`);
     } else if (!registro.anulada && Array.isArray(registro.abonos) && registro.abonos.length) {
       obsPartes.push("Nota saldada.");
     }
@@ -1095,6 +1204,9 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
 
   imprimirDocumentoCarta({
     tipo: esCotizacion ? "COTIZACIÓN" : "NOTA DE ENTREGA",
+    esCotizacion,
+    validezDias,
+    venceFechaTxt,
     folio: registro.folio || registro.id || "00001",
     empresa: state?.empresa || {},
     cliente: registro.cliente || { documento: "V-00000000", nombre: "Consumidor Final" },
