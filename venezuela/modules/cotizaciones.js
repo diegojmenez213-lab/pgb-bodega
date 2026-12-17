@@ -8,9 +8,12 @@ import {
   runTransaction,
   normalizarIdVE,
   serverTimestamp,
-  obtenerFechaLocalIso
+  obtenerFechaLocalIso,
+  sumarDiasLocalIso
 } from "../core/db.js";
 import { abrirDocumentoPDF } from "./documentos-pdf.js";
+
+const EXPIRACION_COT_MS = 3 * 24 * 60 * 60 * 1000; // 3 días exactos
 
 const MONEDAS_COT = [
   { id: "USD", label: "$ USD" },
@@ -18,6 +21,10 @@ const MONEDAS_COT = [
   { id: "USDT", label: "USDT" },
   { id: "EUR", label: "€ EUR" }
 ];
+
+function redondear2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
 
 function escaparHtml(str = "") {
   return String(str)
@@ -34,6 +41,47 @@ function normalizarTextoComparacion(str = "") {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s+/g, " ");
+}
+
+function construirClaveVariantePrecio(item = {}) {
+  const cod = String(item.codigo || item.prodId || item.id || "").trim().toUpperCase();
+  const talla = String(item.talla || "").trim().toUpperCase();
+  const color = String(item.colorProducto || "").trim().toUpperCase();
+  return [cod, talla, color].filter(Boolean).join("__");
+}
+
+function extraerBaseUsdtDesdePrecioYCanal(precio, canal = "USDT") {
+  const p = Number(precio || 0);
+  if (p <= 0) return 0;
+  if (canal === "BCV") return Math.max(0, redondear2(p - 10));
+  if (canal === "EUR") return Math.max(0, redondear2(p - 5));
+  return redondear2(p);
+}
+
+function calcularPrecioDesdeBaseUsdt(baseUsdt, canal = "USDT") {
+  const b = Number(baseUsdt || 0);
+  if (canal === "BCV") return redondear2(b + 10);
+  if (canal === "EUR") return redondear2(b + 5);
+  return redondear2(b);
+}
+
+function esCotizacionVencida(cot, ahora = Date.now()) {
+  const creado = Number(cot?.creadoTs || 0);
+  const expira = Number(cot?.expiraTs || (creado > 0 ? creado + EXPIRACION_COT_MS : 0));
+  return expira > 0 && ahora > expira;
+}
+
+function textoVigenciaCotizacion(cot, ahora = Date.now()) {
+  const creado = Number(cot?.creadoTs || 0);
+  const expira = Number(cot?.expiraTs || (creado > 0 ? creado + EXPIRACION_COT_MS : 0));
+  if (!expira) return "Vigente 3 días";
+  const restMs = Math.max(0, expira - ahora);
+  const horas = Math.ceil(restMs / 3600000);
+  if (horas <= 0) return "Vencida";
+  if (horas < 24) return `Vence en ${horas}h`;
+  const dias = Math.floor(horas / 24);
+  const hRem = horas % 24;
+  return hRem > 0 ? `Vence en ${dias}d ${hRem}h` : `Vence en ${dias}d`;
 }
 
 function getTasaActiva(state) {
@@ -186,7 +234,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cotizaciones</h1>
-          <p class="text-xs text-slate-500">Genera presupuestos en PDF en vivo (USDT, BCV +10, EUR +5) y conviértelos en Nota de Entrega con un clic.</p>
+          <p class="text-xs text-slate-500">Presupuestos PDF en vivo (USDT, BCV +10, EUR +5). Se guardan en Archivo por 3 días y pasan a Caja con un clic.</p>
         </div>
         <div class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-mono-ve">
           Próxima Cotización: #<span id="nextCotFolioTxt">---</span>
@@ -278,7 +326,7 @@ export async function mount(root, state) {
             <div id="cotTotalesWrap" class="pt-2.5 border-t border-slate-200 space-y-1.5"></div>
 
             <button id="btnGuardarCot" type="button" class="w-full py-3.5 rounded-2xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer">
-              Guardar Cotización y Generar PDF
+              Guardar Cotización (3 días) y Generar PDF
             </button>
           </div>
         </div>
@@ -286,7 +334,10 @@ export async function mount(root, state) {
 
       <div class="space-y-2.5 pt-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-sm font-extrabold text-slate-900">Cotizaciones Guardadas</h2>
+          <div>
+            <h2 class="text-sm font-extrabold text-slate-900">Cotizaciones Vigentes (máx. 3 días)</h2>
+            <p class="text-[11px] text-slate-500">También disponibles en Archivo → Cotizaciones. Las no confirmadas se borran automáticamente a los 3 días.</p>
+          </div>
           <input id="busqCotGuardadas" type="text" placeholder="Buscar cotización..." class="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold" />
         </div>
         <div id="listaCotizaciones" class="space-y-2">
@@ -339,42 +390,107 @@ export async function mount(root, state) {
     );
   }
 
+  function obtenerClienteActivoActual() {
+    const docId = normalizarIdVE(docEl.value);
+    if (!docId || docId === "V-00000000") return null;
+    return buscarClientePorDocumentoFlexible(docId);
+  }
+
   function obtenerPreciosCatalogoItem(prodOItem) {
     const costo = Number(prodOItem?.costoUsd || 0);
     const baseUsdt = Number(prodOItem?.precioVentaUsdt || prodOItem?.precioVentaFijoUsd || 0);
     const usdt = baseUsdt > 0 ? baseUsdt : costo;
     const bcv = Number(prodOItem?.precioVentaBcvUsd || 0) > 0
       ? Number(prodOItem.precioVentaBcvUsd)
-      : (baseUsdt > 0 ? Number((baseUsdt + 10).toFixed(2)) : costo);
+      : (baseUsdt > 0 ? redondear2(baseUsdt + 10) : costo);
     const eur = Number(prodOItem?.precioVentaEurBcv || 0) > 0
       ? Number(prodOItem.precioVentaEurBcv)
-      : (baseUsdt > 0 ? Number((baseUsdt + 5).toFixed(2)) : costo);
+      : (baseUsdt > 0 ? redondear2(baseUsdt + 5) : costo);
     return {
-      usdt: Number(usdt.toFixed(2)),
-      bcv: Number(bcv.toFixed(2)),
-      eur: Number(eur.toFixed(2))
+      usdt: redondear2(usdt),
+      bcv: redondear2(bcv),
+      eur: redondear2(eur)
     };
   }
 
-  function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaEl.value, factor = factorActual, canal = tarifaVentaModo) {
+  function resolverBaseUsdtEfectivaParaCliente(prodOItem, cliObj = obtenerClienteActivoActual()) {
+    const baseCatalogo = obtenerPreciosCatalogoItem(prodOItem).usdt;
+    if (!cliObj) return baseCatalogo;
+
+    const mapaPrecios = cliObj.preciosPorVariante && typeof cliObj.preciosPorVariante === "object"
+      ? cliObj.preciosPorVariante
+      : null;
+    if (!mapaPrecios) return baseCatalogo;
+
+    const clave = construirClaveVariantePrecio(prodOItem);
+    const registro = clave ? mapaPrecios[clave] : null;
+    const precioHistoricoUsdt = Number(registro?.precioUsdt ?? registro?.precioUsd ?? 0);
+    if (precioHistoricoUsdt <= 0) return baseCatalogo;
+
+    return redondear2(Math.max(baseCatalogo, precioHistoricoUsdt));
+  }
+
+  function calcularPrecioParaItemManual(it, canalObjetivo = tarifaVentaModo) {
+    if (it.precioManualCanal && it.precioManualCanal === canalObjetivo && Number.isFinite(Number(it.precioManualValor))) {
+      return redondear2(Number(it.precioManualValor));
+    }
+    const baseManual = Number.isFinite(Number(it.baseManualUsdt))
+      ? Number(it.baseManualUsdt)
+      : extraerBaseUsdtDesdePrecioYCanal(it.precioUsd, it.precioManualCanal || "USDT");
+    return calcularPrecioDesdeBaseUsdt(baseManual, canalObjetivo);
+  }
+
+  function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaEl.value, factor = factorActual, canal = tarifaVentaModo, cliObj = obtenerClienteActivoActual()) {
     const costo = Number(prodOItem?.costoUsd || 0);
     const fijo = Number(prodOItem?.precioVentaFijoUsd || 0);
     if (esModoCalzado) {
-      const precios = obtenerPreciosCatalogoItem(prodOItem);
-      if (canal === "BCV") return precios.bcv;
-      if (canal === "EUR") return precios.eur;
-      return precios.usdt;
+      const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prodOItem, cliObj);
+      return calcularPrecioDesdeBaseUsdt(baseEfectiva, canal);
     }
     if (tarifaModo === "detal" && fijo > 0) {
-      return Number(fijo.toFixed(2));
+      return redondear2(fijo);
     }
-    return Number((costo * factor).toFixed(2));
+    return redondear2(costo * factor);
   }
 
   function buscarProdCatalogo(itemCarrito) {
     return catalogo.find(
       (x) => x.id === itemCarrito.prodId || x.id === itemCarrito.id || x.codigo === itemCarrito.codigo
     );
+  }
+
+  function recalcularPreciosCarritoPorClienteYTarifa() {
+    if (!esModoCalzado || !carrito.length) return;
+    const cliObj = obtenerClienteActivoActual();
+
+    carrito = carrito.map((it) => {
+      const prod = buscarProdCatalogo(it) || it;
+      const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prod, cliObj);
+      const preciosEfectivos = {
+        usdt: baseEfectiva,
+        bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV"),
+        eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR")
+      };
+
+      if (it.precioEditadoManual) {
+        const nuevoPrecioManual = calcularPrecioParaItemManual(it, tarifaVentaModo);
+        return {
+          ...it,
+          precioVentaUsdt: preciosEfectivos.usdt,
+          precioVentaBcvUsd: preciosEfectivos.bcv,
+          precioVentaEurBcv: preciosEfectivos.eur,
+          precioUsd: nuevoPrecioManual
+        };
+      }
+
+      return {
+        ...it,
+        precioVentaUsdt: preciosEfectivos.usdt,
+        precioVentaBcvUsd: preciosEfectivos.bcv,
+        precioVentaEurBcv: preciosEfectivos.eur,
+        precioUsd: calcularPrecioDesdeBaseUsdt(baseEfectiva, tarifaVentaModo)
+      };
+    });
   }
 
   function actualizarBotonesTarifaCotUI() {
@@ -391,14 +507,7 @@ export async function mount(root, state) {
       tarifaVentaModo = ["USDT", "BCV", "EUR"].includes(btn.dataset.cottarifa) ? btn.dataset.cottarifa : "USDT";
       actualizarBotonesTarifaCotUI();
       if (carrito.length) {
-        carrito = carrito.map((it) => {
-          if (it.precioEditadoManual) return it;
-          const prod = buscarProdCatalogo(it);
-          return {
-            ...it,
-            precioUsd: calcularPrecioUnitarioItem(prod || it, tarifaEl.value, factorActual, tarifaVentaModo)
-          };
-        });
+        recalcularPreciosCarritoPorClienteYTarifa();
         renderCarrito();
       }
       if (busqAbierta || busqEl.value.trim()) renderBusqueda();
@@ -498,6 +607,12 @@ export async function mount(root, state) {
         aplicarFactorCot(fCli, true);
       }
     }
+
+    if (esModoCalzado && carrito.length) {
+      recalcularPreciosCarritoPorClienteYTarifa();
+      renderCarrito();
+    }
+    if (busqAbierta || busqEl.value.trim()) renderBusqueda();
   }
 
   function renderSugerenciasCliente(textoRaw) {
@@ -563,6 +678,11 @@ export async function mount(root, state) {
       sugCliEl.classList.add("hidden");
     } else {
       ultimoClienteAplicadoId = "";
+      if (esModoCalzado && carrito.length) {
+        recalcularPreciosCarritoPorClienteYTarifa();
+        renderCarrito();
+      }
+      if (busqAbierta || busqEl.value.trim()) renderBusqueda();
     }
   });
 
@@ -609,18 +729,31 @@ export async function mount(root, state) {
 
   function renderTotales() {
     if (!root.isConnected) return;
-    const totalBase = carrito.reduce((acc, it) => acc + it.cantidad * Number(it.precioUsd || 0), 0);
-    const totalUsdtCanal = carrito.reduce(
-      (acc, it) => acc + it.cantidad * (it.precioEditadoManual ? Number(it.precioUsd || 0) : Number(it.precioVentaUsdt || it.precioUsd || 0)),
-      0
+    const totalBase = redondear2(carrito.reduce((acc, it) => acc + it.cantidad * Number(it.precioUsd || 0), 0));
+
+    const totalUsdtCanal = redondear2(
+      carrito.reduce((acc, it) => {
+        const unitUsdt = it.precioEditadoManual
+          ? calcularPrecioParaItemManual(it, "USDT")
+          : Number(it.precioVentaUsdt || it.precioUsd || 0);
+        return acc + it.cantidad * unitUsdt;
+      }, 0)
     );
-    const totalBcvCanal = carrito.reduce(
-      (acc, it) => acc + it.cantidad * (it.precioEditadoManual ? Number(it.precioUsd || 0) : Number(it.precioVentaBcvUsd || it.precioUsd || 0)),
-      0
+    const totalBcvCanal = redondear2(
+      carrito.reduce((acc, it) => {
+        const unitBcv = it.precioEditadoManual
+          ? calcularPrecioParaItemManual(it, "BCV")
+          : Number(it.precioVentaBcvUsd || it.precioUsd || 0);
+        return acc + it.cantidad * unitBcv;
+      }, 0)
     );
-    const totalEurCanal = carrito.reduce(
-      (acc, it) => acc + it.cantidad * (it.precioEditadoManual ? Number(it.precioUsd || 0) : Number(it.precioVentaEurBcv || it.precioUsd || 0)),
-      0
+    const totalEurCanal = redondear2(
+      carrito.reduce((acc, it) => {
+        const unitEur = it.precioEditadoManual
+          ? calcularPrecioParaItemManual(it, "EUR")
+          : Number(it.precioVentaEurBcv || it.precioUsd || 0);
+        return acc + it.cantidad * unitEur;
+      }, 0)
     );
 
     const tasas = getTasaActiva(state);
@@ -636,7 +769,9 @@ export async function mount(root, state) {
         : "flex items-center justify-between text-xs font-bold text-slate-600";
 
       if (mon === "USD") {
-        const montoUsdMostrar = esModoCalzado && tarifaVentaModo === "BCV" ? totalBcvCanal : totalBase;
+        const montoUsdMostrar = esModoCalzado
+          ? (tarifaVentaModo === "BCV" ? totalBcvCanal : totalUsdtCanal)
+          : totalBase;
         return `
           <div class="${cls}">
             <span>${esModoCalzado && tarifaVentaModo === "BCV" ? "TOTAL USD (BCV)" : "TOTAL USD"}</span>
@@ -754,12 +889,13 @@ export async function mount(root, state) {
     }
 
     const simbolo = esModoCalzado && tarifaVentaModo === "EUR" ? "€" : "$";
+    const cliObj = obtenerClienteActivoActual();
 
     resEl.innerHTML = disponibles.map((p) => {
       const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
       const dispPla = Math.max(0, Number(p.stockPlanta || 0));
       const esSinStock = Boolean(p.plantaSinStock);
-      const precio = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo);
+      const precio = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo, cliObj);
       const foto = p.fotoUrl || p.fotoBase64 || "";
 
       const badgeDisp = !usaDobleInventario
@@ -809,11 +945,26 @@ export async function mount(root, state) {
 
     const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
     const origenInicial = (!usaDobleInventario || dispAlm > 0) ? "almacen" : "planta";
+    const cliObj = obtenerClienteActivoActual();
+    const baseEfectiva = esModoCalzado ? resolverBaseUsdtEfectivaParaCliente(p, cliObj) : 0;
+    const preciosEfectivos = esModoCalzado
+      ? {
+          usdt: baseEfectiva,
+          bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV"),
+          eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR")
+        }
+      : obtenerPreciosCatalogoItem(p);
+
     const ex = carrito.find((x) => x.prodId === p.id);
     if (ex) {
       ex.cantidad += 1;
+      if (esModoCalzado && !ex.precioEditadoManual) {
+        ex.precioVentaUsdt = preciosEfectivos.usdt;
+        ex.precioVentaBcvUsd = preciosEfectivos.bcv;
+        ex.precioVentaEurBcv = preciosEfectivos.eur;
+        ex.precioUsd = calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo, cliObj);
+      }
     } else {
-      const precios = obtenerPreciosCatalogoItem(p);
       carrito.push({
         id: p.id,
         prodId: p.id,
@@ -826,12 +977,15 @@ export async function mount(root, state) {
         proveedor: p.proveedor || "",
         fotoUrl: p.fotoUrl || p.fotoBase64 || "",
         costoUsd: Number(p.costoUsd || 0),
-        precioVentaFijoUsd: Number(p.precioVentaFijoUsd || precios.usdt || 0),
-        precioVentaUsdt: precios.usdt,
-        precioVentaBcvUsd: precios.bcv,
-        precioVentaEurBcv: precios.eur,
-        precioUsd: calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo),
+        precioVentaFijoUsd: Number(p.precioVentaFijoUsd || preciosEfectivos.usdt || 0),
+        precioVentaUsdt: preciosEfectivos.usdt,
+        precioVentaBcvUsd: preciosEfectivos.bcv,
+        precioVentaEurBcv: preciosEfectivos.eur,
+        precioUsd: calcularPrecioUnitarioItem(p, tarifaEl.value, factorActual, tarifaVentaModo, cliObj),
         precioEditadoManual: false,
+        baseManualUsdt: null,
+        precioManualValor: null,
+        precioManualCanal: null,
         cantidad: 1,
         origen: origenInicial
       });
@@ -854,9 +1008,12 @@ export async function mount(root, state) {
     if (e.target.classList.contains("inp-cant-cot")) {
       carrito[idx].cantidad = Math.max(1, parseInt(e.target.value, 10) || 1);
     } else if (e.target.classList.contains("inp-prec-cot")) {
-      carrito[idx].precioEditadoManual = true;
       const res = formatearTextoEnInputConComa(e.target);
+      carrito[idx].precioEditadoManual = true;
       carrito[idx].precioUsd = res.valor;
+      carrito[idx].precioManualValor = res.valor;
+      carrito[idx].precioManualCanal = tarifaVentaModo;
+      carrito[idx].baseManualUsdt = extraerBaseUsdtDesdePrecioYCanal(res.valor, tarifaVentaModo);
     }
     const sub = row.querySelector(".item-sub-cot");
     if (sub) sub.textContent = `${simbolo}${formatearMilesComa(carrito[idx].cantidad * carrito[idx].precioUsd)}`;
@@ -885,6 +1042,8 @@ export async function mount(root, state) {
   });
 
   root.querySelector("#btnLimpiarCot").addEventListener("click", () => {
+    docEl.value = "";
+    nomEl.value = "";
     carrito = [];
     ultimoClienteAplicadoId = "";
     tarifaVentaModo = "USDT";
@@ -913,14 +1072,27 @@ export async function mount(root, state) {
       }
     }
 
-    const totalUsd = Number(carrito.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0).toFixed(2));
+    const itemsGuardar = carrito.map((it) => {
+      const baseGuardar = it.precioEditadoManual && Number.isFinite(Number(it.baseManualUsdt))
+        ? Number(it.baseManualUsdt)
+        : extraerBaseUsdtDesdePrecioYCanal(it.precioUsd, tarifaVentaModo);
+      return {
+        ...it,
+        precioUsd: redondear2(it.precioUsd),
+        baseManualUsdt: redondear2(baseGuardar)
+      };
+    });
+
+    const totalUsd = redondear2(itemsGuardar.reduce((acc, it) => acc + it.cantidad * it.precioUsd, 0));
     const tasas = getTasaActiva(state);
     const etiquetaTasaBcv = state.modoTasaBCV === "manana" && tasas.bcvManana
       ? (tasas.etiquetaProxima || "BCV Mañana")
       : "BCV";
     const monedasElegidas = obtenerMonedasOrdenadas();
     const now = Date.now();
+    const expiraTs = now + EXPIRACION_COT_MS;
     const fechaLocalHoy = obtenerFechaLocalIso(now);
+    const venceIso = sumarDiasLocalIso(3, now);
 
     guardando = true;
     const btn = root.querySelector("#btnGuardarCot");
@@ -939,9 +1111,12 @@ export async function mount(root, state) {
           folio: sigFolio,
           numero: sigNum,
           fechaIso: fechaLocalHoy,
+          venceIso,
+          validezDias: 3,
           creadoTs: now,
+          expiraTs,
           cliente: { documento: docCli, nombre: nomCli },
-          items: carrito,
+          items: itemsGuardar,
           totalUsd,
           tarifaVentaModo,
           multiplicador: esModoCalzado ? 1 : factorActual,
@@ -978,6 +1153,8 @@ export async function mount(root, state) {
       if (state.empresa?.correlativos) state.empresa.correlativos.cotizacionActual = nuevoNum;
       actualizarFolioUI();
 
+      docEl.value = "";
+      nomEl.value = "";
       carrito = [];
       ultimoClienteAplicadoId = "";
       renderCarrito();
@@ -988,35 +1165,43 @@ export async function mount(root, state) {
       guardando = false;
       if (root.isConnected) {
         btn.disabled = false;
-        btn.textContent = "Guardar Cotización y Generar PDF";
+        btn.textContent = "Guardar Cotización (3 días) y Generar PDF";
       }
     }
   });
 
   function renderListaCotizaciones() {
     if (!root.isConnected) return;
+    const ahora = Date.now();
     const q = root.querySelector("#busqCotGuardadas").value.trim().toLowerCase();
     const cont = root.querySelector("#listaCotizaciones");
 
-    const filtradas = cotizaciones.filter((c) => {
+    const vigentes = cotizaciones.filter((c) => !esCotizacionVencida(c, ahora));
+    if (vigentes.length < cotizaciones.length) {
+      state.purgarCotizacionesVencidas?.(cotizaciones);
+    }
+
+    const filtradas = vigentes.filter((c) => {
       if (!q) return true;
       return `${c.folio || ""} ${c.cliente?.nombre || ""} ${c.cliente?.documento || ""}`.toLowerCase().includes(q);
     });
 
     if (!filtradas.length) {
-      cont.innerHTML = `<div class="ve-card text-center py-8 text-xs text-slate-500 font-bold">No hay cotizaciones guardadas.</div>`;
+      cont.innerHTML = `<div class="ve-card text-center py-8 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes.</div>`;
       return;
     }
 
     cont.innerHTML = filtradas.map((c) => {
       const mons = Array.isArray(c.monedas) && c.monedas.length ? c.monedas : ["USD", "BS"];
       const canalCot = c.tarifaVentaModo || "USDT";
+      const vigenciaTxt = textoVigenciaCotizacion(c, ahora);
       return `
         <div class="ve-card p-3.5 flex flex-wrap items-center justify-between gap-2" data-cotid="${c.id}">
           <div>
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold text-slate-950">#${escaparHtml(c.folio || c.id)}</span>
               <span class="text-[10px] font-bold text-slate-500">${escaparHtml(c.fechaIso || "---")}</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ ${escaparHtml(vigenciaTxt)}</span>
               ${esModoCalzado ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(canalCot)}</span>` : ""}
               ${!esModoCalzado && c.multiplicador ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">×${c.multiplicador}</span>` : ""}
               <span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escaparHtml(mons.join(" · "))}</span>
@@ -1029,7 +1214,7 @@ export async function mount(root, state) {
               <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
             </div>
             <button type="button" class="btn-conv-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
-              Facturar →
+              Generar Venta →
             </button>
             <button type="button" class="btn-pdf-cot px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
               PDF
@@ -1078,10 +1263,19 @@ export async function mount(root, state) {
     }
     if (clave === "catalogo") {
       catalogo = state.live?.catalogo || catalogo;
+      if (esModoCalzado && carrito.length) {
+        recalcularPreciosCarritoPorClienteYTarifa();
+        renderCarrito();
+      }
       if (busqAbierta || busqEl.value.trim()) renderBusqueda();
     }
     if (clave === "clientes") {
       clientes = state.live?.clientes || clientes;
+      if (esModoCalzado && carrito.length) {
+        recalcularPreciosCarritoPorClienteYTarifa();
+        renderCarrito();
+      }
+      if (busqAbierta || busqEl.value.trim()) renderBusqueda();
     }
     if (clave === "cotizaciones") {
       cotizaciones = [...(state.live?.cotizaciones || [])].sort(
@@ -1119,6 +1313,7 @@ export async function mount(root, state) {
   catalogo = listaCat;
   clientes = listaCli;
   cotizaciones = [...listaCot].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+  state.purgarCotizacionesVencidas?.(cotizaciones);
 
   resEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Escribe o toca "Disponibles" para agregar productos con stock...</div>`;
   renderListaCotizaciones();
