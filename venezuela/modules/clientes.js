@@ -121,7 +121,6 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <!-- Formulario crear/editar -->
       <form id="formCliente" class="ve-card p-4 space-y-3 hidden">
         <div class="flex items-center justify-between border-b border-slate-100 pb-2">
           <div id="tituloFormCli" class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Nuevo Cliente</div>
@@ -173,12 +172,10 @@ export async function mount(root, state) {
         </div>
       </form>
 
-      <!-- Buscador -->
       <div class="ve-card p-3">
         <input id="busqCli" type="text" placeholder="Buscar cliente por Cédula/RIF, nombre, dirección o teléfono..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-900" />
       </div>
 
-      <!-- Lista -->
       <div id="listaClientes" class="space-y-2">
         <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando clientes...</div>
       </div>
@@ -189,6 +186,7 @@ export async function mount(root, state) {
   let clientes = [];
   let notasCache = [];
   let editId = null;
+  let clienteEnEdicionObj = null;
   let tarifaSeleccionada = "detal";
 
   const form = root.querySelector("#formCliente");
@@ -237,13 +235,13 @@ export async function mount(root, state) {
     }
 
     const partes = [];
-    if (porMoneda.USDT > 0.01) partes.push(`$${formatearMilesComa(porMoneda.USDT)} USDT`);
+    if (porMoneda.USDT > 0.01) partes.push(`${formatearMilesComa(porMoneda.USDT)} USDT`);
     if (porMoneda.USD_BCV > 0.01) partes.push(`$${formatearMilesComa(porMoneda.USD_BCV)} BCV`);
     if (porMoneda.EUR_BCV > 0.01) partes.push(`€${formatearMilesComa(porMoneda.EUR_BCV)}`);
 
     const resumenTexto = partes.length
       ? partes.join(" + ")
-      : `$${formatearMilesComa(total)}`;
+      : `${formatearMilesComa(total)} USDT`;
 
     return {
       total: Number(total.toFixed(2)),
@@ -254,6 +252,7 @@ export async function mount(root, state) {
 
   function abrirForm(cli = null) {
     editId = cli ? cli.id : null;
+    clienteEnEdicionObj = cli ? { ...cli } : null;
     root.querySelector("#tituloFormCli").textContent = cli ? `Editar Cliente (${cli.id})` : "Nuevo Cliente";
     root.querySelector("#cliDoc").value = cli ? cli.id : "";
     root.querySelector("#cliDoc").disabled = !!cli;
@@ -269,7 +268,11 @@ export async function mount(root, state) {
   }
 
   root.querySelector("#btnNuevoCliente").addEventListener("click", () => abrirForm(null));
-  root.querySelector("#btnCancelarCli").addEventListener("click", () => form.classList.add("hidden"));
+  root.querySelector("#btnCancelarCli").addEventListener("click", () => {
+    editId = null;
+    clienteEnEdicionObj = null;
+    form.classList.add("hidden");
+  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -277,7 +280,6 @@ export async function mount(root, state) {
     const nombre = root.querySelector("#cliNombre").value.trim();
     if (!docId || !nombre) return alert("Completa Cédula/RIF y Nombre.");
 
-    // Bloquea creación duplicada si la cédula/RIF ya existe
     if (!editId) {
       const yaExiste = clientes.find((c) => normalizarIdVE(c.id || c.documento) === docId);
       if (yaExiste) {
@@ -298,23 +300,41 @@ export async function mount(root, state) {
           ? Math.max(1, Number(root.querySelector("#cliFactor").value) || fMayor)
           : (tarifa === "mayor" ? fMayor : fDetal));
     const factorRedondeado = Number(factorBase.toFixed(2));
+    const cliExistente = clienteEnEdicionObj || clientes.find((c) => normalizarIdVE(c.id || c.documento) === docId) || null;
+
+    const payloadCli = {
+      documento: docId,
+      nombre,
+      telefono: root.querySelector("#cliTel").value.trim(),
+      direccion: root.querySelector("#cliDir").value.trim(),
+      limiteCreditoUsd,
+      tarifa,
+      factorPersonalizado: factorRedondeado,
+      ultimoMultiplicador: factorRedondeado,
+      actualizadoEn: serverTimestamp()
+    };
+
+    if (cliExistente) {
+      if (cliExistente.preciosPorVariante && typeof cliExistente.preciosPorVariante === "object") {
+        payloadCli.preciosPorVariante = cliExistente.preciosPorVariante;
+      }
+      if (cliExistente.saldoAFavorUsd !== undefined) {
+        payloadCli.saldoAFavorUsd = Number(cliExistente.saldoAFavorUsd || 0);
+      }
+      if (cliExistente.saldoFavorMetodo) {
+        payloadCli.saldoFavorMetodo = cliExistente.saldoFavorMetodo;
+      }
+      if (cliExistente.saldoFavorTasaModo) {
+        payloadCli.saldoFavorTasaModo = cliExistente.saldoFavorTasaModo;
+      }
+    }
 
     const btn = root.querySelector("#btnGuardarCli");
     btn.disabled = true;
     btn.textContent = "Guardando...";
 
     try {
-      await setDoc(doc(refs.clientes(), docId), {
-        documento: docId,
-        nombre,
-        telefono: root.querySelector("#cliTel").value.trim(),
-        direccion: root.querySelector("#cliDir").value.trim(),
-        limiteCreditoUsd,
-        tarifa,
-        factorPersonalizado: factorRedondeado,
-        ultimoMultiplicador: factorRedondeado,
-        actualizadoEn: serverTimestamp()
-      }, { merge: true });
+      await setDoc(doc(refs.clientes(), docId), payloadCli, { merge: true });
 
       const notasDeudor = notasCache.filter(
         (n) =>
@@ -337,6 +357,8 @@ export async function mount(root, state) {
         }
       }
 
+      editId = null;
+      clienteEnEdicionObj = null;
       form.classList.add("hidden");
     } catch (err) {
       alert("Error guardando cliente: " + err.message);
@@ -443,6 +465,10 @@ export async function mount(root, state) {
     if (!wrapEl.isConnected) return;
     clientes = [...listaCli].sort((a, b) => (a.nombre || "").localeCompare(b.nombre || "", "es"));
     notasCache = listaNotas;
+    if (editId) {
+      const fresca = clientes.find((c) => c.id === editId);
+      if (fresca) clienteEnEdicionObj = { ...fresca };
+    }
     render();
   }
 
