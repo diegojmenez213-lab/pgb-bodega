@@ -92,7 +92,6 @@ function tasaModoBsEspecifico(modoBs, canalDefault, tasas) {
   return bcv > 0 ? bcv : usdt;
 }
 
-/* ===== Formato numérico: separador de miles (.), decimales solo cuando el usuario escribe coma (,) ===== */
 function parsearNumeroConComa(raw) {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
   let s = String(raw ?? "").trim().replace(/\s+/g, "");
@@ -160,30 +159,75 @@ function fijarCursorAlFinal(inputEl) {
   });
 }
 
+function obtenerOrigenFavorModo(cliData = {}) {
+  const modo = String(cliData.saldoFavorTasaModo || "").toUpperCase();
+  if (modo === "USDT" || modo === "BCV" || modo === "EUR") return modo;
+  const met = String(cliData.saldoFavorMetodo || "").toLowerCase();
+  if (met.includes("usdt") || met.includes("binance") || met.includes("zelle") || met.includes("efectivo usd")) return "USDT";
+  if (met.includes("eur")) return "EUR";
+  return "BCV";
+}
+
+function tasaOrigenFavorEnBs(origenModo, tasas) {
+  const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
+  const usdt = Number(tasas.usdtActiva || tasas.usdt || 0);
+  const eur = Number(tasas.eurActiva || tasas.eur || 0);
+  if (origenModo === "USDT") return usdt > 0 ? usdt : bcv;
+  if (origenModo === "EUR") return eur > 0 ? eur : bcv;
+  return bcv > 0 ? bcv : usdt;
+}
+
+function convertirFavorAUnidadCanalVenta(montoFavor, origenModo, canalVenta, tasas) {
+  const val = Math.max(0, Number(montoFavor || 0));
+  if (val <= 0) return 0;
+  if (origenModo === "USDT" && canalVenta === "USDT") return Number(val.toFixed(2));
+  if (origenModo === "BCV" && canalVenta === "BCV") return Number(val.toFixed(2));
+  if (origenModo === "EUR" && canalVenta === "EUR") return Number(val.toFixed(2));
+
+  const tOrig = tasaOrigenFavorEnBs(origenModo, tasas);
+  const tDest = tasaCanalVentaBs(canalVenta, tasas);
+  if (tOrig > 0 && tDest > 0) {
+    return Number(((val * tOrig) / tDest).toFixed(2));
+  }
+  return Number(val.toFixed(2));
+}
+
+function convertirDescuentoCanalAUnidadFavor(descuentoCanal, origenModo, canalVenta, tasas) {
+  const val = Math.max(0, Number(descuentoCanal || 0));
+  if (val <= 0) return 0;
+  if (origenModo === "USDT" && canalVenta === "USDT") return Number(val.toFixed(2));
+  if (origenModo === "BCV" && canalVenta === "BCV") return Number(val.toFixed(2));
+  if (origenModo === "EUR" && canalVenta === "EUR") return Number(val.toFixed(2));
+
+  const tDest = tasaCanalVentaBs(canalVenta, tasas);
+  const tOrig = tasaOrigenFavorEnBs(origenModo, tasas);
+  if (tDest > 0 && tOrig > 0) {
+    return Number(((val * tDest) / tOrig).toFixed(2));
+  }
+  return Number(val.toFixed(2));
+}
+
 function formatearSaldoFavorSegunOrigen(montoUsd, monedaVista, tasas, origenTasaModo = "USDT") {
   const usd = Number(montoUsd || 0);
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eurActiva || tasas.eur || 0);
   const usdt = Number(tasas.usdtActiva || tasas.usdt || 0);
-  const tasaOrigen = origenTasaModo === "USDT"
-    ? (usdt > 0 ? usdt : bcv)
-    : (origenTasaModo === "EUR" ? (eur > 0 ? eur : bcv) : bcv);
+  const tasaOrigen = tasaOrigenFavorEnBs(origenTasaModo, tasas);
+  const bsBase = tasaOrigen > 0 ? usd * tasaOrigen : 0;
 
   if (monedaVista === "BS") {
-    if (!tasaOrigen) return { ok: false, texto: "Bs. --" };
-    return { ok: true, texto: `Bs. ${formatearMilesComa(usd * tasaOrigen)}` };
+    if (!bsBase) return { ok: false, texto: "Bs. --" };
+    return { ok: true, texto: `Bs. ${formatearMilesComa(bsBase)}` };
   }
   if (monedaVista === "USDT") {
     if (origenTasaModo === "USDT") {
       return { ok: true, texto: `${formatearMilesComa(usd)} USDT` };
     }
-    const bsBase = bcv > 0 ? usd * bcv : 0;
     const val = (bsBase > 0 && usdt > 0) ? (bsBase / usdt) : usd;
     return { ok: true, texto: `${formatearMilesComa(val)} USDT` };
   }
   if (monedaVista === "EUR") {
-    if (!eur) return { ok: false, texto: "€ --" };
-    const bsBase = tasaOrigen > 0 ? usd * tasaOrigen : 0;
+    if (!eur || !bsBase) return { ok: false, texto: "€ --" };
     return { ok: true, texto: `€ ${formatearMilesComa(bsBase / eur)}` };
   }
   if (origenTasaModo === "USDT") {
@@ -778,6 +822,7 @@ export async function mount(root, state) {
   let diasCredito = 15;
   let busqAbierta = false;
   let saldoFavorDisponible = 0;
+  let saldoFavorOrigenModo = "USDT";
   let deudaActualClienteUsdt = 0;
   let limiteCreditoCliente = 0;
   let usarSaldoFavorEnNota = true;
@@ -861,11 +906,17 @@ export async function mount(root, state) {
     const precioHistoricoUsdt = Number(registro?.precioUsdt ?? registro?.precioUsd ?? 0);
     if (precioHistoricoUsdt <= 0) return baseCatalogo;
 
-    // Si el catálogo subió por encima del precio que pagó antes, toma el nuevo precio mayor
     return Number(Math.max(baseCatalogo, precioHistoricoUsdt).toFixed(2));
   }
 
-  function recalcularPreciosCarritoPorClienteYTarifa() {
+  function calcularPrecioDesdeBaseUsdt(baseUsdt, canal = tarifaVentaModo) {
+    const b = Number(baseUsdt || 0);
+    if (canal === "BCV") return Number((b + 10).toFixed(2));
+    if (canal === "EUR") return Number((b + 5).toFixed(2));
+    return Number(b.toFixed(2));
+  }
+
+  function recalcularPreciosCarritoPorClienteYTarifa({ forzarCanal = false } = {}) {
     if (!esModoCalzado || !carrito.length) return;
     const cliObj = obtenerClienteActivoActual();
 
@@ -874,11 +925,11 @@ export async function mount(root, state) {
       const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prod, cliObj);
       const preciosEfectivos = {
         usdt: baseEfectiva,
-        bcv: Number((baseEfectiva + 10).toFixed(2)),
-        eur: Number((baseEfectiva + 5).toFixed(2))
+        bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV"),
+        eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR")
       };
 
-      if (it.precioEditadoManual) {
+      if (it.precioEditadoManual && !forzarCanal) {
         return {
           ...it,
           precioVentaUsdt: preciosEfectivos.usdt,
@@ -887,16 +938,15 @@ export async function mount(root, state) {
         };
       }
 
-      const nuevoPrecio = tarifaVentaModo === "BCV"
-        ? preciosEfectivos.bcv
-        : (tarifaVentaModo === "EUR" ? preciosEfectivos.eur : preciosEfectivos.usdt);
+      const nuevoPrecio = calcularPrecioDesdeBaseUsdt(baseEfectiva, tarifaVentaModo);
 
       return {
         ...it,
         precioVentaUsdt: preciosEfectivos.usdt,
         precioVentaBcvUsd: preciosEfectivos.bcv,
         precioVentaEurBcv: preciosEfectivos.eur,
-        precioUsd: nuevoPrecio
+        precioUsd: nuevoPrecio,
+        precioEditadoManual: forzarCanal ? false : it.precioEditadoManual
       };
     });
   }
@@ -1081,7 +1131,7 @@ export async function mount(root, state) {
   function actualizarAutoLlenadoUnicoSiAplica() {
     if (esCredito || pagos.length !== 1 || !pagos[0].autoLlenado) return;
     const tasas = getTasaActiva(state);
-    const objetivo = montoObjetivoHoy();
+    const objetivo = montoObjetivoHoy(tasas);
     pagos[0].montoUsd = objetivo;
     pagos[0].manualBs = false;
     sincronizarConversionesPago(pagos[0], tasas);
@@ -1135,9 +1185,7 @@ export async function mount(root, state) {
     const fijo = Number(prodOItem?.precioVentaFijoUsd || 0);
     if (esModoCalzado) {
       const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prodOItem, cliObj);
-      if (canal === "BCV") return Number((baseEfectiva + 10).toFixed(2));
-      if (canal === "EUR") return Number((baseEfectiva + 5).toFixed(2));
-      return baseEfectiva;
+      return calcularPrecioDesdeBaseUsdt(baseEfectiva, canal);
     }
     if (tarifaModo === "detal" && fijo > 0) {
       return Number(fijo.toFixed(2));
@@ -1164,7 +1212,7 @@ export async function mount(root, state) {
     actualizarBotonesTarifaVentaUI();
 
     if (esModoCalzado && carrito.length) {
-      recalcularPreciosCarritoPorClienteYTarifa();
+      recalcularPreciosCarritoPorClienteYTarifa({ forzarCanal: manual });
     }
 
     const tasas = getTasaActiva(state);
@@ -1777,13 +1825,19 @@ export async function mount(root, state) {
     return Number((subtotalProductos() + montoEnvioActual()).toFixed(2));
   }
 
-  function montoDescuentoFavorActual() {
+  function montoDescuentoFavorActual(tasas = getTasaActiva(state)) {
     if (saldoFavorDisponible <= 0.01 || !usarSaldoFavorEnNota) return 0;
-    return Math.min(saldoFavorDisponible, totalVenta());
+    const favorEnCanal = convertirFavorAUnidadCanalVenta(
+      saldoFavorDisponible,
+      saldoFavorOrigenModo,
+      tarifaVentaModo,
+      tasas
+    );
+    return Number(Math.min(favorEnCanal, totalVenta()).toFixed(2));
   }
 
-  function montoObjetivoHoy() {
-    return Math.max(0, Number((totalVenta() - montoDescuentoFavorActual()).toFixed(2)));
+  function montoObjetivoHoy(tasas = getTasaActiva(state)) {
+    return Math.max(0, Number((totalVenta() - montoDescuentoFavorActual(tasas)).toFixed(2)));
   }
 
   function actualizarLogisticaUI() {
@@ -1934,6 +1988,7 @@ export async function mount(root, state) {
       limiteBox.classList.add("hidden");
       favorBox.classList.add("hidden");
       saldoFavorDisponible = 0;
+      saldoFavorOrigenModo = "USDT";
       deudaActualClienteUsdt = 0;
       limiteCreditoCliente = 0;
       actualizarAutoLlenadoUnicoSiAplica();
@@ -1944,6 +1999,7 @@ export async function mount(root, state) {
     const cli = buscarClientePorDocumentoFlexible(docId);
     const tasas = getTasaActiva(state);
     saldoFavorDisponible = Number(cli?.saldoAFavorUsd || 0);
+    saldoFavorOrigenModo = obtenerOrigenFavorModo(cli || {});
     limiteCreditoCliente = Number(cli?.limiteCreditoUsd || 0);
 
     const pendientes = deudasActivas.filter((n) => {
@@ -1974,20 +2030,16 @@ export async function mount(root, state) {
     if (saldoFavorDisponible > 0.01) {
       const cliNombre = nomEl.value.trim() || cli?.nombre || docId;
       const metOrigen = cli?.saldoFavorMetodo || "";
-      const esOrigenUsdt = cli?.saldoFavorTasaModo === "USDT" || String(metOrigen).toLowerCase().includes("usdt");
-      const esOrigenEur = cli?.saldoFavorTasaModo === "EUR" || String(metOrigen).toLowerCase().includes("eur");
-      const origenModo = esOrigenUsdt ? "USDT" : (esOrigenEur ? "EUR" : "BCV");
-      const etiquetaOrigen = metOrigen || (origenModo === "USDT" ? "Binance USDT" : "Pago Móvil Bs.");
+      const origenModo = saldoFavorOrigenModo;
+      const etiquetaOrigen = metOrigen || (origenModo === "USDT" ? "Binance USDT" : (origenModo === "EUR" ? "Efectivo EUR" : "Pago Móvil Bs."));
 
-      const tasaDiaOrigen = origenModo === "USDT"
-        ? Number(tasas.usdtActiva || tasas.bcvActiva || 0)
-        : (origenModo === "EUR" ? Number(tasas.eurActiva || tasas.bcvActiva || 0) : Number(tasas.bcvActiva || 0));
+      const tasaDiaOrigen = tasaOrigenFavorEnBs(origenModo, tasas);
       const bsActualizados = tasaDiaOrigen > 0 ? Number((saldoFavorDisponible * tasaDiaOrigen).toFixed(2)) : 0;
 
       const convFavor = formatearSaldoFavorSegunOrigen(saldoFavorDisponible, monedaVistaFavor, tasas, origenModo);
       const montoBaseEtiqueta = origenModo === "USDT"
         ? `${formatearMilesComa(saldoFavorDisponible)} USDT`
-        : `$${formatearMilesComa(saldoFavorDisponible)}`;
+        : (origenModo === "EUR" ? `€${formatearMilesComa(saldoFavorDisponible)}` : `$${formatearMilesComa(saldoFavorDisponible)}`);
 
       root.querySelector("#txtSaldoFavor").textContent =
         `${cliNombre} tiene un saldo a favor de ${montoBaseEtiqueta} por ${etiquetaOrigen} (${convFavor.texto}).`;
@@ -2015,7 +2067,7 @@ export async function mount(root, state) {
     }
 
     actualizarAutoLlenadoUnicoSiAplica();
-    renderTotalesYRestante();
+    renderTotalesYRestante(tasas);
   }
 
   root.querySelector("#btnEditarLimitePos").addEventListener("click", () => {
@@ -2081,8 +2133,8 @@ export async function mount(root, state) {
     const subProd = subtotalProductos();
     const envioUsd = montoEnvioActual();
     const total = totalVenta();
-    const descuento = montoDescuentoFavorActual();
-    const objetivo = montoObjetivoHoy();
+    const descuento = montoDescuentoFavorActual(tasas);
+    const objetivo = montoObjetivoHoy(tasas);
     const sim = simboloCanalActual();
 
     const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
@@ -2376,7 +2428,7 @@ export async function mount(root, state) {
     }
 
     if (esUnicoContado) {
-      nuevoPago.montoUsd = montoObjetivoHoy();
+      nuevoPago.montoUsd = montoObjetivoHoy(tasas);
       if (esMetodoBs(metodo)) {
         nuevoPago.tasaBsModo = tarifaVentaModo;
       }
@@ -2539,8 +2591,8 @@ export async function mount(root, state) {
     const preciosEfectivos = esModoCalzado
       ? {
           usdt: baseEfectiva,
-          bcv: Number((baseEfectiva + 10).toFixed(2)),
-          eur: Number((baseEfectiva + 5).toFixed(2))
+          bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV"),
+          eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR")
         }
       : obtenerPreciosCatalogoItem(p);
 
@@ -2858,7 +2910,7 @@ export async function mount(root, state) {
         pagos[idx].montoBs = tEur > 0 ? Number((res.valor * tEur).toFixed(2)) : 0;
       } else if (tEur > 0 && tCanal > 0) {
         const bsEquiv = Number((res.valor * tEur).toFixed(2));
-        p.montoBs = bsEquiv;
+        pagos[idx].montoBs = bsEquiv;
         pagos[idx].montoUsd = Number((bsEquiv / tCanal).toFixed(2));
       } else {
         pagos[idx].montoUsd = res.valor;
@@ -2888,7 +2940,7 @@ export async function mount(root, state) {
 
     if (e.target.closest(".btn-completar-restante")) {
       const otros = pagos.reduce((acc, p, i) => (i === idx ? acc : acc + Number(p.montoUsd || 0)), 0);
-      const faltante = Math.max(0, Number((montoObjetivoHoy() - otros).toFixed(2)));
+      const faltante = Math.max(0, Number((montoObjetivoHoy(tasas) - otros).toFixed(2)));
       pagos[idx].autoLlenado = false;
       pagos[idx].manualBs = false;
       pagos[idx].montoUsd = faltante;
@@ -3021,6 +3073,7 @@ export async function mount(root, state) {
     usarSaldoFavorEnNota = true;
     modoExcedente = "vuelto";
     saldoFavorDisponible = 0;
+    saldoFavorOrigenModo = "USDT";
     deudaActualClienteUsdt = 0;
     limiteCreditoCliente = 0;
     cotizacionOrigenId = null;
@@ -3281,8 +3334,7 @@ export async function mount(root, state) {
     const totalUsd = Number((subtotalProductosUsd + cargoEnvioUsd).toFixed(2));
     const utilidadUsd = Number((subtotalProductosUsd - costoTotalUsd).toFixed(2));
 
-    const usadoFavor = Math.min(saldoFavorDisponible, totalUsd);
-    const descuentoSolicitado = usarSaldoFavorEnNota ? usadoFavor : 0;
+    const descuentoSolicitado = montoDescuentoFavorActual(tasas);
     const objetivoSolicitado = Math.max(0, Number((totalUsd - descuentoSolicitado).toFixed(2)));
 
     let pagosValidos = pagos
@@ -3354,12 +3406,14 @@ export async function mount(root, state) {
         }
 
         let cliFavorFresco = 0;
+        let cliOrigenFavorFresco = "USDT";
         let cliLimiteFresco = limiteCreditoCliente;
         let cliPreciosPrevios = {};
         if (docCli !== "V-00000000") {
           const cliSnap = await tx.get(doc(refs.clientes(), docCli));
           const cliData = cliSnap.data() || {};
           cliFavorFresco = Number(cliData.saldoAFavorUsd || 0);
+          cliOrigenFavorFresco = obtenerOrigenFavorModo(cliData);
           if (cliData.limiteCreditoUsd !== undefined) {
             cliLimiteFresco = Number(cliData.limiteCreditoUsd || 0);
           }
@@ -3368,10 +3422,14 @@ export async function mount(root, state) {
           }
         }
 
-        const descuentoReal = usarSaldoFavorEnNota && docCli !== "V-00000000"
-          ? Math.min(cliFavorFresco, totalUsd)
+        const favorEnCanalFresco = usarSaldoFavorEnNota && docCli !== "V-00000000"
+          ? convertirFavorAUnidadCanalVenta(cliFavorFresco, cliOrigenFavorFresco, tarifaVentaModo, tasas)
           : 0;
-        const objetivoReal = Math.max(0, Number((totalUsd - descuentoReal).toFixed(2)));
+        const descuentoRealCanal = Number(Math.min(favorEnCanalFresco, totalUsd).toFixed(2));
+        const descuentoRealUnidadFavor = Number(
+          Math.min(cliFavorFresco, convertirDescuentoCanalAUnidadFavor(descuentoRealCanal, cliOrigenFavorFresco, tarifaVentaModo, tasas)).toFixed(2)
+        );
+        const objetivoReal = Math.max(0, Number((totalUsd - descuentoRealCanal).toFixed(2)));
         const restanteReal = Math.max(0, Number((objetivoReal - totalEntregadoHoy).toFixed(2)));
         const excedenteReal = Math.max(0, Number((totalEntregadoHoy - objetivoReal).toFixed(2)));
 
@@ -3515,7 +3573,7 @@ export async function mount(root, state) {
           tieneCapturePago: pagosConCaptureCount > 0,
           pagosConCaptureCount,
           vueltoEntregadoUsd,
-          saldoFavorAplicadoUsd: descuentoReal,
+          saldoFavorAplicadoUsd: descuentoRealCanal,
           saldoFavorDejadoAparte: !usarSaldoFavorEnNota && cliFavorFresco > 0.01,
           sobrepagoUsd: sobrepagoGenerado,
           sobrepagoMetodo,
@@ -3550,7 +3608,7 @@ export async function mount(root, state) {
         if (docCli !== "V-00000000") {
           const nuevoSaldoFavorCli = Math.max(
             0,
-            Number((cliFavorFresco - descuentoReal + sobrepagoGenerado).toFixed(2))
+            Number((cliFavorFresco - descuentoRealUnidadFavor + sobrepagoGenerado).toFixed(2))
           );
 
           if (esModoCalzado) {
