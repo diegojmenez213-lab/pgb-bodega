@@ -64,6 +64,65 @@ function getTasaActiva(state) {
   };
 }
 
+function convertirMontoAUsdtActual(monto, monedaOrigen = "USDT", tasas = {}) {
+  const val = Number(monto || 0);
+  if (!Number.isFinite(val) || Math.abs(val) < 1e-9) return 0;
+  const mon = String(monedaOrigen || "USDT").toUpperCase();
+  if (mon === "USDT") return Number(val.toFixed(2));
+
+  const tUsdt = Number(tasas.usdtActiva || 0);
+  const tBcv = Number(tasas.bcvActiva || 0);
+  const tEur = Number(tasas.eurActiva || 0);
+
+  if (mon === "BS") {
+    return tUsdt > 0 ? Number((val / tUsdt).toFixed(2)) : (tBcv > 0 ? Number((val / tBcv).toFixed(2)) : Number(val.toFixed(2)));
+  }
+  if (mon === "EUR" || mon === "EUR_BCV") {
+    if (tEur > 0 && tUsdt > 0) return Number(((val * tEur) / tUsdt).toFixed(2));
+    return Number(val.toFixed(2));
+  }
+  if (mon === "USD_BCV") {
+    if (tBcv > 0 && tUsdt > 0) return Number(((val * tBcv) / tUsdt).toFixed(2));
+    return Number(val.toFixed(2));
+  }
+  return Number(val.toFixed(2));
+}
+
+function convertirNotaAUsdt(nota = {}, tasas = {}) {
+  const total = Number(nota.totalUsd || 0);
+  const envio = Number(nota.montoEnvioUsd || 0);
+  const costo = Number(nota.costoTotalUsd || 0);
+  const utilidad = Number(nota.utilidadUsd || 0);
+  const modo = String(nota.tarifaVentaModo || "USDT").toUpperCase();
+
+  if (modo === "USDT") {
+    return {
+      totalUsdt: Number(total.toFixed(2)),
+      envioUsdt: Number(envio.toFixed(2)),
+      costoUsdt: Number(costo.toFixed(2)),
+      utilidadUsdt: Number(utilidad.toFixed(2))
+    };
+  }
+
+  const tUsdt = Number(tasas.usdtActiva || 0);
+  const tBcv = Number(tasas.bcvActiva || nota.tasaBcvUsada || 0);
+  const tEur = Number(tasas.eurActiva || nota.tasaEurUsada || 0);
+
+  let factor = 1;
+  if (modo === "BCV" && tBcv > 0 && tUsdt > 0) {
+    factor = tBcv / tUsdt;
+  } else if (modo === "EUR" && tEur > 0 && tUsdt > 0) {
+    factor = tEur / tUsdt;
+  }
+
+  return {
+    totalUsdt: Number((total * factor).toFixed(2)),
+    envioUsdt: Number((envio * factor).toFixed(2)),
+    costoUsdt: Number((costo * factor).toFixed(2)),
+    utilidadUsdt: Number((utilidad * factor).toFixed(2))
+  };
+}
+
 function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   const val = Math.max(0, Number(saldo || 0));
   if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
@@ -329,7 +388,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Comparativa en vivo de ventas, inversión (costo), gastos, delivery y ganancia neta real.
+            Comparativa en vivo de ventas, inversión (costo), gastos, delivery y ganancia neta real en USDT.
           </p>
         </div>
         <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -368,13 +427,13 @@ export async function mount(root, state) {
       <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Vendido</div>
-          <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">$0</div>
+          <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">0 USDT</div>
           <div id="kpiNotasCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 notas • 0 unds</div>
         </div>
 
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión / Costo</div>
-          <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">$0</div>
+          <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">0 USDT</div>
           <div id="kpiInversionSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
         </div>
 
@@ -384,7 +443,7 @@ export async function mount(root, state) {
               <span class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta Real</span>
               <span id="icoDesgloseGanancia" class="text-[10px] font-extrabold text-emerald-800">▾</span>
             </div>
-            <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0</div>
+            <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">0 USDT</div>
             <div id="kpiGananciaDetalle" class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Ventas + Delivery − Gastos • Toca</div>
           </button>
           <div id="panelDesgloseGanancia" class="hidden mt-2.5 pt-2.5 border-t border-emerald-200/90 space-y-1 text-[11px] font-mono-ve"></div>
@@ -392,8 +451,8 @@ export async function mount(root, state) {
 
         <div class="ve-card p-3.5 border-sky-200 bg-sky-50/40">
           <div class="text-[10px] font-extrabold uppercase text-sky-800">Delivery</div>
-          <div id="kpiDeliveryNeto" class="font-mono-ve text-lg font-extrabold text-sky-900 mt-1">$0</div>
-          <div id="kpiDeliverySub" class="text-[11px] font-bold text-sky-800/80 mt-0.5">Cobrado $0 • Gasolina $0</div>
+          <div id="kpiDeliveryNeto" class="font-mono-ve text-lg font-extrabold text-sky-900 mt-1">0 USDT</div>
+          <div id="kpiDeliverySub" class="text-[11px] font-bold text-sky-800/80 mt-0.5">Cobrado 0 USDT • Gasolina 0 USDT</div>
         </div>
 
         <div class="ve-card p-3.5 col-span-2 lg:col-span-1">
@@ -414,8 +473,8 @@ export async function mount(root, state) {
             <p id="subGastosDirectosOperativos" class="text-[11px] font-semibold text-slate-700 mt-0.5"></p>
           </div>
           <div class="text-right font-mono-ve">
-            <div class="text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-$0</div>
-            <div class="text-[10px] font-extrabold text-amber-900" id="totalGastosUsdtDiaBadge">0 USDT (tasa del día)</div>
+            <div class="text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-0 USDT</div>
+            <div class="text-[10px] font-bold text-slate-500" id="totalGastosUsdtDiaBadge">Tasa USDT de cada día</div>
           </div>
         </summary>
 
@@ -661,17 +720,22 @@ export async function mount(root, state) {
     });
   }
 
-  function extraerLineasVendidas(notasRango) {
+  function extraerLineasVendidas(notasRango, tasas = {}) {
     const lineas = [];
     for (const n of notasRango) {
       const ts = Number(n.creadoTs || 0);
       const fechaIso = n.fechaIso || (ts ? obtenerFechaLocalIso(ts) : "");
+      const convNota = convertirNotaAUsdt(n, tasas);
+      const factorNota = Number(n.totalUsd || 0) > 0
+        ? convNota.totalUsdt / Number(n.totalUsd || 1)
+        : 1;
+
       const items = Array.isArray(n.items) ? n.items : [];
       for (const it of items) {
         const cant = Math.max(0, Number(it.cantidad || 0));
         if (cant <= 0) continue;
-        const venta = Number((cant * Number(it.precioUsd || 0)).toFixed(2));
-        const costo = Number((cant * Number(it.costoUsd || 0)).toFixed(2));
+        const venta = Number((cant * Number(it.precioUsd || 0) * factorNota).toFixed(2));
+        const costo = Number((cant * Number(it.costoUsd || 0) * factorNota).toFixed(2));
         const ganancia = Number((venta - costo).toFixed(2));
         const origen = it.origen === "planta" ? "planta" : "almacen";
         const meta = resolverMetaProducto(it);
@@ -707,7 +771,7 @@ export async function mount(root, state) {
   function formatearValorMetrica(val, metrica = metricaActiva) {
     const num = Number(val || 0);
     if (metrica === "unidades") return `${Math.round(num)} und`;
-    return `$${formatearMilesComa(num)}`;
+    return `${formatearMilesComa(num)} USDT`;
   }
 
   function detectarValoresUnicos(campo) {
@@ -908,59 +972,65 @@ export async function mount(root, state) {
 
     const notasRango = filtrarNotasEnRango();
     const gastosRango = filtrarGastosEnRango();
-    const lineasTodas = extraerLineasVendidas(notasRango);
+    const lineasTodas = extraerLineasVendidas(notasRango, tasas);
 
-    const totalVendido = Number(notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
-    const totalEnviosCobrados = Number(notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0).toFixed(2));
-    const totalInversion = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
-    const utilidadBruta = Number(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0).toFixed(2));
+    let totalVendidoUsdt = 0;
+    let totalEnviosCobradosUsdt = 0;
+    let totalInversionUsdt = 0;
+    let utilidadBrutaUsdt = 0;
 
-    let totalGastosUsd = 0;
-    let totalGastosUsdtDia = 0;
-    let totalGastosOperativosUsd = 0;
-    let totalGastosDirectosUsd = 0;
-    let gastoFuncionalDeliveryUsd = 0;
+    for (const n of notasRango) {
+      const c = convertirNotaAUsdt(n, tasas);
+      totalVendidoUsdt = Number((totalVendidoUsdt + c.totalUsdt).toFixed(2));
+      totalEnviosCobradosUsdt = Number((totalEnviosCobradosUsdt + c.envioUsdt).toFixed(2));
+      totalInversionUsdt = Number((totalInversionUsdt + c.costoUsdt).toFixed(2));
+      utilidadBrutaUsdt = Number((utilidadBrutaUsdt + c.utilidadUsdt).toFixed(2));
+    }
+
+    let totalGastosUsdt = 0;
+    let totalGastosOperativosUsdt = 0;
+    let totalGastosDirectosUsdt = 0;
+    let gastoFuncionalDeliveryUsdt = 0;
 
     const gastosDetallados = gastosRango.map((g) => {
-      const mUsd = Number(g.montoUsd || 0);
       const eqDia = calcularUsdtHistoricoGasto(g, tasas);
       const tipoDefinido = resolverTipoGastoMovimiento(g, mapaCats);
       const operativo = tipoDefinido === "operativo";
       const funcionalDel = esGastoFuncionalDelivery(g);
+      const mUsdt = eqDia.montoUsdtDia;
 
-      totalGastosUsd = Number((totalGastosUsd + mUsd).toFixed(2));
-      totalGastosUsdtDia = Number((totalGastosUsdtDia + eqDia.montoUsdtDia).toFixed(2));
+      totalGastosUsdt = Number((totalGastosUsdt + mUsdt).toFixed(2));
       if (operativo) {
-        totalGastosOperativosUsd = Number((totalGastosOperativosUsd + mUsd).toFixed(2));
+        totalGastosOperativosUsdt = Number((totalGastosOperativosUsdt + mUsdt).toFixed(2));
       } else {
-        totalGastosDirectosUsd = Number((totalGastosDirectosUsd + mUsd).toFixed(2));
+        totalGastosDirectosUsdt = Number((totalGastosDirectosUsdt + mUsdt).toFixed(2));
       }
       if (funcionalDel) {
-        gastoFuncionalDeliveryUsd = Number((gastoFuncionalDeliveryUsd + mUsd).toFixed(2));
+        gastoFuncionalDeliveryUsdt = Number((gastoFuncionalDeliveryUsdt + mUsdt).toFixed(2));
       }
 
       const fechaGasto = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(Number(g.creadoTs)) : "");
       return {
         ...g,
         fechaGasto,
-        montoUsd: mUsd,
-        montoUsdtDia: eqDia.montoUsdtDia,
+        montoUsdtDia: mUsdt,
         tasaUsdtDia: eqDia.tasaUsdtDia,
+        montoOriginal: eqDia.montoOriginal,
         montoBs: eqDia.montoBs,
         operativo
       };
     });
 
-    const deliveryGanancia = Number((totalEnviosCobrados - gastoFuncionalDeliveryUsd).toFixed(2));
+    const deliveryGananciaUsdt = Number((totalEnviosCobradosUsdt - gastoFuncionalDeliveryUsdt).toFixed(2));
     const saldoFavorClientesUsdt = Number(
       todosClientes.reduce((acc, c) => acc + convertirFavorClienteAUsdt(c, tasas), 0).toFixed(2)
     );
 
-    const gananciaNetaReal = Number(
-      (utilidadBruta + deliveryGanancia - totalGastosOperativosUsd - totalGastosDirectosUsd - saldoFavorClientesUsdt).toFixed(2)
+    const gananciaNetaRealUsdt = Number(
+      (utilidadBrutaUsdt + deliveryGananciaUsdt - totalGastosOperativosUsdt - totalGastosDirectosUsdt - saldoFavorClientesUsdt).toFixed(2)
     );
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
-    const margenNetoPct = totalVendido > 0 ? (gananciaNetaReal / totalVendido) * 100 : 0;
+    const margenNetoPct = totalVendidoUsdt > 0 ? (gananciaNetaRealUsdt / totalVendidoUsdt) * 100 : 0;
 
     let carteraActivaUsdt = 0;
     for (const n of todasNotas) {
@@ -973,15 +1043,15 @@ export async function mount(root, state) {
       }
     }
 
-    root.querySelector("#kpiVendidoUsd").textContent = `$${formatearMilesComa(totalVendido)}`;
+    root.querySelector("#kpiVendidoUsd").textContent = `${formatearMilesComa(totalVendidoUsdt)} USDT`;
     root.querySelector("#kpiNotasCount").textContent = `${notasRango.length} nota(s) • ${totalUnidades} und`;
-    root.querySelector("#kpiInversionUsd").textContent = `$${formatearMilesComa(totalInversion)}`;
+    root.querySelector("#kpiInversionUsd").textContent = `${formatearMilesComa(totalInversionUsdt)} USDT`;
     root.querySelector("#kpiInversionSub").textContent = `Costo mercancía vendida`;
 
     const cardGanancia = root.querySelector("#cardGananciaNeta");
     const kpiGananciaEl = root.querySelector("#kpiGananciaUsd");
-    kpiGananciaEl.textContent = `${gananciaNetaReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(gananciaNetaReal))}`;
-    if (gananciaNetaReal >= 0) {
+    kpiGananciaEl.textContent = `${gananciaNetaRealUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(gananciaNetaRealUsdt))} USDT`;
+    if (gananciaNetaRealUsdt >= 0) {
       cardGanancia.className = "ve-card p-3.5 border-emerald-200 bg-emerald-50/40";
       kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-emerald-700 mt-1";
     } else {
@@ -996,38 +1066,38 @@ export async function mount(root, state) {
       panelDesgloseEl.classList.toggle("hidden", !desgloseGananciaAbierto);
       panelDesgloseEl.innerHTML = `
         <div class="flex justify-between gap-2 text-slate-800">
-          <span>Ventas (utilidad prod.):</span>
-          <span class="font-extrabold text-emerald-800">+$${formatearMilesComa(utilidadBruta)}</span>
+          <span>Ventas (utilidad):</span>
+          <span class="font-extrabold text-emerald-800">+${formatearMilesComa(utilidadBrutaUsdt)} USDT</span>
         </div>
         <div class="flex justify-between gap-2 text-slate-800">
           <span>Delivery / Envíos:</span>
-          <span class="font-extrabold text-sky-900">+$${formatearMilesComa(totalEnviosCobrados)}</span>
+          <span class="font-extrabold text-sky-900">+${formatearMilesComa(totalEnviosCobradosUsdt)} USDT</span>
         </div>
         <div class="flex justify-between gap-2 text-slate-800">
           <span>Gastos Operativos:</span>
-          <span class="font-extrabold text-rose-700">-$${formatearMilesComa(totalGastosOperativosUsd)}</span>
+          <span class="font-extrabold text-rose-700">-${formatearMilesComa(totalGastosOperativosUsdt)} USDT</span>
         </div>
         <div class="flex justify-between gap-2 text-slate-800">
           <span>Gastos Directos / Netos:</span>
-          <span class="font-extrabold text-rose-700">-$${formatearMilesComa(totalGastosDirectosUsd)}</span>
+          <span class="font-extrabold text-rose-700">-${formatearMilesComa(totalGastosDirectosUsdt)} USDT</span>
         </div>
         <div class="flex justify-between gap-2 text-slate-800">
           <span>Saldo a favor clientes:</span>
-          <span class="font-extrabold text-rose-700">-$${formatearMilesComa(saldoFavorClientesUsdt)}</span>
+          <span class="font-extrabold text-rose-700">-${formatearMilesComa(saldoFavorClientesUsdt)} USDT</span>
         </div>
         <div class="flex justify-between gap-2 pt-1 border-t border-emerald-200 text-xs font-extrabold text-slate-950">
           <span>Ganancia Neta Total:</span>
-          <span>${gananciaNetaReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(gananciaNetaReal))}</span>
+          <span>${gananciaNetaRealUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(gananciaNetaRealUsdt))} USDT</span>
         </div>
       `;
     }
 
     const delEl = root.querySelector("#kpiDeliveryNeto");
-    delEl.textContent = `${deliveryGanancia < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(deliveryGanancia))}`;
-    delEl.className = deliveryGanancia >= 0
+    delEl.textContent = `${deliveryGananciaUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(deliveryGananciaUsdt))} USDT`;
+    delEl.className = deliveryGananciaUsdt >= 0
       ? "font-mono-ve text-lg font-extrabold text-sky-900 mt-1"
       : "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
-    root.querySelector("#kpiDeliverySub").textContent = `Cobrado $${formatearMilesComa(totalEnviosCobrados)} • Gasolina $${formatearMilesComa(gastoFuncionalDeliveryUsd)}`;
+    root.querySelector("#kpiDeliverySub").textContent = `Cobrado ${formatearMilesComa(totalEnviosCobradosUsdt)} • Gasolina ${formatearMilesComa(gastoFuncionalDeliveryUsdt)} USDT`;
 
     root.querySelector("#kpiMargenPct").textContent = `${formatearMilesComa(margenNetoPct)}%`;
     root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: ${formatearMilesComa(carteraActivaUsdt)} USDT`;
@@ -1037,13 +1107,13 @@ export async function mount(root, state) {
       panelGastosOp.classList.remove("hidden");
       root.querySelector("#badgeGastosResumen").textContent = `${gastosDetallados.length} mov. (toca para desplegar)`;
       root.querySelector("#subGastosDirectosOperativos").innerHTML =
-        `Gastos Directos: <strong class="text-rose-700">-$${formatearMilesComa(totalGastosDirectosUsd)}</strong> • ` +
-        `Gastos Operativos: <strong class="text-amber-900">-$${formatearMilesComa(totalGastosOperativosUsd)}</strong>`;
-      root.querySelector("#totalGastosAnaliticaBadge").textContent = `-$${formatearMilesComa(totalGastosUsd)}`;
-      root.querySelector("#totalGastosUsdtDiaBadge").textContent = `-${formatearMilesComa(totalGastosUsdtDia)} USDT (tasa del día)`;
+        `Gastos Directos: <strong class="text-rose-700">-${formatearMilesComa(totalGastosDirectosUsdt)} USDT</strong> • ` +
+        `Gastos Operativos: <strong class="text-amber-900">-${formatearMilesComa(totalGastosOperativosUsdt)} USDT</strong>`;
+      root.querySelector("#totalGastosAnaliticaBadge").textContent = `-${formatearMilesComa(totalGastosUsdt)} USDT`;
+      root.querySelector("#totalGastosUsdtDiaBadge").textContent = `Acumulado a tasa USDT del día`;
       root.querySelector("#subSaldoFavorAnalitica").innerHTML = saldoFavorClientesUsdt > 0.005
-        ? `Saldo a favor de clientes descontado de la ganancia neta: <strong>-$${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong>`
-        : `Saldo a favor de clientes descontado: <strong>$0</strong>`;
+        ? `Saldo a favor de clientes descontado de la ganancia neta: <strong>-${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong>`
+        : `Saldo a favor de clientes descontado: <strong>0 USDT</strong>`;
 
       const listaGastosEl = root.querySelector("#listaMovimientosGastosDesplegable");
       listaGastosEl.innerHTML = gastosDetallados.length
@@ -1052,9 +1122,19 @@ export async function mount(root, state) {
           const badgeCls = g.operativo
             ? "bg-amber-100 text-amber-950"
             : "bg-slate-200 text-slate-800";
-          const tasaRefTxt = g.tasaUsdtDia > 0
-            ? `${formatearMilesComa(g.montoUsdtDia)} USDT (Tasa USDT día: ${formatearMilesComa(g.tasaUsdtDia)})`
-            : `${formatearMilesComa(g.montoUsdtDia)} USDT`;
+
+          const met = g.metodo || "Efectivo USD";
+          const esBs = met.toLowerCase().includes("bs");
+          const esEur = met.toLowerCase().includes("eur");
+          const montoMetodoTxt = esBs
+            ? `${escaparHtml(met)}: Bs. ${formatearMilesComa(g.montoBs > 0 ? g.montoBs : g.montoOriginal)}`
+            : (esEur
+                ? `${escaparHtml(met)}: € ${formatearMilesComa(g.montoOriginal)}`
+                : `${escaparHtml(met)}: ${formatearMilesComa(g.montoOriginal)}`);
+
+          const tasaDiaTxt = g.tasaUsdtDia > 0
+            ? ` • Tasa USDT día: ${formatearMilesComa(g.tasaUsdtDia)} Bs`
+            : "";
 
           return `
             <div class="p-2.5 rounded-xl bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1065,13 +1145,12 @@ export async function mount(root, state) {
                   <span class="text-[10px] font-mono-ve font-bold text-slate-500">${escaparHtml(g.fechaGasto || "")}</span>
                 </div>
                 <div class="text-[11px] font-semibold text-slate-700">${escaparHtml(g.motivo || "Sin concepto")}</div>
-                <div class="text-[10px] font-mono-ve text-slate-500">
-                  Pagado con: <strong>${escaparHtml(g.metodo || "Efectivo USD")}</strong>${g.montoBs > 0 ? ` • Bs. ${formatearMilesComa(g.montoBs)}` : ""}
+                <div class="text-[10px] font-mono-ve text-slate-600">
+                  <strong>${montoMetodoTxt}</strong>${tasaDiaTxt}
                 </div>
               </div>
               <div class="text-right font-mono-ve shrink-0">
-                <div class="text-xs font-extrabold text-rose-700">-$${formatearMilesComa(g.montoUsd)}</div>
-                <div class="text-[10px] font-extrabold text-sky-900">-${tasaRefTxt}</div>
+                <div class="text-xs font-extrabold text-rose-700">-${formatearMilesComa(g.montoUsdtDia)} USDT</div>
               </div>
             </div>
           `;
@@ -1282,7 +1361,8 @@ export async function mount(root, state) {
 
         if (incluirGastosEnEvolucion) {
           for (const n of notasRango) {
-            const env = Number(n.montoEnvioUsd || 0);
+            const cNota = convertirNotaAUsdt(n, tasas);
+            const env = cNota.envioUsdt;
             if (env <= 0.005) continue;
             const b = obtenerClaveBucket(Number(n.creadoTs || 0), n.fechaIso, granularidad);
             sVentas.set(b.key, (sVentas.get(b.key) || 0) + env);
@@ -1290,9 +1370,9 @@ export async function mount(root, state) {
             sumV += env;
             sumEnvios += env;
           }
-          for (const g of gastosRango) {
-            const b = obtenerClaveBucket(Number(g.creadoTs || 0), g.fechaIso, granularidad);
-            const m = Number(g.montoUsd || 0);
+          for (const g of gastosDetallados) {
+            const b = obtenerClaveBucket(Number(g.creadoTs || 0), g.fechaGasto, granularidad);
+            const m = g.montoUsdtDia;
             sGastos.set(b.key, (sGastos.get(b.key) || 0) + m);
             sGananciaNeta.set(b.key, (sGananciaNeta.get(b.key) || 0) - m);
             sumGasOp += m;
@@ -1301,17 +1381,17 @@ export async function mount(root, state) {
 
         const sumGReal = Number((sumGBruta + sumEnvios - sumGasOp - saldoFavorClientesUsdt).toFixed(2));
         const retornoNum = sumC > 0 ? (sumGBruta / sumC) * 100 : 0;
-        const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${formatearMilesComa(sumEnvios)}</strong> delivery/envíos` : "";
-        const txtGas = sumGasOp > 0.005 ? ` − <strong>$${formatearMilesComa(sumGasOp)}</strong> gastos` : "";
-        const txtFav = saldoFavorClientesUsdt > 0.005 ? ` − <strong>$${formatearMilesComa(saldoFavorClientesUsdt)}</strong> saldo a favor` : "";
-        insightEl.innerHTML = `Ventas (utilidad prod.): <strong>$${formatearMilesComa(sumGBruta)}</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas}${txtFav} = <strong>ganancia neta total de ${sumGReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(sumGReal))}</strong>.`;
+        const txtEnv = sumEnvios > 0.005 ? ` + <strong>${formatearMilesComa(sumEnvios)} USDT</strong> delivery/envíos` : "";
+        const txtGas = sumGasOp > 0.005 ? ` − <strong>${formatearMilesComa(sumGasOp)} USDT</strong> gastos` : "";
+        const txtFav = saldoFavorClientesUsdt > 0.005 ? ` − <strong>${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong> saldo a favor` : "";
+        insightEl.innerHTML = `Ventas (utilidad): <strong>${formatearMilesComa(sumGBruta)} USDT</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas}${txtFav} = <strong>ganancia neta total de ${sumGReal < 0 ? "-" : ""}${formatearMilesComa(Math.abs(sumGReal))} USDT</strong>.`;
 
         if (tipoChart === "bar") {
           labelsChart = sumGasOp > 0.005
-            ? ["Ventas ($)", "Inversión / Costo ($)", "Gastos ($)", "Ganancia Neta ($)"]
-            : ["Ventas ($)", "Inversión / Costo ($)", "Ganancia Neta ($)"];
+            ? ["Ventas (USDT)", "Inversión (USDT)", "Gastos (USDT)", "Ganancia Neta (USDT)"]
+            : ["Ventas (USDT)", "Inversión (USDT)", "Ganancia Neta (USDT)"];
           datasetsChart = [{
-            label: "Totales USD",
+            label: "Totales USDT",
             data: sumGasOp > 0.005
               ? [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGasOp.toFixed(2)), sumGReal]
               : [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), sumGReal],
@@ -1324,7 +1404,7 @@ export async function mount(root, state) {
           labelsChart = bucketLabels;
           datasetsChart = [
             {
-              label: "Ventas ($)",
+              label: "Ventas (USDT)",
               data: bucketKeys.map((k) => Number((sVentas.get(k) || 0).toFixed(2))),
               borderColor: "#0f172a",
               backgroundColor: "rgba(15, 23, 42, 0.08)",
@@ -1332,7 +1412,7 @@ export async function mount(root, state) {
               fill: true
             },
             {
-              label: "Inversión / Costo ($)",
+              label: "Inversión (USDT)",
               data: bucketKeys.map((k) => Number((sCosto.get(k) || 0).toFixed(2))),
               borderColor: "#0284c7",
               backgroundColor: "rgba(2, 132, 199, 0.08)",
@@ -1342,7 +1422,7 @@ export async function mount(root, state) {
           ];
           if (sumGasOp > 0.005) {
             datasetsChart.push({
-              label: "Gastos ($)",
+              label: "Gastos (USDT)",
               data: bucketKeys.map((k) => Number((sGastos.get(k) || 0).toFixed(2))),
               borderColor: "#d97706",
               backgroundColor: "rgba(217, 119, 6, 0.10)",
@@ -1351,7 +1431,7 @@ export async function mount(root, state) {
             });
           }
           datasetsChart.push({
-            label: "Ganancia Neta ($)",
+            label: "Ganancia Neta (USDT)",
             data: bucketKeys.map((k) => Number((sGananciaNeta.get(k) || 0).toFixed(2))),
             borderColor: "#059669",
             backgroundColor: "rgba(5, 150, 105, 0.12)",
@@ -1402,7 +1482,7 @@ export async function mount(root, state) {
                     const val = Number(ctx.parsed.y || 0);
                     return esUnidades
                       ? `${ctx.dataset.label}: ${Math.round(val)} und`
-                      : `${ctx.dataset.label}: $${formatearMilesComa(val)}`;
+                      : `${ctx.dataset.label}: ${formatearMilesComa(val)} USDT`;
                   }
                 }
               }
@@ -1417,7 +1497,7 @@ export async function mount(root, state) {
                 ticks: {
                   font: { size: 10, weight: "bold" },
                   callback(val) {
-                    return esUnidades ? `${val}` : `$${formatearMilesComa(val)}`;
+                    return esUnidades ? `${val}` : `${formatearMilesComa(val)} USDT`;
                   }
                 }
               }
@@ -1486,9 +1566,9 @@ export async function mount(root, state) {
             <div class="text-[11px] font-semibold text-slate-700 truncate mt-1">${escaparHtml(p.descripcion)}</div>
           </div>
           <div class="text-right font-mono-ve shrink-0">
-            <div class="text-xs font-extrabold text-slate-950">${p.cantidad} und • $${formatearMilesComa(p.ventaUsd)}</div>
+            <div class="text-xs font-extrabold text-slate-950">${p.cantidad} und • ${formatearMilesComa(p.ventaUsd)} USDT</div>
             <div class="text-[10px] font-bold text-slate-500">
-              Costo: $${formatearMilesComa(p.costoUsd)} • <span class="text-emerald-700">Gan: +$${formatearMilesComa(p.gananciaUsd)}</span>
+              Costo: ${formatearMilesComa(p.costoUsd)} • <span class="text-emerald-700">Gan: +${formatearMilesComa(p.gananciaUsd)} USDT</span>
             </div>
           </div>
         </div>
