@@ -71,6 +71,11 @@ function esMetodoBancoBs(metodo = "") {
   return m.includes("bs") && !m.includes("efectivo");
 }
 
+function esMetodoDirectoUsdt(metodo = "") {
+  const m = String(metodo || "").toLowerCase();
+  return m.includes("binance") || m.includes("usdt");
+}
+
 function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   const val = Math.max(0, Number(saldo || 0));
   if (!monedaDeuda || monedaDeuda === "USDT") return redondear2(val);
@@ -93,55 +98,76 @@ function esGastoCajaOperativa(g) {
   return true;
 }
 
-function convertirMovimientoAUsdtYBs(montoUsd, montoBsRaw, metodo, tasas, fallbackNota = null) {
-  const tBcv = Number(tasas.bcvActiva || fallbackNota?.tasaBcvUsada || 0);
-  const tUsdt = Number(tasas.usdtActiva || fallbackNota?.tasaUsdtUsada || 0);
-  const tEur = Number(tasas.eurActiva || fallbackNota?.tasaEurUsada || 0);
-  const usd = Number(montoUsd || 0);
-  const bsRaw = Number(montoBsRaw || 0);
+/**
+ * Calcula tanto el valor en USDT al momento del cobro (usdtAlCobro)
+ * como el valor revaluado a la última tasa USDT registrada (usdtCierre).
+ */
+function valorarMovimientoCobro(mov, tasasActuales, fallbackNota = null) {
+  const met = mov?.metodo || "Efectivo USD";
+  const tUsdtActual = Number(tasasActuales.usdtActiva || 0);
+  const tBcv = Number(tasasActuales.bcvActiva || fallbackNota?.tasaBcvUsada || 0);
+  const tEur = Number(tasasActuales.eurActiva || fallbackNota?.tasaEurUsada || 0);
 
-  if (esMetodoBs(metodo)) {
-    const modoBs = fallbackNota?.tasaBsModo || fallbackNota?.tarifaVentaModo || "BCV";
-    const tParaBs = modoBs === "EUR"
+  let bs = Number(mov?.montoBs || 0);
+  if (esMetodoBs(met) && bs <= 0) {
+    const mCanal = Number(mov?.montoCanal ?? mov?.montoUsd ?? 0);
+    const modoBs = mov?.tasaBsModo || fallbackNota?.tasaBsModo || fallbackNota?.tarifaVentaModo || "BCV";
+    const tRef = modoBs === "EUR"
       ? (tEur > 0 ? tEur : tBcv)
-      : (modoBs === "USDT" ? (tUsdt > 0 ? tUsdt : tBcv) : (tBcv > 0 ? tBcv : tUsdt));
-    const bs = bsRaw > 0 ? redondear2(bsRaw) : (tParaBs > 0 ? redondear2(usd * tParaBs) : 0);
-    const usdtDia = tUsdt > 0 && bs > 0
-      ? redondear2(bs / tUsdt)
-      : (tBcv > 0 && bs > 0 ? redondear2(bs / tBcv) : redondear2(usd));
-    return { usdtDia, bs };
+      : (modoBs === "USDT" ? (tUsdtActual > 0 ? tUsdtActual : tBcv) : (tBcv > 0 ? tBcv : tUsdtActual));
+    if (mCanal > 0 && tRef > 0) bs = redondear2(mCanal * tRef);
   }
 
-  if (esMetodoEur(metodo)) {
-    const bs = tEur > 0 ? redondear2(usd * tEur) : bsRaw;
-    const usdtDia = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(usd);
-    return { usdtDia, bs: 0 };
+  let usdtAlCobro = 0;
+  if (mov?.usdtAlCobro !== undefined && mov?.usdtAlCobro !== null && Number(mov.usdtAlCobro) >= 0) {
+    usdtAlCobro = redondear2(mov.usdtAlCobro);
+  } else if (esMetodoDirectoUsdt(met)) {
+    usdtAlCobro = redondear2(mov?.montoCanal ?? mov?.montoUsd ?? 0);
+  } else if (esMetodoBs(met)) {
+    const tCobro = Number(mov?.tasaUsdtAlCobro || tUsdtActual || 0);
+    usdtAlCobro = (bs > 0 && tCobro > 0)
+      ? redondear2(bs / tCobro)
+      : redondear2(mov?.montoCanal ?? mov?.montoUsd ?? 0);
+  } else {
+    usdtAlCobro = redondear2(mov?.montoCanal ?? mov?.montoUsd ?? 0);
   }
 
-  return { usdtDia: redondear2(usd), bs: 0 };
+  let usdtCierre = usdtAlCobro;
+  if (esMetodoBs(met)) {
+    usdtCierre = (bs > 0 && tUsdtActual > 0)
+      ? redondear2(bs / tUsdtActual)
+      : usdtAlCobro;
+  }
+
+  return {
+    usdtAlCobro,
+    usdtCierre,
+    bs: esMetodoBs(met) ? redondear2(bs) : 0
+  };
 }
 
-function calcularGastoUsdtYBs(g, tasas) {
-  const tBcv = Number(tasas.bcvActiva || g.tasaBcvUsada || 0);
-  const tUsdt = Number(tasas.usdtActiva || g.tasaUsdtUsada || 0);
-  const tEur = Number(tasas.eurActiva || g.tasaEurUsada || 0);
+function calcularGastoUsdtYBs(g, tasasActuales) {
+  const tBcv = Number(tasasActuales.bcvActiva || g.tasaBcvUsada || 0);
+  const tUsdt = Number(tasasActuales.usdtActiva || g.tasaUsdtUsada || 0);
+  const tEur = Number(tasasActuales.eurActiva || g.tasaEurUsada || 0);
   const met = g.metodo || "Efectivo USD";
   const mOrig = Number(g.montoOriginal ?? g.montoUsd ?? 0);
   const mBs = Number(g.montoBs || 0);
 
   if (esMetodoBs(met)) {
     const bs = mBs > 0 ? redondear2(mBs) : (mOrig > 0 ? redondear2(mOrig) : (tBcv > 0 ? redondear2(Number(g.montoUsd || 0) * tBcv) : 0));
-    const usdtDia = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
-    return { usdtDia, bs };
+    const usdtVal = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
+    return { usdtAlCobro: usdtVal, usdtCierre: usdtVal, bs };
   }
 
   if (esMetodoEur(met)) {
     const bs = mBs > 0 ? redondear2(mBs) : (tEur > 0 ? redondear2(mOrig * tEur) : 0);
-    const usdtDia = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
-    return { usdtDia, bs: 0 };
+    const usdtVal = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
+    return { usdtAlCobro: usdtVal, usdtCierre: usdtVal, bs: 0 };
   }
 
-  return { usdtDia: redondear2(Number(g.montoUsdt || g.montoUsd || mOrig || 0)), bs: 0 };
+  const usdtVal = redondear2(Number(g.montoUsdt || g.montoUsd || mOrig || 0));
+  return { usdtAlCobro: usdtVal, usdtCierre: usdtVal, bs: 0 };
 }
 
 function obtenerDatosSemanaCaracas() {
@@ -296,9 +322,9 @@ export async function mount(root, state) {
           <div id="kpiHoyNotas" class="text-[11px] font-semibold text-slate-500 mt-1">0 operaciones</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
-          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Cobrado Neto Hoy</div>
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Equiv. al Cierre Hoy</div>
           <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">0 USDT</div>
-          <div id="kpiHoyCobradoSub" class="text-[11px] font-semibold text-slate-500 mt-1">Ventas + abonos − salidas</div>
+          <div id="kpiHoyCobradoSub" class="text-[11px] font-semibold text-slate-500 mt-1">Al cobro: 0 USDT</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Ventas Semana</div>
@@ -589,8 +615,8 @@ export async function mount(root, state) {
     if (badgeGrafEl) badgeGrafEl.textContent = semana.rangoTexto;
 
     let hoyTotal = 0;
-    let hoyCobradoVentasUsdt = 0;
-    let hoyCobradoAbonosUsdt = 0;
+    let hoyCobradoAlCobroUsdt = 0;
+    let hoyCobradoCierreUsdt = 0;
     let hoyBancoBsNeto = 0;
     let hoyNotas = 0;
     let semanaTotal = 0;
@@ -630,16 +656,11 @@ export async function mount(root, state) {
         if (Array.isArray(n.pagos)) {
           for (const p of n.pagos) {
             if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
-            const conv = convertirMovimientoAUsdtYBs(p.montoUsd, p.montoBs, p.metodo, tasas, {
-              tasaBsModo: p.tasaBsModo,
-              tarifaVentaModo: n.tarifaVentaModo,
-              tasaBcvUsada: n.tasaBcvUsada,
-              tasaUsdtUsada: n.tasaUsdtUsada,
-              tasaEurUsada: n.tasaEurUsada
-            });
-            hoyCobradoVentasUsdt = redondear2(hoyCobradoVentasUsdt + conv.usdtDia);
+            const val = valorarMovimientoCobro(p, tasas, n);
+            hoyCobradoAlCobroUsdt = redondear2(hoyCobradoAlCobroUsdt + val.usdtAlCobro);
+            hoyCobradoCierreUsdt = redondear2(hoyCobradoCierreUsdt + val.usdtCierre);
             if (esMetodoBancoBs(p.metodo)) {
-              hoyBancoBsNeto = redondear2(hoyBancoBsNeto + conv.bs);
+              hoyBancoBsNeto = redondear2(hoyBancoBsNeto + val.bs);
             }
           }
         }
@@ -654,15 +675,16 @@ export async function mount(root, state) {
               ? Number(ab.montoUsdEquivalente)
               : Number(ab.montoUsd || 0);
             const totalAb = redondear2(montoEquiv + Number(ab.sobrepagoUsd || 0));
-            const convAb = convertirMovimientoAUsdtYBs(totalAb, ab.montoBs, ab.metodo, tasas, {
+            const valAb = valorarMovimientoCobro({ ...ab, montoUsd: totalAb }, tasas, {
               tarifaVentaModo: "BCV",
               tasaBcvUsada: ab.tasaBcvUsada,
               tasaUsdtUsada: ab.tasaUsdtUsada,
               tasaEurUsada: ab.tasaEurUsada
             });
-            hoyCobradoAbonosUsdt = redondear2(hoyCobradoAbonosUsdt + convAb.usdtDia);
+            hoyCobradoAlCobroUsdt = redondear2(hoyCobradoAlCobroUsdt + valAb.usdtAlCobro);
+            hoyCobradoCierreUsdt = redondear2(hoyCobradoCierreUsdt + valAb.usdtCierre);
             if (esMetodoBancoBs(ab.metodo)) {
-              hoyBancoBsNeto = redondear2(hoyBancoBsNeto + convAb.bs);
+              hoyBancoBsNeto = redondear2(hoyBancoBsNeto + valAb.bs);
             }
           }
         }
@@ -677,19 +699,24 @@ export async function mount(root, state) {
       }
     }
 
-    let hoyGastosCajaUsdt = 0;
+    let hoyGastosCajaAlCobro = 0;
+    let hoyGastosCajaCierre = 0;
     for (const g of gastos) {
       if (!esGastoCajaOperativa(g)) continue;
       const gFecha = String(g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : ""));
       if (gFecha !== semana.hoyIso) continue;
       const gConv = calcularGastoUsdtYBs(g, tasas);
-      hoyGastosCajaUsdt = redondear2(hoyGastosCajaUsdt + gConv.usdtDia);
+      hoyGastosCajaAlCobro = redondear2(hoyGastosCajaAlCobro + gConv.usdtAlCobro);
+      hoyGastosCajaCierre = redondear2(hoyGastosCajaCierre + gConv.usdtCierre);
       if (esMetodoBancoBs(g.metodo)) {
         hoyBancoBsNeto = redondear2(hoyBancoBsNeto - gConv.bs);
       }
     }
 
-    const hoyNetoCobradoUsdt = redondear2(hoyCobradoVentasUsdt + hoyCobradoAbonosUsdt - hoyGastosCajaUsdt);
+    const netoAlCobroUsdt = redondear2(hoyCobradoAlCobroUsdt - hoyGastosCajaAlCobro);
+    const netoCierreUsdt = redondear2(hoyCobradoCierreUsdt - hoyGastosCajaCierre);
+    const difTasaUsdt = redondear2(netoCierreUsdt - netoAlCobroUsdt);
+
     const diasActualizados = Array.from(mapaDias.values());
     const unidadesTotales = catalogo.reduce((acc, p) => acc + Math.max(0, Number(p.stockAlmacen || 0)), 0);
 
@@ -714,17 +741,16 @@ export async function mount(root, state) {
 
     root.querySelector("#kpiHoyTotal").textContent = fmtUsdt(hoyTotal);
     root.querySelector("#kpiHoyNotas").textContent = `${hoyNotas} operación(es) hoy`;
-    root.querySelector("#kpiHoyCobrado").textContent = fmtUsdt(hoyNetoCobradoUsdt);
+    root.querySelector("#kpiHoyCobrado").textContent = fmtUsdt(netoCierreUsdt);
 
-    if (Math.abs(hoyBancoBsNeto) > 0.01) {
-      root.querySelector("#kpiHoyCobradoSub").textContent = `Cuenta Bs. hoy: Bs. ${formatearMilesComa(hoyBancoBsNeto)}`;
-    } else if (hoyCobradoAbonosUsdt > 0.01) {
-      root.querySelector("#kpiHoyCobradoSub").textContent = `Ventas ${formatearMilesComa(hoyCobradoVentasUsdt)} + Abonos ${formatearMilesComa(hoyCobradoAbonosUsdt)}`;
-    } else if (hoyGastosCajaUsdt > 0.01) {
-      root.querySelector("#kpiHoyCobradoSub").textContent = `Salidas caja hoy: -${fmtUsdt(hoyGastosCajaUsdt)}`;
-    } else {
-      root.querySelector("#kpiHoyCobradoSub").textContent = "Ingreso neto efectivo del día";
+    const partesSub = [`Al cobro: ${fmtUsdt(netoAlCobroUsdt)}`];
+    if (Math.abs(difTasaUsdt) >= 0.01) {
+      partesSub.push(`Var. tasa: ${difTasaUsdt > 0 ? "+" : ""}${formatearMilesComa(difTasaUsdt)} USDT`);
     }
+    if (Math.abs(hoyBancoBsNeto) > 0.01) {
+      partesSub.push(`Cuenta Bs.: Bs. ${formatearMilesComa(hoyBancoBsNeto)}`);
+    }
+    root.querySelector("#kpiHoyCobradoSub").textContent = partesSub.join(" • ");
 
     root.querySelector("#kpiSemanaTotal").textContent = fmtUsdt(semanaTotal);
 
@@ -750,7 +776,6 @@ export async function mount(root, state) {
     if (btnRef) btnRef.disabled = true;
 
     try {
-      // Nunca forzamos descarga histórica de años en Inicio; usamos la ventana live de 4 meses + deudas activas
       const [catalogo, notas, gastos, cotizaciones] = await Promise.all([
         typeof state.obtenerCatalogo === "function"
           ? state.obtenerCatalogo({ forzar: forzarCatalogo })
