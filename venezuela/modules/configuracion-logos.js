@@ -1,5 +1,11 @@
 // venezuela/modules/configuracion-logos.js
-import { getTenantRefs, setDoc, serverTimestamp } from "../core/db.js";
+import {
+  getTenantRefs,
+  getDocs,
+  setDoc,
+  serverTimestamp,
+  obtenerFechaLocalIso
+} from "../core/db.js";
 
 const TEMAS_PRO = [
   {
@@ -243,19 +249,71 @@ function aplicarTemaVisual(temaId) {
   `;
 }
 
-function leerPngComoBase64(file) {
+/**
+ * Optimiza un logo PNG/WEBP manteniendo el fondo transparente y garantizando
+ * que nunca sature el límite de 1 MB del documento de empresa en Firestore.
+ */
+function leerYOptimizarLogoPng(file) {
   return new Promise((resolve, reject) => {
     if (!file) return resolve("");
-    if (file.type !== "image/png" && !file.name.toLowerCase().endsWith(".png")) {
-      return reject(new Error("Selecciona un archivo en formato PNG."));
+    const nombre = String(file.name || "").toLowerCase();
+    const esCompatible =
+      file.type === "image/png" ||
+      file.type === "image/webp" ||
+      nombre.endsWith(".png") ||
+      nombre.endsWith(".webp");
+    if (!esCompatible) {
+      return reject(new Error("Selecciona un archivo en formato PNG (o WEBP con transparencia)."));
     }
-    if (file.size > 900 * 1024) {
-      return reject(new Error("El PNG supera los 900 KB; usa un PNG más liviano."));
+    if (file.size > 5 * 1024 * 1024) {
+      return reject(new Error("El archivo supera los 5 MB. Selecciona una imagen más ligera."));
     }
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("No se pudo leer el archivo PNG."));
-    reader.readAsDataURL(file);
+
+    const urlObj = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      try {
+        const renderizar = (maxW, maxH) => {
+          const origW = img.naturalWidth || img.width || maxW;
+          const origH = img.naturalHeight || img.height || maxH;
+          const ratio = Math.min(1, maxW / origW, maxH / origH);
+          const w = Math.max(1, Math.round(origW * ratio));
+          const h = Math.max(1, Math.round(origH * ratio));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL("image/png");
+        };
+
+        let dataUrl = renderizar(520, 240);
+        if (dataUrl.length > 180000) {
+          dataUrl = renderizar(360, 170);
+        }
+        if (dataUrl.length > 220000) {
+          dataUrl = renderizar(260, 130);
+        }
+        URL.revokeObjectURL(urlObj);
+
+        if (dataUrl.length > 260000) {
+          return reject(new Error("El logo sigue siendo demasiado pesado tras optimizar. Usa un PNG más simple."));
+        }
+        resolve(dataUrl);
+      } catch (err) {
+        URL.revokeObjectURL(urlObj);
+        reject(err);
+      }
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(urlObj);
+      reject(new Error("No se pudo procesar la imagen seleccionada."));
+    };
+
+    img.src = urlObj;
   });
 }
 
@@ -291,6 +349,8 @@ export async function mount(root, state) {
     state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
   let logoDocumento = state.empresa?.logoDocumentoBase64 || "";
   let edicionLocalPendiente = false;
+  let guardandoConfig = false;
+  let exportandoBackup = false;
 
   aplicarTemaVisual(temaGuardado);
 
@@ -303,7 +363,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Configuración y Personalización</h1>
           <p class="text-xs text-slate-500">
-            Elige el tema visual de tu tienda y carga los logos PNG en vivo para la plataforma y los documentos PDF.
+            Elige el tema visual de tu tienda, carga los logos PNG optimizados y descarga respaldos completos de tu base de datos.
           </p>
         </div>
         <button id="btnRestablecerTema" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -352,7 +412,8 @@ export async function mount(root, state) {
             </button>
           </div>
           <div id="boxPrevPlat" class="h-28 rounded-xl bg-slate-50 border border-dashed border-slate-300 flex items-center justify-center p-3"></div>
-          <input id="inpPngPlat" type="file" accept="image/png,.png" class="hidden" />
+          <p id="pesoLogoPlat" class="text-[10px] font-mono-ve font-bold text-slate-400"></p>
+          <input id="inpPngPlat" type="file" accept="image/png,image/webp,.png,.webp" class="hidden" />
           <button id="btnSubirPngPlat" type="button" class="w-full py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
             ↑ Subir PNG Logo Plataforma
           </button>
@@ -369,7 +430,7 @@ export async function mount(root, state) {
           </div>
           <div id="boxPrevDoc" class="h-28 rounded-xl bg-slate-50 border border-dashed border-slate-300 flex items-center justify-center p-3"></div>
           <p id="notaRespaldoDoc" class="text-[11px] text-slate-500"></p>
-          <input id="inpPngDoc" type="file" accept="image/png,.png" class="hidden" />
+          <input id="inpPngDoc" type="file" accept="image/png,image/webp,.png,.webp" class="hidden" />
           <button id="btnSubirPngDoc" type="button" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
             ↑ Subir PNG Logo Nota de Entrega / Cotización
           </button>
@@ -381,8 +442,27 @@ export async function mount(root, state) {
           Guardar Tema y Logos
         </button>
       </div>
+
+      <!-- Respaldo de Seguridad (Backup offline) -->
+      <div class="ve-card p-4 border-sky-200 bg-sky-50/40 flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-0.5 max-w-2xl">
+          <div class="text-xs font-extrabold text-sky-950">🛡️ Respaldo Completo de Seguridad (Backup)</div>
+          <p class="text-[11px] text-sky-900/80">
+            Descarga una copia completa en archivo <span class="font-mono-ve font-bold">.json</span> con todo tu inventario, clientes, proveedores, ventas históricas, gastos, cierres y cotizaciones.
+          </p>
+        </div>
+        <button id="btnDescargarBackup" type="button" class="px-4 py-2.5 rounded-xl bg-sky-900 hover:bg-sky-950 text-white text-xs font-extrabold cursor-pointer shrink-0">
+          ⬇ Descargar Respaldo (.json)
+        </button>
+      </div>
     </div>
   `;
+
+  function pesoKbTexto(dataUrl = "") {
+    if (!dataUrl || !dataUrl.startsWith("data:")) return "";
+    const kb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
+    return `Optimizado: ~${kb} KB (transparencia preservada)`;
+  }
 
   function marcarTemaUI() {
     if (!root.isConnected) return;
@@ -411,6 +491,7 @@ export async function mount(root, state) {
     boxPlat.innerHTML = logoPlataforma
       ? `<img id="prevLogoPlat" src="${logoPlataforma}" alt="Logo Plataforma" class="max-h-20 max-w-full object-contain" />`
       : `<span id="prevLogoPlat" class="text-xs font-bold text-slate-400">Sin PNG de plataforma</span>`;
+    root.querySelector("#pesoLogoPlat").textContent = pesoKbTexto(logoPlataforma);
 
     const logoEfectivoDoc = logoDocumento || logoPlataforma;
     const boxDoc = root.querySelector("#boxPrevDoc");
@@ -420,7 +501,7 @@ export async function mount(root, state) {
 
     const notaDoc = root.querySelector("#notaRespaldoDoc");
     if (logoDocumento) {
-      notaDoc.textContent = "Usando PNG propio para Notas de Entrega y Cotizaciones.";
+      notaDoc.textContent = `Usando PNG propio para PDF (${pesoKbTexto(logoDocumento) || "listo"}).`;
     } else if (logoPlataforma) {
       notaDoc.textContent = "Sin PNG propio de documento: se mostrará automáticamente el logo de la plataforma.";
     } else {
@@ -470,7 +551,7 @@ export async function mount(root, state) {
     e.target.value = "";
     if (!file) return;
     try {
-      logoPlataforma = await leerPngComoBase64(file);
+      logoPlataforma = await leerYOptimizarLogoPng(file);
       edicionLocalPendiente = true;
       renderVistasLogos();
     } catch (err) {
@@ -483,7 +564,7 @@ export async function mount(root, state) {
     e.target.value = "";
     if (!file) return;
     try {
-      logoDocumento = await leerPngComoBase64(file);
+      logoDocumento = await leerYOptimizarLogoPng(file);
       edicionLocalPendiente = true;
       renderVistasLogos();
     } catch (err) {
@@ -492,6 +573,14 @@ export async function mount(root, state) {
   });
 
   root.querySelector("#btnGuardarPersonalizacion").addEventListener("click", async () => {
+    if (guardandoConfig) return;
+
+    const tamTotalChars = String(logoPlataforma || "").length + String(logoDocumento || "").length;
+    if (tamTotalChars > 460000) {
+      return alert("Los dos logos juntos superan el límite seguro de almacenamiento. Quita uno o usa un PNG más liviano.");
+    }
+
+    guardandoConfig = true;
     const btn = root.querySelector("#btnGuardarPersonalizacion");
     btn.disabled = true;
     btn.textContent = "Guardando...";
@@ -501,13 +590,14 @@ export async function mount(root, state) {
       temaGuardado = temaSeleccionado;
       edicionLocalPendiente = false;
 
+      // Solo actualizamos tema y logos (merge:true) y limpiamos logoBase64 duplicado para ahorrar espacio en el doc de empresa
       await setDoc(
         refs.empresaRef,
         {
           temaVisual: temaSeleccionado,
           logoPlataformaBase64: logoPlataforma,
           logoDocumentoBase64: logoDocumento,
-          logoBase64: logoPlataforma,
+          logoBase64: "",
           actualizadoEn: serverTimestamp()
         },
         { merge: true }
@@ -515,10 +605,9 @@ export async function mount(root, state) {
 
       if (state.empresa) {
         state.empresa.temaVisual = temaSeleccionado;
-        state.empresa.temaColor = temaSeleccionado;
         state.empresa.logoPlataformaBase64 = logoPlataforma;
         state.empresa.logoDocumentoBase64 = logoDocumento;
-        state.empresa.logoBase64 = logoPlataforma;
+        state.empresa.logoBase64 = "";
       }
 
       aplicarTemaVisual(temaSeleccionado);
@@ -526,13 +615,96 @@ export async function mount(root, state) {
       marcarTemaUI();
       renderVistasLogos();
 
-      alert("Guardado: tema y logos actualizados correctamente.");
+      alert("✓ Guardado: tema y logos actualizados correctamente.");
     } catch (err) {
       alert("Error guardando configuración: " + err.message);
     } finally {
+      guardandoConfig = false;
       if (root.isConnected) {
         btn.disabled = false;
         btn.textContent = "Guardar Tema y Logos";
+      }
+    }
+  });
+
+  root.querySelector("#btnDescargarBackup").addEventListener("click", async () => {
+    if (exportandoBackup) return;
+    exportandoBackup = true;
+    const btn = root.querySelector("#btnDescargarBackup");
+    btn.disabled = true;
+    btn.textContent = "Generando respaldo...";
+
+    try {
+      const leerCol = async (colRef) => {
+        const snap = await getDocs(colRef);
+        return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      };
+
+      const [catalogo, clientes, proveedores, cotizaciones, notasEntrega, gastosCaja, cierresCaja] = await Promise.all([
+        leerCol(refs.catalogo()),
+        leerCol(refs.clientes()),
+        leerCol(refs.proveedores()),
+        leerCol(refs.cotizaciones()),
+        typeof state.buscarHistoricoNube === "function"
+          ? state.buscarHistoricoNube("notasEntrega", { desdeTs: 0, hastaTs: 0, forzar: true })
+          : leerCol(refs.notasEntrega()),
+        typeof state.buscarHistoricoNube === "function"
+          ? state.buscarHistoricoNube("gastosCaja", { desdeTs: 0, hastaTs: 0, forzar: true })
+          : leerCol(refs.gastosCaja()),
+        typeof state.buscarHistoricoNube === "function"
+          ? state.buscarHistoricoNube("cierresCaja", { desdeTs: 0, hastaTs: 0, forzar: true })
+          : leerCol(refs.cierresCaja())
+      ]);
+
+      const fechaIso = obtenerFechaLocalIso();
+      const respaldo = {
+        generadoEnIso: fechaIso,
+        generadoTs: Date.now(),
+        tenantId: state.sesion.tenantId,
+        empresa: {
+          nombre: state.empresa?.nombre || state.sesion?.nombreEmpresa || "",
+          rif: state.empresa?.rif || "",
+          correlativos: state.empresa?.correlativos || {},
+          categoriasGasto: state.empresa?.categoriasGasto || [],
+          ubicacionesAlmacen: state.empresa?.ubicacionesAlmacen || [],
+          configFiltrosCatalogo: state.empresa?.configFiltrosCatalogo || null
+        },
+        resumen: {
+          productos: catalogo.length,
+          clientes: clientes.length,
+          proveedores: proveedores.length,
+          cotizaciones: cotizaciones.length,
+          notasEntrega: notasEntrega.length,
+          gastosCaja: gastosCaja.length,
+          cierresCaja: cierresCaja.length
+        },
+        datos: {
+          catalogo,
+          clientes,
+          proveedores,
+          cotizaciones,
+          notasEntrega,
+          gastosCaja,
+          cierresCaja
+        }
+      };
+
+      const blob = new Blob([JSON.stringify(respaldo, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Respaldo_NEXUS_${state.sesion.tenantId}_${fechaIso}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (err) {
+      alert("No se pudo generar el respaldo: " + err.message);
+    } finally {
+      exportandoBackup = false;
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "⬇ Descargar Respaldo (.json)";
       }
     }
   });
