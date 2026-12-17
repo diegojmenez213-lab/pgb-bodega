@@ -157,7 +157,6 @@ function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
       usdtAlCobro = redondear2(montoUsdDoc > 0 ? montoUsdDoc : montoCanalDoc);
     }
   } else {
-    // Divisa / Zelle / Efectivo USD: mismo monto en USDT
     usdtAlCobro = redondear2(montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc);
   }
 
@@ -457,7 +456,7 @@ export async function mount(root, state) {
 
     let totalGastosCajaOpAlCobro = 0;
     let totalGastosCajaOpCierre = 0;
-    let totalGastosExternosUsdt = 0;
+    let totalGastosExternos = 0;
     let cantidadGastosCajaOp = 0;
     let cantidadGastosExternos = 0;
 
@@ -494,7 +493,7 @@ export async function mount(root, state) {
           fechaHoraTxt: g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso)
         });
       } else {
-        totalGastosExternosUsdt = redondear2(totalGastosExternosUsdt + gAlCobro);
+        totalGastosExternos = redondear2(totalGastosExternos + gAlCobro);
         cantidadGastosExternos += 1;
       }
     }
@@ -525,7 +524,7 @@ export async function mount(root, state) {
       totalGastosUsd: totalGastosCajaOpAlCobro,
       totalGastosCierreUsdt: totalGastosCajaOpCierre,
       cantidadGastos: cantidadGastosCajaOp,
-      totalGastosExternosUsd,
+      totalGastosExternos,
       cantidadGastosExternos,
       netoAlCobroUsdt,
       netoCierreUsdt,
@@ -630,7 +629,7 @@ export async function mount(root, state) {
     const varSigno = arq.variacionTotalUsdt > 0 ? "+" : "";
     root.querySelector("#ccNetoBs").textContent = `Bs. ${formatearMilesComa(arq.totalNetoBs)} • Var.: ${varSigno}${formatearMilesComa(arq.variacionTotalUsdt)} USDT`;
 
-    root.querySelector("#ccGastosExternosUsd").textContent = `${formatearMilesComa(arq.totalGastosExternosUsd)} USDT`;
+    root.querySelector("#ccGastosExternosUsd").textContent = `${formatearMilesComa(arq.totalGastosExternos)} USDT`;
     root.querySelector("#ccGastosExternosCount").textContent = `${arq.cantidadGastosExternos} mov. externo(s)`;
 
     root.querySelector("#lblTasaCierreRef").textContent = arq.tUsdtActual > 0
@@ -725,7 +724,7 @@ export async function mount(root, state) {
         totalAbonosCierreUsdt: arq.totalAbonosCierreUsdt,
         totalGastosUsd: arq.totalGastosUsd,
         totalGastosCierreUsdt: arq.totalGastosCierreUsdt,
-        totalGastosExternosUsd: arq.totalGastosExternosUsd,
+        totalGastosExternosUsd: arq.totalGastosExternos,
         netoCajaUsd: arq.netoAlCobroUsdt,
         netoAlCobroUsdt: arq.netoAlCobroUsdt,
         netoCierreUsdt: arq.netoCierreUsdt,
@@ -799,19 +798,31 @@ export async function mount(root, state) {
     : null;
 
   async function cargarDatos(forzar = false) {
-    const [listaNotas, listaGastos] = await Promise.all([
-      typeof state.obtenerNotas === "function"
-        ? state.obtenerNotas({ forzar })
-        : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      typeof state.obtenerGastos === "function"
-        ? state.obtenerGastos({ forzar })
-        : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
-    ]);
-    if (!root.isConnected) return;
-    aplicarListasLive(listaNotas, listaGastos);
+    try {
+      const [listaNotas, listaGastos] = await Promise.all([
+        typeof state.obtenerNotas === "function"
+          ? state.obtenerNotas({ forzar })
+          : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        typeof state.obtenerGastos === "function"
+          ? state.obtenerGastos({ forzar })
+          : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+      ]);
+      if (!root.isConnected) return;
+      aplicarListasLive(listaNotas, listaGastos);
+    } catch (err) {
+      if (!root.isConnected) return;
+      throw err;
+    }
   }
 
-  root.querySelector("#btnRecargarCierre").addEventListener("click", () => cargarDatos(true));
+  root.querySelector("#btnRecargarCierre").addEventListener("click", async () => {
+    try {
+      await cargarDatos(true);
+    } catch (err) {
+      alert("No se pudo sincronizar Cierre de Caja: " + (err?.message || err));
+    }
+  });
+
   await cargarDatos(false);
 
   return () => {
