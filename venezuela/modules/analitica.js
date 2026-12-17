@@ -80,10 +80,41 @@ function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   return Number(val.toFixed(2));
 }
 
+function convertirFavorClienteAUsdt(cli = {}, tasas = {}) {
+  const monto = Math.max(0, Number(cli?.saldoAFavorUsd || 0));
+  if (monto <= 0.01) return 0;
+  const modo = String(cli?.saldoFavorTasaModo || "").toUpperCase();
+  const met = String(cli?.saldoFavorMetodo || "").toLowerCase();
+  const esUsdt = modo === "USDT" || (!modo && (met.includes("usdt") || met.includes("binance") || met.includes("zelle") || met.includes("efectivo usd")));
+  if (esUsdt) return Number(monto.toFixed(2));
+
+  const tBcv = Number(tasas.bcvActiva || 0);
+  const tEur = Number(tasas.eurActiva || 0);
+  const tUsdt = Number(tasas.usdtActiva || 0);
+  const esEur = modo === "EUR" || (!modo && met.includes("eur"));
+  const tasaOrig = esEur ? (tEur > 0 ? tEur : tBcv) : (tBcv > 0 ? tBcv : tUsdt);
+  if (tasaOrig > 0 && tUsdt > 0) {
+    return Number(((monto * tasaOrig) / tUsdt).toFixed(2));
+  }
+  return Number(monto.toFixed(2));
+}
+
 function esGastoCajaOperativa(g) {
   if (!g) return true;
   if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
   return true;
+}
+
+function esGastoFuncionalEntrega(g) {
+  const catId = String(g?.categoriaId || "").toLowerCase();
+  const catNom = String(g?.categoriaNombre || "").toLowerCase();
+  return (
+    catId === "delivery" ||
+    catId === "gasolina_moto" ||
+    catId === "gasolina_delivery" ||
+    catNom.includes("delivery") ||
+    catNom.includes("gasolina")
+  );
 }
 
 function diasEntre(inicioTs, finTs) {
@@ -216,7 +247,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Comparativa en vivo de ventas, inversión (costo), gastos operativos y ganancia neta real.
+            Comparativa en vivo de ventas, inversión (costo), gastos funcionales/directos, saldo a favor y ganancia neta real.
           </p>
         </div>
         <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -278,17 +309,21 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Desglose de Gastos Operativos del Período -->
-      <div id="panelGastosOperativosAnalitica" class="hidden ve-card p-4 border-amber-200 bg-amber-50/35 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      <!-- Desglose Ordenado de Gastos Funcionales, Gastos Directos y Saldo a Favor -->
+      <div id="panelGastosOperativosAnalitica" class="hidden ve-card p-4 border-amber-200 bg-amber-50/35 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-2 border-b border-amber-200/80 pb-2.5">
+          <div class="space-y-1">
             <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-950">
-              Gastos Operativos Descontados en el Período
+              Detalle de Gastos y Saldo a Favor del Período
             </h2>
-            <p id="subOrigenGastosAnalitica" class="text-[11px] font-bold text-slate-700 mt-0.5"></p>
-            <p id="subBalanceDeliveryGasolina" class="text-[11px] font-semibold text-slate-600 mt-0.5"></p>
+            <p id="subOrigenGastosAnalitica" class="text-[11px] font-bold text-slate-700"></p>
+            <p id="subBalanceDeliveryGasolina" class="text-[11px] font-semibold text-slate-700"></p>
+            <p id="subSaldoFavorAnalitica" class="text-[11px] font-semibold text-emerald-900"></p>
           </div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-$0</div>
+          <div class="text-right font-mono-ve shrink-0">
+            <div class="text-[10px] font-extrabold uppercase text-slate-500">Total Salidas</div>
+            <div class="text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-$0</div>
+          </div>
         </div>
         <div id="gridCategoriasGastosAnalitica" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
       </div>
@@ -401,6 +436,7 @@ export async function mount(root, state) {
   let chartInstance = null;
   let todasNotas = [];
   let todosGastos = [];
+  let todosClientes = [];
   let mapaMetaPorProdId = new Map();
   let mapaMetaPorCodigo = new Map();
   let listaProveedoresDisponibles = [];
@@ -772,6 +808,7 @@ export async function mount(root, state) {
     const totalEnviosCobrados = Number(notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0).toFixed(2));
     const totalInversion = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
     const utilidadBruta = Number(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0).toFixed(2));
+
     const totalGastosOperativos = Number(gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2));
     const totalGastosCajaOp = Number(
       gastosRango.filter(esGastoCajaOperativa).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
@@ -779,7 +816,21 @@ export async function mount(root, state) {
     const totalGastosCapExt = Number(
       gastosRango.filter((g) => !esGastoCajaOperativa(g)).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
     );
-    const gananciaNetaReal = Number((utilidadBruta + totalEnviosCobrados - totalGastosOperativos).toFixed(2));
+
+    const gastoFuncionalEntrega = Number(
+      gastosRango.filter(esGastoFuncionalEntrega).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
+    );
+    const gastoDirectoPuro = Number(
+      gastosRango.filter((g) => !esGastoFuncionalEntrega(g)).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
+    );
+
+    const saldoFavorClientesUsdt = Number(
+      todosClientes.reduce((acc, c) => acc + convertirFavorClienteAUsdt(c, tasas), 0).toFixed(2)
+    );
+
+    const gananciaNetaReal = Number(
+      (utilidadBruta + totalEnviosCobrados - totalGastosOperativos - saldoFavorClientesUsdt).toFixed(2)
+    );
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
     const margenNetoPct = totalVendido > 0 ? (gananciaNetaReal / totalVendido) * 100 : 0;
 
@@ -798,7 +849,7 @@ export async function mount(root, state) {
     root.querySelector("#kpiNotasCount").textContent = `${notasRango.length} nota(s) • ${totalUnidades} und`;
     root.querySelector("#kpiInversionUsd").textContent = `$${formatearMilesComa(totalInversion)}`;
     root.querySelector("#kpiGastosSubKpi").textContent = totalGastosOperativos > 0.005
-      ? `Gastos totales: -$${formatearMilesComa(totalGastosOperativos)}`
+      ? `Funcionales: $${formatearMilesComa(gastoFuncionalEntrega)} • Directos: $${formatearMilesComa(gastoDirectoPuro)}`
       : "Costo mercancía vendida";
 
     const cardGanancia = root.querySelector("#cardGananciaNeta");
@@ -812,66 +863,67 @@ export async function mount(root, state) {
       kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
     }
 
-    if (totalGastosOperativos > 0.005 || totalEnviosCobrados > 0.005) {
-      const partesDet = [`Merc. $${formatearMilesComa(utilidadBruta)}`];
-      if (totalEnviosCobrados > 0.005) partesDet.push(`+ Envíos $${formatearMilesComa(totalEnviosCobrados)}`);
-      if (totalGastosOperativos > 0.005) partesDet.push(`− Gastos $${formatearMilesComa(totalGastosOperativos)}`);
-      root.querySelector("#kpiGananciaDetalle").textContent = partesDet.join(" ");
-    } else {
-      root.querySelector("#kpiGananciaDetalle").textContent = "Utilidad real del rango";
-    }
+    const partesDet = [`Merc. $${formatearMilesComa(utilidadBruta)}`];
+    if (totalEnviosCobrados > 0.005) partesDet.push(`+ Envíos $${formatearMilesComa(totalEnviosCobrados)}`);
+    if (totalGastosOperativos > 0.005) partesDet.push(`− Gastos $${formatearMilesComa(totalGastosOperativos)}`);
+    if (saldoFavorClientesUsdt > 0.005) partesDet.push(`− Saldo a favor $${formatearMilesComa(saldoFavorClientesUsdt)}`);
+    root.querySelector("#kpiGananciaDetalle").textContent = partesDet.join(" ");
 
     root.querySelector("#kpiMargenPct").textContent = `${formatearMilesComa(margenNetoPct)}%`;
     root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: ${formatearMilesComa(carteraActivaUsdt)} USDT`;
 
     const panelGastosOp = root.querySelector("#panelGastosOperativosAnalitica");
-    if (gastosRango.length > 0) {
+    if (gastosRango.length > 0 || saldoFavorClientesUsdt > 0.005) {
       panelGastosOp.classList.remove("hidden");
       root.querySelector("#totalGastosAnaliticaBadge").textContent = `-$${formatearMilesComa(totalGastosOperativos)}`;
 
       const subOrigenEl = root.querySelector("#subOrigenGastosAnalitica");
       if (subOrigenEl) {
         subOrigenEl.innerHTML =
-          `Caja Operativa: <strong class="text-rose-700">-$${formatearMilesComa(totalGastosCajaOp)}</strong>` +
+          `Gastos Directos (Bolsas / otros): <strong class="text-rose-700">-$${formatearMilesComa(gastoDirectoPuro)}</strong> • ` +
+          `Gastos Funcionales (Delivery/Gasolina): <strong class="text-amber-900">-$${formatearMilesComa(gastoFuncionalEntrega)}</strong>` +
           (totalGastosCapExt > 0.005
-            ? ` • Capital Externo: <strong class="text-indigo-800">-$${formatearMilesComa(totalGastosCapExt)}</strong>`
-            : "");
+            ? ` • Capital Externo: <strong class="text-indigo-800">$${formatearMilesComa(totalGastosCapExt)}</strong>`
+            : ` (Caja Op.: $${formatearMilesComa(totalGastosCajaOp)})`);
+      }
+
+      const subBalanceEl = root.querySelector("#subBalanceDeliveryGasolina");
+      if (totalEnviosCobrados > 0.005 || gastoFuncionalEntrega > 0.005) {
+        const difLogistica = Number((totalEnviosCobrados - gastoFuncionalEntrega).toFixed(2));
+        const difTxt = `${difLogistica >= 0 ? "+" : "-"}$${formatearMilesComa(Math.abs(difLogistica))}`;
+        const difCls = difLogistica >= 0 ? "text-emerald-700" : "text-rose-700";
+        subBalanceEl.innerHTML = `Cobrado por envíos: <strong>$${formatearMilesComa(totalEnviosCobrados)}</strong> vs. Gasto funcional Delivery/Gasolina: <strong>$${formatearMilesComa(gastoFuncionalEntrega)}</strong> • Balance: <strong class="${difCls}">${difTxt}</strong>`;
+      } else {
+        subBalanceEl.textContent = `${gastosRango.length} movimiento(s) de gasto en ${rangoInfo.etiqueta}`;
+      }
+
+      const subFavorEl = root.querySelector("#subSaldoFavorAnalitica");
+      if (subFavorEl) {
+        subFavorEl.innerHTML = saldoFavorClientesUsdt > 0.005
+          ? `Saldo a favor de clientes descontado de la ganancia neta: <strong>-$${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong>`
+          : `Saldo a favor de clientes descontado de la ganancia neta: <strong>$0</strong>`;
       }
 
       const porCategoria = new Map();
-      let gastoGasolinaDelivery = 0;
-
       for (const g of gastosRango) {
-        const catId = String(g.categoriaId || "otros").toLowerCase();
         const catLabel = g.categoriaNombre || "🔧 Otros Gastos";
         const monto = Number(g.montoUsd || 0);
-        if (catId === "delivery" || catId === "gasolina_moto" || catId === "gasolina_delivery") {
-          gastoGasolinaDelivery += monto;
-        }
-        const rec = porCategoria.get(catLabel) || { label: catLabel, total: 0, count: 0 };
+        const funcional = esGastoFuncionalEntrega(g);
+        const rec = porCategoria.get(catLabel) || { label: catLabel, total: 0, count: 0, funcional };
         rec.total = Number((rec.total + monto).toFixed(2));
         rec.count += 1;
         porCategoria.set(catLabel, rec);
       }
 
-      const subBalanceEl = root.querySelector("#subBalanceDeliveryGasolina");
-      if (totalEnviosCobrados > 0.005 || gastoGasolinaDelivery > 0.005) {
-        const difLogistica = Number((totalEnviosCobrados - gastoGasolinaDelivery).toFixed(2));
-        const difTxt = `${difLogistica >= 0 ? "+" : "-"}$${formatearMilesComa(Math.abs(difLogistica))}`;
-        const difCls = difLogistica >= 0 ? "text-emerald-700" : "text-rose-700";
-        subBalanceEl.innerHTML = `Envíos cobrados: <strong>$${formatearMilesComa(totalEnviosCobrados)}</strong> vs. Delivery/Gasolina: <strong>$${formatearMilesComa(gastoGasolinaDelivery)}</strong> • Balance: <strong class="${difCls}">${difTxt}</strong>`;
-      } else {
-        subBalanceEl.textContent = `${gastosRango.length} salida(s) registrada(s) en ${rangoInfo.etiqueta}`;
-      }
-
       const catsOrdenadas = Array.from(porCategoria.values()).sort((a, b) => b.total - a.total);
       root.querySelector("#gridCategoriasGastosAnalitica").innerHTML = catsOrdenadas.map((c) => {
         const pct = totalGastosOperativos > 0 ? Math.round((c.total / totalGastosOperativos) * 100) : 0;
+        const tipoTag = c.funcional ? "Funcional (Entrega)" : "Directo / Puro";
         return `
           <div class="p-2.5 rounded-xl bg-white border border-amber-200 flex items-center justify-between gap-2 text-xs">
             <div class="min-w-0">
               <div class="font-extrabold text-slate-900 truncate">${escaparHtml(c.label)}</div>
-              <div class="text-[10px] font-bold text-slate-500">${c.count} mov. • ${pct}% del gasto</div>
+              <div class="text-[10px] font-bold text-slate-500">${tipoTag} • ${c.count} mov. • ${pct}%</div>
             </div>
             <div class="font-mono-ve text-xs font-extrabold text-rose-700 shrink-0">-$${formatearMilesComa(c.total)}</div>
           </div>
@@ -1099,34 +1151,27 @@ export async function mount(root, state) {
           }
         }
 
-        const sumGReal = Number((sumGBruta + sumEnvios - sumGasOp).toFixed(2));
+        const sumGReal = Number((sumGBruta + sumEnvios - sumGasOp - saldoFavorClientesUsdt).toFixed(2));
         const retornoNum = sumC > 0 ? (sumGBruta / sumC) * 100 : 0;
-        if (sumGasOp > 0.005 || sumEnvios > 0.005) {
-          const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${formatearMilesComa(sumEnvios)}</strong> en envíos cobrados` : "";
-          const txtGas = sumGasOp > 0.005 ? ` − <strong>$${formatearMilesComa(sumGasOp)}</strong> en gastos` : "";
-          insightEl.innerHTML = `Utilidad de mercancía: <strong>$${formatearMilesComa(sumGBruta)}</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas} = <strong>ganancia neta real de ${sumGReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(sumGReal))}</strong>.`;
-        } else {
-          insightEl.innerHTML = `De cada <strong>$100</strong> invertidos en mercancía se generaron <strong>$${formatearMilesComa(100 + retornoNum)}</strong> en ventas (retorno sobre costo: <strong>+${formatearMilesComa(retornoNum)}%</strong>).`;
-        }
+        const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${formatearMilesComa(sumEnvios)}</strong> envíos` : "";
+        const txtGas = sumGasOp > 0.005 ? ` − <strong>$${formatearMilesComa(sumGasOp)}</strong> gastos` : "";
+        const txtFav = saldoFavorClientesUsdt > 0.005 ? ` − <strong>$${formatearMilesComa(saldoFavorClientesUsdt)}</strong> saldo a favor` : "";
+        insightEl.innerHTML = `Utilidad mercancía: <strong>$${formatearMilesComa(sumGBruta)}</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas}${txtFav} = <strong>ganancia neta real de ${sumGReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(sumGReal))}</strong>.`;
 
         if (tipoChart === "bar") {
-          if (sumGasOp > 0.005) {
-            labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Gastos ($)", "Ganancia Neta ($)"];
-            datasetsChart = [{
-              label: "Totales USD",
-              data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGasOp.toFixed(2)), sumGReal],
-              backgroundColor: ["#0f172a", "#0284c7", "#d97706", "#059669"],
-              borderRadius: 10
-            }];
-          } else {
-            labelsChart = ["Ventas ($)", "Inversión / Costo ($)", "Ganancia Neta ($)"];
-            datasetsChart = [{
-              label: "Totales USD",
-              data: [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), sumGReal],
-              backgroundColor: ["#0f172a", "#0284c7", "#059669"],
-              borderRadius: 10
-            }];
-          }
+          labelsChart = sumGasOp > 0.005
+            ? ["Ventas ($)", "Inversión / Costo ($)", "Gastos ($)", "Ganancia Neta ($)"]
+            : ["Ventas ($)", "Inversión / Costo ($)", "Ganancia Neta ($)"];
+          datasetsChart = [{
+            label: "Totales USD",
+            data: sumGasOp > 0.005
+              ? [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGasOp.toFixed(2)), sumGReal]
+              : [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), sumGReal],
+            backgroundColor: sumGasOp > 0.005
+              ? ["#0f172a", "#0284c7", "#d97706", "#059669"]
+              : ["#0f172a", "#0284c7", "#059669"],
+            borderRadius: 10
+          }];
         } else {
           labelsChart = bucketLabels;
           datasetsChart = [
@@ -1180,18 +1225,28 @@ export async function mount(root, state) {
 
       if (hayDatosParaChart) {
         const esUnidades = modoComparacion !== "evolucion" && metricaActiva === "unidades";
+        const datasetsFinales = tipoChart === "line"
+          ? datasetsChart.map((ds) => ({
+              ...ds,
+              borderWidth: 2.5,
+              pointRadius: 5,
+              pointHoverRadius: 7,
+              spanGaps: true
+            }))
+          : datasetsChart;
+
         chartInstance = new ChartLib(canvas, {
           type: tipoChart,
-          data: { labels: labelsChart, datasets: datasetsChart },
+          data: { labels: labelsChart, datasets: datasetsFinales },
           options: {
             responsive: true,
             maintainAspectRatio: false,
             interaction: { mode: "index", intersect: false },
             plugins: {
               legend: {
-                display: datasetsChart.length > 1,
+                display: tipoChart === "line",
                 position: "bottom",
-                labels: { boxWidth: 10, font: { size: 11, weight: "bold" } }
+                labels: { boxWidth: 12, font: { size: 11, weight: "bold" } }
               },
               tooltip: {
                 callbacks: {
@@ -1577,9 +1632,10 @@ export async function mount(root, state) {
   window.addEventListener("ve-tasa-changed", onTasaChanged);
 
   const unsubLive = typeof state.suscribir === "function"
-    ? state.suscribir(["notasEntrega", "gastosCaja", "catalogo", "proveedores"], async () => {
+    ? state.suscribir(["notasEntrega", "gastosCaja", "catalogo", "proveedores", "clientes"], async () => {
         if (!wrapEl.isConnected) return;
         indexarCatalogoMeta(state.live?.catalogo || [], state.live?.proveedores || []);
+        todosClientes = state.live?.clientes || todosClientes;
 
         const liveNotas = state.live?.notasEntrega || [];
         const liveGastos = state.live?.gastosCaja || [];
@@ -1604,16 +1660,20 @@ export async function mount(root, state) {
   async function cargarDatos(cargarTodo = false) {
     const hace90Dias = Date.now() - DIAS_90_MS;
 
-    const [listaCat, listaProv] = await Promise.all([
+    const [listaCat, listaProv, listaCli] = await Promise.all([
       typeof state.obtenerCatalogo === "function"
         ? state.obtenerCatalogo()
         : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
       typeof state.obtenerProveedores === "function"
         ? state.obtenerProveedores()
-        : getDocs(refs.proveedores()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+        : getDocs(refs.proveedores()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      typeof state.obtenerClientes === "function"
+        ? state.obtenerClientes()
+        : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
     ]);
 
     indexarCatalogoMeta(listaCat, listaProv);
+    todosClientes = Array.isArray(listaCli) ? listaCli : [];
 
     if (typeof state.obtenerNotas === "function" && typeof state.obtenerGastos === "function") {
       const [listaNotas, listaGastos] = await Promise.all([
