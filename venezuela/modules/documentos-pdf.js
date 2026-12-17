@@ -93,6 +93,7 @@ function obtenerLogoDocumento(empresa = {}) {
 
 function obtenerMonedaBaseTabla(monedas = ["USD", "BS"], tarifaVentaModo = "USDT") {
   if (tarifaVentaModo === "EUR") return "EUR";
+  if (tarifaVentaModo === "USDT") return "USDT";
   const lista = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
   if (lista.includes("USD")) return "USD";
   return lista[0] || "USD";
@@ -111,11 +112,24 @@ function formatearMontoEnMoneda(montoBase, moneda, tasas = {}, tarifaVentaModo =
   const eur = Number(tasas.eur || 0);
   const usdt = Number(tasas.usdt || 0);
 
+  if (tarifaVentaModo === "USDT") {
+    if (moneda === "USDT" || moneda === "USD") return `$${fmtNum(val)}`;
+    if (moneda === "BS") {
+      const tBs = usdt > 0 ? usdt : bcv;
+      return tBs > 0 ? `Bs. ${fmtNum(val * tBs)}` : "Bs. --";
+    }
+    if (moneda === "EUR") {
+      const bsRef = usdt > 0 ? val * usdt : (bcv > 0 ? val * bcv : 0);
+      return eur > 0 && bsRef > 0 ? `€ ${fmtNum(bsRef / eur)}` : "€ --";
+    }
+    return `$${fmtNum(val)}`;
+  }
+
   if (tarifaVentaModo === "EUR") {
     if (moneda === "EUR") return `€ ${fmtNum(val)}`;
     if (moneda === "BS") return eur > 0 ? `Bs. ${fmtNum(val * eur)}` : "Bs. --";
     if (moneda === "USD") return bcv > 0 && eur > 0 ? `$${fmtNum((val * eur) / bcv)}` : `$${fmtNum(val)}`;
-    if (moneda === "USDT") return usdt > 0 && eur > 0 ? `${fmtNum((val * eur) / usdt)} USDT` : `${fmtNum(val)} USDT`;
+    if (moneda === "USDT") return usdt > 0 && eur > 0 ? `${fmtNum((val * eur) / usdt)} USDT` : `$${fmtNum(val)}`;
     return `€ ${fmtNum(val)}`;
   }
 
@@ -124,7 +138,7 @@ function formatearMontoEnMoneda(montoBase, moneda, tasas = {}, tarifaVentaModo =
   }
   if (moneda === "USDT") {
     const conv = bcv > 0 && usdt > 0 ? (val * bcv) / usdt : val;
-    return `${fmtNum(conv)} USDT`;
+    return `$${fmtNum(conv)}`;
   }
   if (moneda === "EUR") {
     return bcv > 0 && eur > 0 ? `€ ${fmtNum((val * bcv) / eur)}` : "€ --";
@@ -151,35 +165,32 @@ function construirFilasTotales(
     (tasas.modoTasaBCV === "manana" ? (tasas.etiquetaProxima || "BCV Mañana") : "BCV")
   );
   const listaMonedas = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
-  const monedaBase = obtenerMonedaBaseTabla(listaMonedas, tarifaVentaModo);
   const filas = [];
 
-  if (envioVal > 0.005) {
-    const lblEnvio = envio?.tipo === "delivery"
-      ? "Delivery Local"
-      : `Flete ${escaparHtml(envio?.agencia || "Envío")}`;
+  if (tarifaVentaModo === "EUR") {
     filas.push(`
       <tr class="tot-sub">
-        <td>Subtotal Productos</td>
-        <td class="num">${formatearMontoEnMoneda(subProd, monedaBase, tasas, tarifaVentaModo)}</td>
-      </tr>
-      <tr class="tot-sub">
-        <td>${lblEnvio}</td>
-        <td class="num">+${formatearMontoEnMoneda(envioVal, monedaBase, tasas, tarifaVentaModo)}</td>
+        <td>Subtotal</td>
+        <td class="num">€ ${fmtNum(subProd)}</td>
       </tr>
     `);
-  }
-
-  let primeraPrincipal = true;
-
-  if (tarifaVentaModo === "EUR") {
+    if (envioVal > 0.005) {
+      const lblEnvio = envio?.tipo === "delivery"
+        ? "Método de entrega: Delivery"
+        : `Flete ${escaparHtml(envio?.agencia || "Envío")}`;
+      filas.push(`
+        <tr class="tot-sub">
+          <td>${lblEnvio}</td>
+          <td class="num">+€ ${fmtNum(envioVal)}</td>
+        </tr>
+      `);
+    }
     filas.push(`
       <tr class="tot-row tot-main">
         <td>TOTAL EUR ${eur > 0 ? `(BCV ${eur.toFixed(2)} Bs)` : ""}</td>
         <td class="num">€ ${fmtNum(base)}</td>
       </tr>
     `);
-    primeraPrincipal = false;
     if (listaMonedas.includes("BS")) {
       filas.push(`
         <tr class="tot-row">
@@ -191,6 +202,70 @@ function construirFilasTotales(
     return filas.join("");
   }
 
+  if (tarifaVentaModo === "USDT") {
+    filas.push(`
+      <tr class="tot-sub">
+        <td>Subtotal</td>
+        <td class="num">$${fmtNum(subProd)}</td>
+      </tr>
+    `);
+    if (envioVal > 0.005) {
+      const lblEnvio = envio?.tipo === "delivery"
+        ? "Método de entrega: Delivery"
+        : `Flete ${escaparHtml(envio?.agencia || "Envío")}`;
+      filas.push(`
+        <tr class="tot-sub">
+          <td>${lblEnvio}</td>
+          <td class="num">+$${fmtNum(envioVal)}</td>
+        </tr>
+      `);
+    }
+    filas.push(`
+      <tr class="tot-row tot-main">
+        <td>TOTAL USD (USDT)</td>
+        <td class="num">$${fmtNum(base)}</td>
+      </tr>
+    `);
+    if (listaMonedas.includes("BS")) {
+      const tBs = usdt > 0 ? usdt : bcv;
+      filas.push(`
+        <tr class="tot-row">
+          <td>TOTAL Bs. ${tBs > 0 ? `(USDT ${tBs.toFixed(2)})` : ""}</td>
+          <td class="num">${tBs > 0 ? `Bs. ${fmtNum(base * tBs)}` : "Bs. --"}</td>
+        </tr>
+      `);
+    }
+    if (listaMonedas.includes("EUR") && eur > 0) {
+      const bsRef = usdt > 0 ? base * usdt : (bcv > 0 ? base * bcv : 0);
+      filas.push(`
+        <tr class="tot-row">
+          <td>REF. EUR (BCV ${eur.toFixed(2)})</td>
+          <td class="num">${bsRef > 0 ? `€ ${fmtNum(bsRef / eur)}` : "€ --"}</td>
+        </tr>
+      `);
+    }
+    return filas.join("");
+  }
+
+  filas.push(`
+    <tr class="tot-sub">
+      <td>Subtotal</td>
+      <td class="num">$${fmtNum(subProd)}</td>
+    </tr>
+  `);
+  if (envioVal > 0.005) {
+    const lblEnvio = envio?.tipo === "delivery"
+      ? "Método de entrega: Delivery"
+      : `Flete ${escaparHtml(envio?.agencia || "Envío")}`;
+    filas.push(`
+      <tr class="tot-sub">
+        <td>${lblEnvio}</td>
+        <td class="num">+$${fmtNum(envioVal)}</td>
+      </tr>
+    `);
+  }
+
+  let primeraPrincipal = true;
   listaMonedas.forEach((mon) => {
     const clase = primeraPrincipal ? "tot-row tot-main" : "tot-row";
 
@@ -213,12 +288,10 @@ function construirFilasTotales(
       `);
     } else if (mon === "USDT") {
       primeraPrincipal = false;
-      const valUsdt = tarifaVentaModo === "USDT"
-        ? base
-        : (bcv > 0 && usdt > 0 ? (base * bcv) / usdt : base);
+      const valUsdt = bcv > 0 && usdt > 0 ? (base * bcv) / usdt : base;
       filas.push(`
         <tr class="${clase}">
-          <td>TOTAL USDT ${usdt > 0 ? `(Ref. ${usdt.toFixed(2)} Bs)` : ""}</td>
+          <td>REF. USDT ${usdt > 0 ? `(${usdt.toFixed(2)} Bs)` : ""}</td>
           <td class="num">${fmtNum(valUsdt)} USDT</td>
         </tr>
       `);
@@ -259,35 +332,53 @@ function etiquetaEstadoEnvio(envio = {}) {
   return "Por despachar";
 }
 
-function construirBloqueEnvioCarta(envio) {
-  if (!envio) return "";
+function construirFichaEntregaEjecutiva(envio) {
+  if (!envio) {
+    return `
+      <div class="ficha-box">
+        <div class="ficha-label">Método de Entrega</div>
+        <div class="ficha-valor">Retiro en tienda</div>
+        <div class="ficha-sub">Entrega directa en punto de venta</div>
+      </div>
+    `;
+  }
+
   const esNac = envio.tipo === "nacional";
-  const titulo = esNac
-    ? `Envío Nacional • ${escaparHtml(envio.agencia || "Agencia")}`
-    : "Delivery Local";
+  const metodoTxt = esNac
+    ? `Envío Nacional (${envio.agencia || "Agencia"})`
+    : "Delivery";
+  const direccionTxt = envio.destino || (esNac ? "Por confirmar oficina / destino" : "Dirección por confirmar");
   const recibe = [
     envio.destinatario || "",
     envio.cedulaDestinatario ? `(${envio.cedulaDestinatario})` : ""
   ].filter(Boolean).join(" ");
 
   return `
-    <div class="envio-box">
-      <div class="envio-header">
-        <span>${titulo}</span>
-        <span class="envio-estado">${escaparHtml(etiquetaEstadoEnvio(envio))}</span>
+    <div class="ficha-box ficha-entrega-destacada">
+      <div class="ficha-top-row">
+        <span class="ficha-label">Método de Entrega: <strong>${escaparHtml(metodoTxt)}</strong></span>
+        <span class="ficha-badge">${escaparHtml(etiquetaEstadoEnvio(envio))}</span>
       </div>
-      ${envio.destino ? `<div class="envio-line"><strong>Destino:</strong> ${escaparHtml(envio.destino)}</div>` : ""}
-      ${recibe ? `<div class="envio-line"><strong>Recibe:</strong> ${escaparHtml(recibe)}${envio.telefono ? ` • <strong>Telf:</strong> ${escaparHtml(envio.telefono)}` : ""}</div>` : ""}
-      <div class="envio-line">
+      <div class="ficha-dir-principal">
+        <span class="ficha-dir-lbl">Dirección / Destino de Entrega:</span>
+        <span>${escaparHtml(direccionTxt)}</span>
+      </div>
+      ${recibe || envio.telefono ? `
+        <div class="ficha-sub">
+          ${recibe ? `<strong>Recibe:</strong> ${escaparHtml(recibe)}` : ""}
+          ${envio.telefono ? `${recibe ? " • " : ""}<strong>Telf:</strong> ${escaparHtml(envio.telefono)}` : ""}
+        </div>
+      ` : ""}
+      <div class="ficha-sub">
         <strong>Flete:</strong> ${escaparHtml(etiquetaModalidadFlete(envio))}
-        ${esNac ? ` • <strong>N° Guía:</strong> <span class="envio-guia">${envio.guia ? escaparHtml(envio.guia) : "Pendiente por asignar"}</span>` : ""}
+        ${esNac ? ` • <strong>N° Guía:</strong> <span class="mono-ref">${envio.guia ? escaparHtml(envio.guia) : "Pendiente"}</span>` : ""}
       </div>
     </div>
   `;
 }
 
 function abrirVentanaImpresion(html, titulo) {
-  const win = window.open("", "_blank", "width=900,height=750");
+  const win = window.open("", "_blank", "width=960,height=800");
   if (!win) {
     alert("Permite las ventanas emergentes (pop-ups) para generar el PDF.");
     return;
@@ -356,7 +447,7 @@ export function imprimirDocumentoCarta({
   const monedaBase = obtenerMonedaBaseTabla(monedas, tarifaVentaModo);
   const simboloCol = etiquetaColumnaMoneda(monedaBase);
 
-  const filasItems = (items || []).map((it) => {
+  const filasItems = (items || []).map((it, idx) => {
     const cant = Number(it.cantidad || 1);
     const pUnit = Number(it.precioUsd || 0);
     const sub = cant * pUnit;
@@ -370,6 +461,7 @@ export function imprimirDocumentoCarta({
 
     return `
       <tr>
+        <td class="col-num-item">${idx + 1}</td>
         <td class="col-cod">${escaparHtml(it.codigo || "")}</td>
         <td class="col-desc">${escaparHtml(it.descripcion || "")}${origenTag}${varianteHtml}</td>
         <td class="num col-cant">${cant}</td>
@@ -379,7 +471,7 @@ export function imprimirDocumentoCarta({
     `;
   }).join("");
 
-  const envioHtml = construirBloqueEnvioCarta(envio);
+  const fichaEntregaHtml = construirFichaEntregaEjecutiva(envio);
 
   const pagosHtml = Array.isArray(pagos) && pagos.length
     ? `
@@ -409,71 +501,105 @@ export function imprimirDocumentoCarta({
       <style>
         @page {
           size: letter portrait;
-          margin: 12mm 14mm;
+          margin: 12mm 13mm;
         }
         * { box-sizing: border-box; }
         body {
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+          font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
           color: #0f172a;
           margin: 0;
           padding: 0;
           font-size: 12px;
-          line-height: 1.4;
+          line-height: 1.45;
           background: #ffffff;
         }
         .sheet {
           width: 100%;
-          max-width: 780px;
-          margin: 0 auto;
+          max-width: 100%;
+          min-height: 245mm;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
         }
         .header {
           display: flex;
           justify-content: space-between;
-          align-items: flex-start;
-          gap: 18px;
-          padding-bottom: 14px;
-          border-bottom: 2px solid #0f172a;
+          align-items: stretch;
+          gap: 20px;
+          padding-bottom: 16px;
+          border-bottom: 2.5px solid #0f172a;
         }
         .brand-col {
-          flex: 1;
+          flex: 1.25;
           min-width: 0;
+          display: flex;
+          gap: 14px;
+          align-items: flex-start;
         }
-        .logo-wrap {
-          margin-bottom: 8px;
+        .logo-slot {
+          width: 96px;
+          height: 76px;
+          border: 1px solid #cbd5e1;
+          border-radius: 10px;
+          background: #f8fafc;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+          overflow: hidden;
+          padding: 6px;
         }
         .logo-img {
-          display: block;
-          max-width: 240px;
-          max-height: 100px;
+          max-width: 100%;
+          max-height: 100%;
           width: auto;
           height: auto;
           object-fit: contain;
         }
-        .emp-name {
-          font-size: 16px;
+        .logo-placeholder {
+          font-size: 9px;
           font-weight: 800;
-          margin: 0 0 2px 0;
+          text-transform: uppercase;
+          letter-spacing: 0.6px;
+          color: #64748b;
+          text-align: center;
+          line-height: 1.25;
+        }
+        .emp-info {
+          min-width: 0;
+          flex: 1;
+        }
+        .emp-name {
+          font-size: 18px;
+          font-weight: 800;
+          letter-spacing: -0.2px;
+          margin: 0 0 3px 0;
           color: #0f172a;
         }
         .emp-meta {
           font-size: 11px;
           color: #334155;
-          margin: 0;
+          margin: 1px 0;
         }
         .doc-col {
-          text-align: right;
+          width: 245px;
           flex-shrink: 0;
-          min-width: 185px;
+          background: #f8fafc;
+          border: 1.5px solid #0f172a;
+          border-radius: 10px;
+          padding: 12px 14px;
+          text-align: right;
         }
         .doc-type {
-          font-size: 15px;
+          font-size: 13px;
           font-weight: 800;
-          letter-spacing: 0.4px;
+          letter-spacing: 0.8px;
           color: #0f172a;
           text-transform: uppercase;
         }
         .doc-folio {
-          font-size: 14px;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          font-size: 18px;
           font-weight: 800;
           color: #0f172a;
           margin-top: 3px;
@@ -481,46 +607,101 @@ export function imprimirDocumentoCarta({
         .doc-fecha {
           font-size: 11px;
           color: #475569;
-          margin-top: 4px;
+          margin-top: 5px;
+          font-weight: 600;
         }
         .badge-anulada {
           display: inline-block;
-          margin-top: 6px;
+          margin-top: 7px;
           padding: 2px 8px;
           border-radius: 4px;
           background: #fee2e2;
           color: #b91c1c;
           border: 1px solid #fca5a5;
-          font-size: 11px;
+          font-size: 10.5px;
           font-weight: 800;
           letter-spacing: 0.5px;
         }
-        .cliente-box {
-          margin-top: 12px;
-          padding: 9px 12px;
+        .meta-grid {
+          display: grid;
+          grid-template-columns: 1fr 1.15fr;
+          gap: 12px;
+          margin-top: 14px;
+        }
+        .ficha-box {
+          padding: 11px 14px;
           background: #f8fafc;
           border: 1px solid #cbd5e1;
-          border-radius: 8px;
+          border-radius: 10px;
+        }
+        .ficha-entrega-destacada {
+          background: #eff6ff;
+          border-color: #93c5fd;
+        }
+        .ficha-top-row {
           display: flex;
           justify-content: space-between;
-          gap: 12px;
-          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+          margin-bottom: 4px;
         }
-        .cliente-box div {
+        .ficha-label {
+          font-size: 10.5px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.4px;
+          color: #475569;
+        }
+        .ficha-badge {
+          font-size: 10px;
+          font-weight: 800;
+          text-transform: uppercase;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: #dbeafe;
+          color: #1e40af;
+        }
+        .ficha-valor {
+          font-size: 13px;
+          font-weight: 800;
+          color: #0f172a;
+          margin-top: 2px;
+        }
+        .ficha-dir-principal {
           font-size: 12px;
+          font-weight: 700;
+          color: #0f172a;
+          margin-top: 3px;
+        }
+        .ficha-dir-lbl {
+          color: #1e3a8a;
+          font-weight: 800;
+        }
+        .ficha-sub {
+          font-size: 11px;
+          color: #334155;
+          margin-top: 3px;
+        }
+        .mono-ref {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          font-weight: 800;
+          color: #0f172a;
+        }
+        .items-section {
+          flex: 1;
+          margin-top: 16px;
         }
         table.items {
           width: 100%;
           border-collapse: collapse;
-          margin-top: 14px;
         }
         table.items th {
           background: #0f172a;
           color: #ffffff;
           font-size: 10.5px;
           text-transform: uppercase;
-          letter-spacing: 0.4px;
-          padding: 8px 8px;
+          letter-spacing: 0.5px;
+          padding: 9px 10px;
           text-align: left;
         }
         table.items th.num, table.items td.num {
@@ -528,30 +709,39 @@ export function imprimirDocumentoCarta({
           white-space: nowrap;
         }
         table.items td {
-          padding: 8px 8px;
+          padding: 10px 10px;
           border-bottom: 1px solid #e2e8f0;
           vertical-align: top;
-          font-size: 11.5px;
+          font-size: 12px;
+        }
+        table.items tbody tr:nth-child(even) td {
+          background: #fcfcfd;
+        }
+        .col-num-item {
+          width: 34px;
+          color: #64748b;
+          font-weight: 700;
+          font-size: 11px;
         }
         .col-cod {
           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-          font-weight: 700;
+          font-weight: 800;
           white-space: nowrap;
           width: 1%;
-          padding-right: 12px !important;
+          padding-right: 14px !important;
         }
         .col-desc {
           word-break: break-word;
         }
         .item-var {
-          font-size: 10px;
+          font-size: 10.5px;
           font-weight: 700;
           color: #475569;
           margin-top: 2px;
         }
-        .col-cant { width: 55px; }
-        .col-punit { width: 110px; }
-        .col-tot { width: 115px; font-weight: 700; }
+        .col-cant { width: 62px; }
+        .col-punit { width: 115px; }
+        .col-tot { width: 120px; font-weight: 800; }
         .tag-origen {
           font-size: 10px;
           color: #475569;
@@ -561,90 +751,68 @@ export function imprimirDocumentoCarta({
           display: flex;
           justify-content: space-between;
           align-items: flex-start;
-          gap: 18px;
-          margin-top: 16px;
+          gap: 20px;
+          margin-top: 22px;
+          padding-top: 14px;
+          border-top: 1.5px solid #cbd5e1;
         }
         .obs-col {
           flex: 1;
+          min-width: 0;
           font-size: 11px;
           color: #334155;
         }
-        .envio-box {
-          margin-top: 8px;
-          padding: 9px 11px;
-          border: 1px solid #c7d2fe;
-          border-radius: 7px;
-          background: #eef2ff;
-        }
-        .envio-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 8px;
-          font-size: 10.5px;
-          font-weight: 800;
-          text-transform: uppercase;
-          color: #312e81;
-          margin-bottom: 4px;
-        }
-        .envio-estado {
-          background: #ffffff;
-          border: 1px solid #c7d2fe;
-          border-radius: 4px;
-          padding: 1px 6px;
-          font-size: 9.5px;
-          font-weight: 800;
-          color: #3730a3;
-        }
-        .envio-line {
-          font-size: 11px;
-          color: #1e293b;
-          padding: 1px 0;
-        }
-        .envio-guia {
-          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-          font-weight: 800;
-          color: #0f172a;
+        .obs-box {
+          padding: 9px 12px;
+          border-radius: 8px;
+          background: #f8fafc;
+          border: 1px solid #e2e8f0;
+          margin-bottom: 10px;
         }
         .pagos-box {
-          margin-top: 8px;
-          padding: 8px 10px;
-          border: 1px solid #e2e8f0;
-          border-radius: 6px;
+          padding: 10px 12px;
+          border: 1px solid #cbd5e1;
+          border-radius: 8px;
           background: #f8fafc;
         }
         .pagos-title {
           font-size: 10px;
           font-weight: 800;
           text-transform: uppercase;
-          color: #475569;
-          margin-bottom: 4px;
+          letter-spacing: 0.4px;
+          color: #334155;
+          margin-bottom: 5px;
         }
         .pago-line {
           display: flex;
           justify-content: space-between;
-          font-size: 11px;
-          padding: 1px 0;
+          gap: 10px;
+          font-size: 11.5px;
+          padding: 2px 0;
         }
         .totales-col {
-          width: 300px;
+          width: 320px;
           flex-shrink: 0;
         }
         table.totales {
           width: 100%;
           border-collapse: collapse;
+          border: 1px solid #cbd5e1;
+          border-radius: 8px;
+          overflow: hidden;
         }
         table.totales td {
-          padding: 6px 8px;
+          padding: 7px 10px;
           border-bottom: 1px solid #e2e8f0;
-          font-size: 11.5px;
+          font-size: 12px;
           font-weight: 700;
         }
         table.totales tr.tot-sub td {
-          font-size: 11px;
+          font-size: 11.5px;
           font-weight: 600;
-          color: #475569;
-          padding: 4px 8px;
+          color: #334155;
+          background: #f8fafc;
+          padding: 6px 10px;
         }
         table.totales td.num {
           text-align: right;
@@ -653,9 +821,19 @@ export function imprimirDocumentoCarta({
         table.totales tr.tot-main td {
           background: #0f172a;
           color: #ffffff;
-          font-size: 12.5px;
+          font-size: 13px;
           font-weight: 800;
           border-bottom: none;
+          padding: 9px 10px;
+        }
+        .doc-footer-note {
+          margin-top: 18px;
+          padding-top: 8px;
+          border-top: 1px solid #e2e8f0;
+          display: flex;
+          justify-content: space-between;
+          font-size: 10px;
+          color: #64748b;
         }
         @media print {
           body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -664,52 +842,73 @@ export function imprimirDocumentoCarta({
     </head>
     <body>
       <div class="sheet">
-        <div class="header">
-          <div class="brand-col">
-            ${logo ? `<div class="logo-wrap"><img src="${logo}" alt="Logo" class="logo-img" /></div>` : ""}
-            <h1 class="emp-name">${nombreEmp}</h1>
-            ${rifEmp ? `<p class="emp-meta"><strong>RIF:</strong> ${rifEmp}</p>` : ""}
-            ${dirEmp ? `<p class="emp-meta">${dirEmp}</p>` : ""}
-            ${(telEmp || emailEmp) ? `<p class="emp-meta">${telEmp ? `Telf: ${telEmp}` : ""} ${emailEmp ? `• ${emailEmp}` : ""}</p>` : ""}
+        <div>
+          <div class="header">
+            <div class="brand-col">
+              <div class="logo-slot">
+                ${logo
+                  ? `<img src="${logo}" alt="Logo" class="logo-img" />`
+                  : `<span class="logo-placeholder">LOGO<br/>EMPRESA</span>`}
+              </div>
+              <div class="emp-info">
+                <h1 class="emp-name">${nombreEmp}</h1>
+                ${rifEmp ? `<p class="emp-meta"><strong>RIF:</strong> ${rifEmp}</p>` : ""}
+                ${dirEmp ? `<p class="emp-meta">${dirEmp}</p>` : ""}
+                ${(telEmp || emailEmp) ? `<p class="emp-meta">${telEmp ? `Telf: ${telEmp}` : ""} ${emailEmp ? `• ${emailEmp}` : ""}</p>` : ""}
+              </div>
+            </div>
+            <div class="doc-col">
+              <div class="doc-type">${escaparHtml(tipo)}</div>
+              <div class="doc-folio">N° ${escaparHtml(folio)}</div>
+              <div class="doc-fecha">Fecha: ${escaparHtml(fechaTxt)}</div>
+              ${anulada ? `<div class="badge-anulada">ANULADA</div>` : ""}
+            </div>
           </div>
-          <div class="doc-col">
-            <div class="doc-type">${escaparHtml(tipo)}</div>
-            <div class="doc-folio">N° ${escaparHtml(folio)}</div>
-            <div class="doc-fecha">Fecha: ${escaparHtml(fechaTxt)}</div>
-            ${anulada ? `<div class="badge-anulada">ANULADA</div>` : ""}
+
+          <div class="meta-grid">
+            <div class="ficha-box">
+              <div class="ficha-label">Datos del Cliente</div>
+              <div class="ficha-valor">${nomCli}</div>
+              <div class="ficha-sub"><strong>Cédula / RIF:</strong> <span class="mono-ref">${docCli}</span></div>
+            </div>
+            ${fichaEntregaHtml}
           </div>
-        </div>
 
-        <div class="cliente-box">
-          <div><strong>Cliente:</strong> ${nomCli}</div>
-          <div><strong>Cédula / RIF:</strong> ${docCli}</div>
-        </div>
-
-        <table class="items">
-          <thead>
-            <tr>
-              <th>Código</th>
-              <th>Descripción</th>
-              <th class="num">Cant.</th>
-              <th class="num">P. Unit (${simboloCol})</th>
-              <th class="num">Total (${simboloCol})</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${filasItems}
-          </tbody>
-        </table>
-
-        <div class="footer-grid">
-          <div class="obs-col">
-            ${observaciones ? `<div><strong>Observaciones:</strong> ${escaparHtml(observaciones)}</div>` : ""}
-            ${envioHtml}
-            ${pagosHtml}
-          </div>
-          <div class="totales-col">
-            <table class="totales">
-              ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio, tarifaVentaModo })}
+          <div class="items-section">
+            <table class="items">
+              <thead>
+                <tr>
+                  <th class="col-num-item">#</th>
+                  <th>Código</th>
+                  <th>Descripción</th>
+                  <th class="num">Cant.</th>
+                  <th class="num">P. Unit (${simboloCol})</th>
+                  <th class="num">Subtotal (${simboloCol})</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filasItems}
+              </tbody>
             </table>
+          </div>
+        </div>
+
+        <div>
+          <div class="footer-grid">
+            <div class="obs-col">
+              ${observaciones ? `<div class="obs-box"><strong>Observaciones:</strong> ${escaparHtml(observaciones)}</div>` : ""}
+              ${pagosHtml}
+            </div>
+            <div class="totales-col">
+              <table class="totales">
+                ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio, tarifaVentaModo })}
+              </table>
+            </div>
+          </div>
+
+          <div class="doc-footer-note">
+            <span>${nombreEmp}${rifEmp ? ` • RIF: ${rifEmp}` : ""}</span>
+            <span>Documento no fiscal • ${escaparHtml(tipo)} #${escaparHtml(folio)}</span>
           </div>
         </div>
       </div>
@@ -746,8 +945,8 @@ export function imprimirTicket80mm({
   const envioTicketHtml = envio
     ? `
       <hr />
-      <div class="bold">${envio.tipo === "nacional" ? `ENVÍO: ${escaparHtml(envio.agencia || "Nacional")}` : "DELIVERY LOCAL"}</div>
-      ${envio.destino ? `<div>Dest: ${escaparHtml(envio.destino)}</div>` : ""}
+      <div class="bold">${envio.tipo === "nacional" ? `ENVÍO NACIONAL (${escaparHtml(envio.agencia || "Agencia")})` : "DELIVERY"}</div>
+      ${envio.destino ? `<div>Dirección / Destino: ${escaparHtml(envio.destino)}</div>` : ""}
       ${envio.destinatario ? `<div>Recibe: ${escaparHtml(envio.destinatario)}${envio.telefono ? ` (${escaparHtml(envio.telefono)})` : ""}</div>` : ""}
       <div>Flete: ${escaparHtml(etiquetaModalidadFlete(envio))}</div>
       ${envio.guia ? `<div class="bold">Guía: ${escaparHtml(envio.guia)}</div>` : ""}
