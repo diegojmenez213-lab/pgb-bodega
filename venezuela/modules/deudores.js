@@ -432,6 +432,7 @@ export async function mount(root, state) {
   `;
 
   const wrapEl = root.querySelector("#deudoresWrap");
+  let ultimaListaNotas = [];
   let gruposDeudores = [];
   let clientesMap = new Map();
   let procesandoAbono = false;
@@ -1415,18 +1416,22 @@ export async function mount(root, state) {
 
   function reconstruirDesdeListas(notasLista = [], clientesLista = []) {
     if (!wrapEl.isConnected) return;
+    ultimaListaNotas = Array.isArray(notasLista) ? notasLista : [];
     clientesMap = new Map();
     for (const c of clientesLista) {
       const id = normalizarIdVE(c.documento || c.id);
       if (id) clientesMap.set(id, { id, ...c });
     }
-    gruposDeudores = construirGrupos(notasLista);
+    gruposDeudores = construirGrupos(ultimaListaNotas);
     render();
   }
 
   const onTasaChanged = () => {
     if (wrapEl.isConnected) {
-      gruposDeudores = construirGrupos(state.live?.notasEntrega || []);
+      const baseNotas = (state.live?.notasEntrega && state.live.notasEntrega.length)
+        ? state.live.notasEntrega
+        : ultimaListaNotas;
+      gruposDeudores = construirGrupos(baseNotas);
       render();
     }
   };
