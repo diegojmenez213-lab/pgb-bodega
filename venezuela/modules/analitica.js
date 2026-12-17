@@ -379,9 +379,15 @@ export async function mount(root, state) {
         </div>
 
         <div id="cardGananciaNeta" class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta Real</div>
-          <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0</div>
-          <div id="kpiGananciaDetalle" class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Utilidad neta del rango</div>
+          <button type="button" id="btnToggleDesgloseGanancia" class="w-full text-left cursor-pointer">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta Real</span>
+              <span id="icoDesgloseGanancia" class="text-[10px] font-extrabold text-emerald-800">▾</span>
+            </div>
+            <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0</div>
+            <div id="kpiGananciaDetalle" class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Ventas + Delivery − Gastos • Toca</div>
+          </button>
+          <div id="panelDesgloseGanancia" class="hidden mt-2.5 pt-2.5 border-t border-emerald-200/90 space-y-1 text-[11px] font-mono-ve"></div>
         </div>
 
         <div class="ve-card p-3.5 border-sky-200 bg-sky-50/40">
@@ -532,6 +538,7 @@ export async function mount(root, state) {
   let mapaMetaPorCodigo = new Map();
   let listaProveedoresDisponibles = [];
   let archivoCompletoCargado = false;
+  let desgloseGananciaAbierto = false;
 
   let presetActivo = "mes";
   let fechaDesdeIso = "";
@@ -552,6 +559,13 @@ export async function mount(root, state) {
   const inpDesde = root.querySelector("#inpFechaDesde");
   const inpHasta = root.querySelector("#inpFechaHasta");
   const btnLimpiarFechas = root.querySelector("#btnLimpiarFechas");
+
+  root.querySelector("#btnToggleDesgloseGanancia").addEventListener("click", () => {
+    desgloseGananciaAbierto = !desgloseGananciaAbierto;
+    root.querySelector("#panelDesgloseGanancia")?.classList.toggle("hidden", !desgloseGananciaAbierto);
+    const ico = root.querySelector("#icoDesgloseGanancia");
+    if (ico) ico.textContent = desgloseGananciaAbierto ? "▴" : "▾";
+  });
 
   root.querySelector("#btnIrCierreDesdeAnalitica").addEventListener("click", () => {
     if (typeof window.NEXUS_VE_NAV === "function") {
@@ -975,11 +989,38 @@ export async function mount(root, state) {
       kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
     }
 
-    const detPartes = [`Merc. $${formatearMilesComa(utilidadBruta)}`];
-    if (deliveryGanancia !== 0) detPartes.push(`${deliveryGanancia >= 0 ? "+" : "-"} Del. $${formatearMilesComa(Math.abs(deliveryGanancia))}`);
-    if (totalGastosUsd > 0.005) detPartes.push(`− Gastos $${formatearMilesComa(totalGastosUsd)}`);
-    if (saldoFavorClientesUsdt > 0.005) detPartes.push(`− Favor $${formatearMilesComa(saldoFavorClientesUsdt)}`);
-    root.querySelector("#kpiGananciaDetalle").textContent = detPartes.join(" ");
+    root.querySelector("#kpiGananciaDetalle").textContent = "Ventas + Delivery − Gastos • Toca para ver";
+
+    const panelDesgloseEl = root.querySelector("#panelDesgloseGanancia");
+    if (panelDesgloseEl) {
+      panelDesgloseEl.classList.toggle("hidden", !desgloseGananciaAbierto);
+      panelDesgloseEl.innerHTML = `
+        <div class="flex justify-between gap-2 text-slate-800">
+          <span>Ventas (utilidad prod.):</span>
+          <span class="font-extrabold text-emerald-800">+$${formatearMilesComa(utilidadBruta)}</span>
+        </div>
+        <div class="flex justify-between gap-2 text-slate-800">
+          <span>Delivery / Envíos:</span>
+          <span class="font-extrabold text-sky-900">+$${formatearMilesComa(totalEnviosCobrados)}</span>
+        </div>
+        <div class="flex justify-between gap-2 text-slate-800">
+          <span>Gastos Operativos:</span>
+          <span class="font-extrabold text-rose-700">-$${formatearMilesComa(totalGastosOperativosUsd)}</span>
+        </div>
+        <div class="flex justify-between gap-2 text-slate-800">
+          <span>Gastos Directos / Netos:</span>
+          <span class="font-extrabold text-rose-700">-$${formatearMilesComa(totalGastosDirectosUsd)}</span>
+        </div>
+        <div class="flex justify-between gap-2 text-slate-800">
+          <span>Saldo a favor clientes:</span>
+          <span class="font-extrabold text-rose-700">-$${formatearMilesComa(saldoFavorClientesUsdt)}</span>
+        </div>
+        <div class="flex justify-between gap-2 pt-1 border-t border-emerald-200 text-xs font-extrabold text-slate-950">
+          <span>Ganancia Neta Total:</span>
+          <span>${gananciaNetaReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(gananciaNetaReal))}</span>
+        </div>
+      `;
+    }
 
     const delEl = root.querySelector("#kpiDeliveryNeto");
     delEl.textContent = `${deliveryGanancia < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(deliveryGanancia))}`;
@@ -1260,10 +1301,10 @@ export async function mount(root, state) {
 
         const sumGReal = Number((sumGBruta + sumEnvios - sumGasOp - saldoFavorClientesUsdt).toFixed(2));
         const retornoNum = sumC > 0 ? (sumGBruta / sumC) * 100 : 0;
-        const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${formatearMilesComa(sumEnvios)}</strong> envíos` : "";
+        const txtEnv = sumEnvios > 0.005 ? ` + <strong>$${formatearMilesComa(sumEnvios)}</strong> delivery/envíos` : "";
         const txtGas = sumGasOp > 0.005 ? ` − <strong>$${formatearMilesComa(sumGasOp)}</strong> gastos` : "";
         const txtFav = saldoFavorClientesUsdt > 0.005 ? ` − <strong>$${formatearMilesComa(saldoFavorClientesUsdt)}</strong> saldo a favor` : "";
-        insightEl.innerHTML = `Utilidad mercancía: <strong>$${formatearMilesComa(sumGBruta)}</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas}${txtFav} = <strong>ganancia neta real de ${sumGReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(sumGReal))}</strong>.`;
+        insightEl.innerHTML = `Ventas (utilidad prod.): <strong>$${formatearMilesComa(sumGBruta)}</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas}${txtFav} = <strong>ganancia neta total de ${sumGReal < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(sumGReal))}</strong>.`;
 
         if (tipoChart === "bar") {
           labelsChart = sumGasOp > 0.005
