@@ -99,15 +99,46 @@ function convertirFavorClienteAUsdt(cli = {}, tasas = {}) {
   return Number(monto.toFixed(2));
 }
 
-function esGastoCajaOperativa(g) {
-  if (!g) return true;
-  if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
-  return true;
+function construirMapaTiposCategorias(empresa = {}) {
+  const porId = new Map();
+  const porLabel = new Map();
+  const lista = Array.isArray(empresa?.categoriasGasto) ? empresa.categoriasGasto : [];
+  for (const c of lista) {
+    const tipo = c.tipoGasto === "operativo" ? "operativo" : (c.tipoGasto === "directo" ? "directo" : "");
+    if (!tipo) continue;
+    if (c.id) porId.set(String(c.id).trim().toLowerCase(), tipo);
+    if (c.label) porLabel.set(String(c.label).trim().toLowerCase(), tipo);
+  }
+  return { porId, porLabel };
 }
 
-function esGastoFuncionalEntrega(g) {
-  const catId = String(g?.categoriaId || "").toLowerCase();
-  const catNom = String(g?.categoriaNombre || "").toLowerCase();
+function resolverTipoGastoMovimiento(g = {}, mapaCats = { porId: new Map(), porLabel: new Map() }) {
+  if (g.tipoGasto === "operativo" || g.tipoGasto === "directo") {
+    return g.tipoGasto;
+  }
+  const cid = String(g.categoriaId || "").trim().toLowerCase();
+  const clbl = String(g.categoriaNombre || "").trim().toLowerCase();
+  if (cid && mapaCats.porId.has(cid)) return mapaCats.porId.get(cid);
+  if (clbl && mapaCats.porLabel.has(clbl)) return mapaCats.porLabel.get(clbl);
+
+  if (
+    cid === "delivery" ||
+    cid === "gasolina_moto" ||
+    cid === "gasolina_delivery" ||
+    cid === "publicidad" ||
+    clbl.includes("delivery") ||
+    clbl.includes("gasolina") ||
+    clbl.includes("publicidad") ||
+    clbl.includes("operativ")
+  ) {
+    return "operativo";
+  }
+  return "directo";
+}
+
+function esGastoFuncionalDelivery(g = {}) {
+  const catId = String(g.categoriaId || "").toLowerCase();
+  const catNom = String(g.categoriaNombre || "").toLowerCase();
   return (
     catId === "delivery" ||
     catId === "gasolina_moto" ||
@@ -115,6 +146,57 @@ function esGastoFuncionalEntrega(g) {
     catNom.includes("delivery") ||
     catNom.includes("gasolina")
   );
+}
+
+function calcularUsdtHistoricoGasto(g = {}, fallbackTasas = {}) {
+  const montoOriginal = Number(g.montoOriginal ?? g.montoUsd ?? 0);
+  const montoBs = Number(g.montoBs || 0);
+  const tasaUsdtDia = Number(g.tasaUsdtUsada || 0) > 0
+    ? Number(g.tasaUsdtUsada)
+    : Number(fallbackTasas.usdtActiva || 0);
+  const tasaBcvDia = Number(g.tasaBcvUsada || 0) > 0
+    ? Number(g.tasaBcvUsada)
+    : Number(fallbackTasas.bcvActiva || 0);
+  const tasaEurDia = Number(g.tasaEurUsada || 0) > 0
+    ? Number(g.tasaEurUsada)
+    : Number(fallbackTasas.eurActiva || 0);
+
+  const metodo = String(g.metodo || "").toLowerCase();
+  const monedaOrig = String(g.monedaOriginal || "").toUpperCase();
+
+  let montoUsdtDia = 0;
+  if (Number(g.montoUsdt || 0) > 0 && !g.tasaUsdtUsada) {
+    montoUsdtDia = Number(g.montoUsdt);
+  } else if (monedaOrig === "BS" || metodo.includes("bs")) {
+    const bsVal = montoBs > 0 ? montoBs : montoOriginal;
+    if (bsVal > 0 && tasaUsdtDia > 0) {
+      montoUsdtDia = bsVal / tasaUsdtDia;
+    } else if (bsVal > 0 && tasaBcvDia > 0) {
+      montoUsdtDia = bsVal / tasaBcvDia;
+    } else {
+      montoUsdtDia = Number(g.montoUsd || 0);
+    }
+  } else if (monedaOrig === "EUR" || metodo.includes("eur")) {
+    const eurVal = montoOriginal > 0 ? montoOriginal : Number(g.montoUsd || 0);
+    const bsEquiv = montoBs > 0 ? montoBs : (tasaEurDia > 0 ? eurVal * tasaEurDia : 0);
+    montoUsdtDia = bsEquiv > 0 && tasaUsdtDia > 0 ? bsEquiv / tasaUsdtDia : eurVal;
+  } else if (monedaOrig === "USDT" || metodo.includes("usdt") || metodo.includes("binance")) {
+    montoUsdtDia = montoOriginal > 0 ? montoOriginal : Number(g.montoUsdt || g.montoUsd || 0);
+  } else {
+    const usdVal = montoOriginal > 0 ? montoOriginal : Number(g.montoUsd || 0);
+    if (tasaUsdtDia > 0 && tasaBcvDia > 0 && Math.abs(tasaUsdtDia - tasaBcvDia) > 0.01) {
+      montoUsdtDia = (usdVal * tasaBcvDia) / tasaUsdtDia;
+    } else {
+      montoUsdtDia = usdVal;
+    }
+  }
+
+  return {
+    montoUsdtDia: Number(Math.max(0, montoUsdtDia).toFixed(2)),
+    tasaUsdtDia: Number(tasaUsdtDia.toFixed(2)),
+    montoOriginal: Number(montoOriginal.toFixed(2)),
+    montoBs: Number(montoBs.toFixed(2))
+  };
 }
 
 function diasEntre(inicioTs, finTs) {
@@ -247,7 +329,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Comparativa en vivo de ventas, inversión (costo), gastos funcionales/directos, saldo a favor y ganancia neta real.
+            Comparativa en vivo de ventas, inversión (costo), gastos, delivery y ganancia neta real.
           </p>
         </div>
         <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -282,8 +364,8 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- 4 KPIs Gerenciales del Período -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <!-- KPIs Gerenciales del Período -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Vendido</div>
           <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">$0</div>
@@ -293,40 +375,49 @@ export async function mount(root, state) {
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión / Costo</div>
           <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">$0</div>
-          <div id="kpiGastosSubKpi" class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
+          <div id="kpiInversionSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
         </div>
 
         <div id="cardGananciaNeta" class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
           <div class="text-[10px] font-extrabold uppercase text-emerald-800">Ganancia Neta Real</div>
           <div id="kpiGananciaUsd" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">$0</div>
-          <div id="kpiGananciaDetalle" class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Utilidad real del rango</div>
+          <div id="kpiGananciaDetalle" class="text-[11px] font-bold text-emerald-800/80 mt-0.5">Utilidad neta del rango</div>
         </div>
 
-        <div class="ve-card p-3.5">
+        <div class="ve-card p-3.5 border-sky-200 bg-sky-50/40">
+          <div class="text-[10px] font-extrabold uppercase text-sky-800">Delivery</div>
+          <div id="kpiDeliveryNeto" class="font-mono-ve text-lg font-extrabold text-sky-900 mt-1">$0</div>
+          <div id="kpiDeliverySub" class="text-[11px] font-bold text-sky-800/80 mt-0.5">Cobrado $0 • Gasolina $0</div>
+        </div>
+
+        <div class="ve-card p-3.5 col-span-2 lg:col-span-1">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Neto Real</div>
           <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0%</div>
           <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: 0 USDT</div>
         </div>
       </div>
 
-      <!-- Desglose Ordenado de Gastos Funcionales, Gastos Directos y Saldo a Favor -->
-      <div id="panelGastosOperativosAnalitica" class="hidden ve-card p-4 border-amber-200 bg-amber-50/35 space-y-3">
-        <div class="flex flex-wrap items-start justify-between gap-2 border-b border-amber-200/80 pb-2.5">
-          <div class="space-y-1">
-            <h2 class="text-xs font-extrabold uppercase tracking-wider text-amber-950">
-              Detalle de Gastos y Saldo a Favor del Período
-            </h2>
-            <p id="subOrigenGastosAnalitica" class="text-[11px] font-bold text-slate-700"></p>
-            <p id="subBalanceDeliveryGasolina" class="text-[11px] font-semibold text-slate-700"></p>
-            <p id="subSaldoFavorAnalitica" class="text-[11px] font-semibold text-emerald-900"></p>
+      <!-- Tarjeta Desplegable de Gastos -->
+      <details id="panelGastosOperativosAnalitica" class="hidden ve-card p-4 border-amber-200 bg-amber-50/35">
+        <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2 select-none">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-extrabold uppercase tracking-wider text-amber-950">Gastos</span>
+              <span id="badgeGastosResumen" class="text-[11px] font-bold text-slate-600"></span>
+            </div>
+            <p id="subGastosDirectosOperativos" class="text-[11px] font-semibold text-slate-700 mt-0.5"></p>
           </div>
-          <div class="text-right font-mono-ve shrink-0">
-            <div class="text-[10px] font-extrabold uppercase text-slate-500">Total Salidas</div>
+          <div class="text-right font-mono-ve">
             <div class="text-sm font-extrabold text-rose-700" id="totalGastosAnaliticaBadge">-$0</div>
+            <div class="text-[10px] font-extrabold text-amber-900" id="totalGastosUsdtDiaBadge">0 USDT (tasa del día)</div>
           </div>
+        </summary>
+
+        <div class="mt-3 pt-3 border-t border-amber-200/80 space-y-2.5">
+          <p id="subSaldoFavorAnalitica" class="text-[11px] font-semibold text-emerald-900"></p>
+          <div id="listaMovimientosGastosDesplegable" class="space-y-1.5 max-h-80 overflow-y-auto"></div>
         </div>
-        <div id="gridCategoriasGastosAnalitica" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
-      </div>
+      </details>
 
       <!-- Constructor de Gráfica Comparativa -->
       <div class="ve-card p-4 space-y-3.5 border-slate-300">
@@ -798,6 +889,7 @@ export async function mount(root, state) {
 
     const rangoInfo = obtenerRangoActualTs();
     const tasas = getTasaActiva(state);
+    const mapaCats = construirMapaTiposCategorias(state.empresa);
     root.querySelector("#badgeRangoActivo").textContent = `Período: ${rangoInfo.etiqueta}`;
 
     const notasRango = filtrarNotasEnRango();
@@ -809,27 +901,49 @@ export async function mount(root, state) {
     const totalInversion = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
     const utilidadBruta = Number(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0).toFixed(2));
 
-    const totalGastosOperativos = Number(gastosRango.reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2));
-    const totalGastosCajaOp = Number(
-      gastosRango.filter(esGastoCajaOperativa).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
-    );
-    const totalGastosCapExt = Number(
-      gastosRango.filter((g) => !esGastoCajaOperativa(g)).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
-    );
+    let totalGastosUsd = 0;
+    let totalGastosUsdtDia = 0;
+    let totalGastosOperativosUsd = 0;
+    let totalGastosDirectosUsd = 0;
+    let gastoFuncionalDeliveryUsd = 0;
 
-    const gastoFuncionalEntrega = Number(
-      gastosRango.filter(esGastoFuncionalEntrega).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
-    );
-    const gastoDirectoPuro = Number(
-      gastosRango.filter((g) => !esGastoFuncionalEntrega(g)).reduce((acc, g) => acc + Number(g.montoUsd || 0), 0).toFixed(2)
-    );
+    const gastosDetallados = gastosRango.map((g) => {
+      const mUsd = Number(g.montoUsd || 0);
+      const eqDia = calcularUsdtHistoricoGasto(g, tasas);
+      const tipoDefinido = resolverTipoGastoMovimiento(g, mapaCats);
+      const operativo = tipoDefinido === "operativo";
+      const funcionalDel = esGastoFuncionalDelivery(g);
 
+      totalGastosUsd = Number((totalGastosUsd + mUsd).toFixed(2));
+      totalGastosUsdtDia = Number((totalGastosUsdtDia + eqDia.montoUsdtDia).toFixed(2));
+      if (operativo) {
+        totalGastosOperativosUsd = Number((totalGastosOperativosUsd + mUsd).toFixed(2));
+      } else {
+        totalGastosDirectosUsd = Number((totalGastosDirectosUsd + mUsd).toFixed(2));
+      }
+      if (funcionalDel) {
+        gastoFuncionalDeliveryUsd = Number((gastoFuncionalDeliveryUsd + mUsd).toFixed(2));
+      }
+
+      const fechaGasto = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(Number(g.creadoTs)) : "");
+      return {
+        ...g,
+        fechaGasto,
+        montoUsd: mUsd,
+        montoUsdtDia: eqDia.montoUsdtDia,
+        tasaUsdtDia: eqDia.tasaUsdtDia,
+        montoBs: eqDia.montoBs,
+        operativo
+      };
+    });
+
+    const deliveryGanancia = Number((totalEnviosCobrados - gastoFuncionalDeliveryUsd).toFixed(2));
     const saldoFavorClientesUsdt = Number(
       todosClientes.reduce((acc, c) => acc + convertirFavorClienteAUsdt(c, tasas), 0).toFixed(2)
     );
 
     const gananciaNetaReal = Number(
-      (utilidadBruta + totalEnviosCobrados - totalGastosOperativos - saldoFavorClientesUsdt).toFixed(2)
+      (utilidadBruta + deliveryGanancia - totalGastosOperativosUsd - totalGastosDirectosUsd - saldoFavorClientesUsdt).toFixed(2)
     );
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
     const margenNetoPct = totalVendido > 0 ? (gananciaNetaReal / totalVendido) * 100 : 0;
@@ -848,9 +962,7 @@ export async function mount(root, state) {
     root.querySelector("#kpiVendidoUsd").textContent = `$${formatearMilesComa(totalVendido)}`;
     root.querySelector("#kpiNotasCount").textContent = `${notasRango.length} nota(s) • ${totalUnidades} und`;
     root.querySelector("#kpiInversionUsd").textContent = `$${formatearMilesComa(totalInversion)}`;
-    root.querySelector("#kpiGastosSubKpi").textContent = totalGastosOperativos > 0.005
-      ? `Funcionales: $${formatearMilesComa(gastoFuncionalEntrega)} • Directos: $${formatearMilesComa(gastoDirectoPuro)}`
-      : "Costo mercancía vendida";
+    root.querySelector("#kpiInversionSub").textContent = `Costo mercancía vendida`;
 
     const cardGanancia = root.querySelector("#cardGananciaNeta");
     const kpiGananciaEl = root.querySelector("#kpiGananciaUsd");
@@ -863,72 +975,67 @@ export async function mount(root, state) {
       kpiGananciaEl.className = "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
     }
 
-    const partesDet = [`Merc. $${formatearMilesComa(utilidadBruta)}`];
-    if (totalEnviosCobrados > 0.005) partesDet.push(`+ Envíos $${formatearMilesComa(totalEnviosCobrados)}`);
-    if (totalGastosOperativos > 0.005) partesDet.push(`− Gastos $${formatearMilesComa(totalGastosOperativos)}`);
-    if (saldoFavorClientesUsdt > 0.005) partesDet.push(`− Saldo a favor $${formatearMilesComa(saldoFavorClientesUsdt)}`);
-    root.querySelector("#kpiGananciaDetalle").textContent = partesDet.join(" ");
+    const detPartes = [`Merc. $${formatearMilesComa(utilidadBruta)}`];
+    if (deliveryGanancia !== 0) detPartes.push(`${deliveryGanancia >= 0 ? "+" : "-"} Del. $${formatearMilesComa(Math.abs(deliveryGanancia))}`);
+    if (totalGastosUsd > 0.005) detPartes.push(`− Gastos $${formatearMilesComa(totalGastosUsd)}`);
+    if (saldoFavorClientesUsdt > 0.005) detPartes.push(`− Favor $${formatearMilesComa(saldoFavorClientesUsdt)}`);
+    root.querySelector("#kpiGananciaDetalle").textContent = detPartes.join(" ");
+
+    const delEl = root.querySelector("#kpiDeliveryNeto");
+    delEl.textContent = `${deliveryGanancia < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(deliveryGanancia))}`;
+    delEl.className = deliveryGanancia >= 0
+      ? "font-mono-ve text-lg font-extrabold text-sky-900 mt-1"
+      : "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
+    root.querySelector("#kpiDeliverySub").textContent = `Cobrado $${formatearMilesComa(totalEnviosCobrados)} • Gasolina $${formatearMilesComa(gastoFuncionalDeliveryUsd)}`;
 
     root.querySelector("#kpiMargenPct").textContent = `${formatearMilesComa(margenNetoPct)}%`;
     root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: ${formatearMilesComa(carteraActivaUsdt)} USDT`;
 
     const panelGastosOp = root.querySelector("#panelGastosOperativosAnalitica");
-    if (gastosRango.length > 0 || saldoFavorClientesUsdt > 0.005) {
+    if (gastosDetallados.length > 0 || saldoFavorClientesUsdt > 0.005) {
       panelGastosOp.classList.remove("hidden");
-      root.querySelector("#totalGastosAnaliticaBadge").textContent = `-$${formatearMilesComa(totalGastosOperativos)}`;
+      root.querySelector("#badgeGastosResumen").textContent = `${gastosDetallados.length} mov. (toca para desplegar)`;
+      root.querySelector("#subGastosDirectosOperativos").innerHTML =
+        `Gastos Directos: <strong class="text-rose-700">-$${formatearMilesComa(totalGastosDirectosUsd)}</strong> • ` +
+        `Gastos Operativos: <strong class="text-amber-900">-$${formatearMilesComa(totalGastosOperativosUsd)}</strong>`;
+      root.querySelector("#totalGastosAnaliticaBadge").textContent = `-$${formatearMilesComa(totalGastosUsd)}`;
+      root.querySelector("#totalGastosUsdtDiaBadge").textContent = `-${formatearMilesComa(totalGastosUsdtDia)} USDT (tasa del día)`;
+      root.querySelector("#subSaldoFavorAnalitica").innerHTML = saldoFavorClientesUsdt > 0.005
+        ? `Saldo a favor de clientes descontado de la ganancia neta: <strong>-$${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong>`
+        : `Saldo a favor de clientes descontado: <strong>$0</strong>`;
 
-      const subOrigenEl = root.querySelector("#subOrigenGastosAnalitica");
-      if (subOrigenEl) {
-        subOrigenEl.innerHTML =
-          `Gastos Directos (Bolsas / otros): <strong class="text-rose-700">-$${formatearMilesComa(gastoDirectoPuro)}</strong> • ` +
-          `Gastos Funcionales (Delivery/Gasolina): <strong class="text-amber-900">-$${formatearMilesComa(gastoFuncionalEntrega)}</strong>` +
-          (totalGastosCapExt > 0.005
-            ? ` • Capital Externo: <strong class="text-indigo-800">$${formatearMilesComa(totalGastosCapExt)}</strong>`
-            : ` (Caja Op.: $${formatearMilesComa(totalGastosCajaOp)})`);
-      }
+      const listaGastosEl = root.querySelector("#listaMovimientosGastosDesplegable");
+      listaGastosEl.innerHTML = gastosDetallados.length
+        ? gastosDetallados.map((g) => {
+          const tipoLabel = g.operativo ? "Gasto Operativo" : "Gasto Directo";
+          const badgeCls = g.operativo
+            ? "bg-amber-100 text-amber-950"
+            : "bg-slate-200 text-slate-800";
+          const tasaRefTxt = g.tasaUsdtDia > 0
+            ? `${formatearMilesComa(g.montoUsdtDia)} USDT (Tasa USDT día: ${formatearMilesComa(g.tasaUsdtDia)})`
+            : `${formatearMilesComa(g.montoUsdtDia)} USDT`;
 
-      const subBalanceEl = root.querySelector("#subBalanceDeliveryGasolina");
-      if (totalEnviosCobrados > 0.005 || gastoFuncionalEntrega > 0.005) {
-        const difLogistica = Number((totalEnviosCobrados - gastoFuncionalEntrega).toFixed(2));
-        const difTxt = `${difLogistica >= 0 ? "+" : "-"}$${formatearMilesComa(Math.abs(difLogistica))}`;
-        const difCls = difLogistica >= 0 ? "text-emerald-700" : "text-rose-700";
-        subBalanceEl.innerHTML = `Cobrado por envíos: <strong>$${formatearMilesComa(totalEnviosCobrados)}</strong> vs. Gasto funcional Delivery/Gasolina: <strong>$${formatearMilesComa(gastoFuncionalEntrega)}</strong> • Balance: <strong class="${difCls}">${difTxt}</strong>`;
-      } else {
-        subBalanceEl.textContent = `${gastosRango.length} movimiento(s) de gasto en ${rangoInfo.etiqueta}`;
-      }
-
-      const subFavorEl = root.querySelector("#subSaldoFavorAnalitica");
-      if (subFavorEl) {
-        subFavorEl.innerHTML = saldoFavorClientesUsdt > 0.005
-          ? `Saldo a favor de clientes descontado de la ganancia neta: <strong>-$${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong>`
-          : `Saldo a favor de clientes descontado de la ganancia neta: <strong>$0</strong>`;
-      }
-
-      const porCategoria = new Map();
-      for (const g of gastosRango) {
-        const catLabel = g.categoriaNombre || "🔧 Otros Gastos";
-        const monto = Number(g.montoUsd || 0);
-        const funcional = esGastoFuncionalEntrega(g);
-        const rec = porCategoria.get(catLabel) || { label: catLabel, total: 0, count: 0, funcional };
-        rec.total = Number((rec.total + monto).toFixed(2));
-        rec.count += 1;
-        porCategoria.set(catLabel, rec);
-      }
-
-      const catsOrdenadas = Array.from(porCategoria.values()).sort((a, b) => b.total - a.total);
-      root.querySelector("#gridCategoriasGastosAnalitica").innerHTML = catsOrdenadas.map((c) => {
-        const pct = totalGastosOperativos > 0 ? Math.round((c.total / totalGastosOperativos) * 100) : 0;
-        const tipoTag = c.funcional ? "Funcional (Entrega)" : "Directo / Puro";
-        return `
-          <div class="p-2.5 rounded-xl bg-white border border-amber-200 flex items-center justify-between gap-2 text-xs">
-            <div class="min-w-0">
-              <div class="font-extrabold text-slate-900 truncate">${escaparHtml(c.label)}</div>
-              <div class="text-[10px] font-bold text-slate-500">${tipoTag} • ${c.count} mov. • ${pct}%</div>
+          return `
+            <div class="p-2.5 rounded-xl bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-extrabold text-slate-900">${escaparHtml(g.categoriaNombre || "Gasto")}</span>
+                  <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${badgeCls}">${tipoLabel}</span>
+                  <span class="text-[10px] font-mono-ve font-bold text-slate-500">${escaparHtml(g.fechaGasto || "")}</span>
+                </div>
+                <div class="text-[11px] font-semibold text-slate-700">${escaparHtml(g.motivo || "Sin concepto")}</div>
+                <div class="text-[10px] font-mono-ve text-slate-500">
+                  Pagado con: <strong>${escaparHtml(g.metodo || "Efectivo USD")}</strong>${g.montoBs > 0 ? ` • Bs. ${formatearMilesComa(g.montoBs)}` : ""}
+                </div>
+              </div>
+              <div class="text-right font-mono-ve shrink-0">
+                <div class="text-xs font-extrabold text-rose-700">-$${formatearMilesComa(g.montoUsd)}</div>
+                <div class="text-[10px] font-extrabold text-sky-900">-${tasaRefTxt}</div>
+              </div>
             </div>
-            <div class="font-mono-ve text-xs font-extrabold text-rose-700 shrink-0">-$${formatearMilesComa(c.total)}</div>
-          </div>
-        `;
-      }).join("");
+          `;
+        }).join("")
+        : `<div class="text-xs text-slate-500 py-3 text-center">Sin gastos registrados en el período.</div>`;
     } else {
       panelGastosOp.classList.add("hidden");
     }
@@ -1632,7 +1739,7 @@ export async function mount(root, state) {
   window.addEventListener("ve-tasa-changed", onTasaChanged);
 
   const unsubLive = typeof state.suscribir === "function"
-    ? state.suscribir(["notasEntrega", "gastosCaja", "catalogo", "proveedores", "clientes"], async () => {
+    ? state.suscribir(["notasEntrega", "gastosCaja", "catalogo", "proveedores", "clientes", "empresa"], async () => {
         if (!wrapEl.isConnected) return;
         indexarCatalogoMeta(state.live?.catalogo || [], state.live?.proveedores || []);
         todosClientes = state.live?.clientes || todosClientes;
