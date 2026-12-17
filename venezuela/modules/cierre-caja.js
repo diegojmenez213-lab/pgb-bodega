@@ -24,6 +24,10 @@ const METODOS_PAGO = [
   "Efectivo Bs."
 ];
 
+function redondear2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
+
 function escaparHtml(str = "") {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -49,6 +53,11 @@ function esMetodoBs(metodo = "") {
 
 function esMetodoEur(metodo = "") {
   return String(metodo || "").toLowerCase().includes("eur");
+}
+
+function esMetodoDirectoUsdt(metodo = "") {
+  const m = String(metodo || "").toLowerCase();
+  return m.includes("binance") || m.includes("usdt");
 }
 
 function esGastoCajaOperativa(g) {
@@ -96,6 +105,74 @@ function formatearFechaHora(ts, fechaIso = "") {
   }
 }
 
+/**
+ * Calcula cuánto representó un cobro en USDT al momento de cobrarse (usdtAlCobro)
+ * y cuánto vale hoy en USDT a la última tasa USDT registrada (usdtCierre).
+ */
+function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
+  const met = mov?.metodo || "Efectivo USD";
+  const tBcvActual = Number(tasasActuales.bcvActiva || tasasActuales.bcvHoy || 0);
+  const tUsdtActual = Number(tasasActuales.usdtActiva || tasasActuales.usdt || 0);
+  const tEurActual = Number(tasasActuales.eurActiva || tasasActuales.eur || 0);
+
+  const tBcvHist = Number(docContexto?.tasaBcvUsada || tBcvActual || 0);
+  const tUsdtHist = Number(mov?.tasaUsdtAlCobro || docContexto?.tasaUsdtUsada || tUsdtActual || 0);
+  const tEurHist = Number(docContexto?.tasaEurUsada || tEurActual || 0);
+
+  const montoUsdDoc = Number(mov?.montoUsd || 0);
+  const montoCanalDoc = Number(mov?.montoCanal ?? montoUsdDoc ?? 0);
+  const montoEurDoc = Number(mov?.montoEur || 0);
+  let montoBs = Number(mov?.montoBs || 0);
+
+  if (esMetodoBs(met)) {
+    if (montoBs <= 0) {
+      const modoBs = mov?.tasaBsModo || docContexto?.tasaBsModo || docContexto?.tarifaVentaModo || "BCV";
+      const tRefBs = modoBs === "EUR"
+        ? (tEurHist || tEurActual || tBcvHist || tBcvActual)
+        : (modoBs === "USDT"
+            ? (tUsdtHist || tUsdtActual || tBcvHist || tBcvActual)
+            : (tBcvHist || tBcvActual || tUsdtHist || tUsdtActual));
+      const baseCalc = montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc;
+      if (baseCalc > 0 && tRefBs > 0) montoBs = redondear2(baseCalc * tRefBs);
+    }
+  } else if (esMetodoEur(met)) {
+    const eurVal = montoEurDoc > 0 ? montoEurDoc : (montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc);
+    const tEurRef = tEurHist || tEurActual || 0;
+    if (montoBs <= 0 && eurVal > 0 && tEurRef > 0) {
+      montoBs = redondear2(eurVal * tEurRef);
+    }
+  }
+
+  let usdtAlCobro = 0;
+  if (mov?.usdtAlCobro !== undefined && mov?.usdtAlCobro !== null && Number(mov.usdtAlCobro) >= 0) {
+    usdtAlCobro = redondear2(mov.usdtAlCobro);
+  } else if (esMetodoDirectoUsdt(met)) {
+    usdtAlCobro = redondear2(montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc);
+  } else if (esMetodoBs(met) || esMetodoEur(met)) {
+    if (montoBs > 0 && tUsdtHist > 0) {
+      usdtAlCobro = redondear2(montoBs / tUsdtHist);
+    } else if (esMetodoEur(met) && montoUsdDoc > 0 && tBcvHist > 0 && tUsdtHist > 0) {
+      usdtAlCobro = redondear2((montoUsdDoc * tBcvHist) / tUsdtHist);
+    } else {
+      usdtAlCobro = redondear2(montoUsdDoc > 0 ? montoUsdDoc : montoCanalDoc);
+    }
+  } else {
+    // Divisa / Zelle / Efectivo USD: mismo monto en USDT
+    usdtAlCobro = redondear2(montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc);
+  }
+
+  let usdtCierre = usdtAlCobro;
+  if ((esMetodoBs(met) || esMetodoEur(met)) && montoBs > 0 && tUsdtActual > 0) {
+    usdtCierre = redondear2(montoBs / tUsdtActual);
+  }
+
+  return {
+    usdtAlCobro,
+    usdtCierre,
+    montoBs: redondear2(montoBs)
+  };
+}
+
 function calcularEquivalentesGasto(g, tasas) {
   const bcv = Number(tasas.bcvActiva || g.tasaBcvUsada || 0);
   const usdt = Number(tasas.usdtActiva || g.tasaUsdtUsada || 0);
@@ -109,31 +186,31 @@ function calcularEquivalentesGasto(g, tasas) {
 
   if (esMetodoBs(metodo)) {
     if (montoBs <= 0 && montoOriginal > 0) montoBs = montoOriginal;
-    if (montoBs <= 0 && montoUsd > 0 && bcv > 0) montoBs = Number((montoUsd * bcv).toFixed(2));
+    if (montoBs <= 0 && montoUsd > 0 && bcv > 0) montoBs = redondear2(montoUsd * bcv);
     if (montoOriginal <= 0 && montoBs > 0) montoOriginal = montoBs;
-    montoUsd = bcv > 0 && montoBs > 0 ? Number((montoBs / bcv).toFixed(2)) : montoUsd;
-    montoUsdt = usdt > 0 && montoBs > 0 ? Number((montoBs / usdt).toFixed(2)) : (montoUsdt || montoUsd);
+    montoUsd = bcv > 0 && montoBs > 0 ? redondear2(montoBs / bcv) : montoUsd;
+    montoUsdt = usdt > 0 && montoBs > 0 ? redondear2(montoBs / usdt) : (montoUsdt || montoUsd);
   } else if (esMetodoEur(metodo)) {
     if (montoOriginal <= 0 && montoUsd > 0) montoOriginal = montoUsd;
-    if (montoBs <= 0 && montoOriginal > 0 && eur > 0) montoBs = Number((montoOriginal * eur).toFixed(2));
-    if (montoUsd <= 0 && montoBs > 0 && bcv > 0) montoUsd = Number((montoBs / bcv).toFixed(2));
-    if (montoUsdt <= 0) montoUsdt = (montoBs > 0 && usdt > 0) ? Number((montoBs / usdt).toFixed(2)) : montoUsd;
-  } else if (metodo.toLowerCase().includes("usdt")) {
+    if (montoBs <= 0 && montoOriginal > 0 && eur > 0) montoBs = redondear2(montoOriginal * eur);
+    if (montoUsd <= 0 && montoBs > 0 && bcv > 0) montoUsd = redondear2(montoBs / bcv);
+    if (montoUsdt <= 0) montoUsdt = (montoBs > 0 && usdt > 0) ? redondear2(montoBs / usdt) : montoUsd;
+  } else if (esMetodoDirectoUsdt(metodo)) {
     if (montoUsdt <= 0 && montoOriginal > 0) montoUsdt = montoOriginal;
     if (montoUsdt <= 0 && montoUsd > 0) montoUsdt = montoUsd;
-    if (montoBs <= 0 && montoUsdt > 0 && usdt > 0) montoBs = Number((montoUsdt * usdt).toFixed(2));
+    if (montoBs <= 0 && montoUsdt > 0 && usdt > 0) montoBs = redondear2(montoUsdt * usdt);
     if (montoUsd <= 0) montoUsd = montoUsdt;
   } else {
     if (montoUsd <= 0 && montoOriginal > 0) montoUsd = montoOriginal;
     if (montoUsdt <= 0) montoUsdt = montoUsd;
-    if (montoBs <= 0 && montoUsd > 0 && usdt > 0) montoBs = Number((montoUsd * usdt).toFixed(2));
+    if (montoBs <= 0 && montoUsd > 0 && usdt > 0) montoBs = redondear2(montoUsd * usdt);
   }
 
   return {
-    montoOriginal: Number(montoOriginal.toFixed(2)),
-    montoUsd: Number(montoUsd.toFixed(2)),
-    montoUsdt: Number(montoUsdt.toFixed(2)),
-    montoBs: Number(montoBs.toFixed(2))
+    montoOriginal: redondear2(montoOriginal),
+    montoUsd: redondear2(montoUsd),
+    montoUsdt: redondear2(montoUsdt),
+    montoBs: redondear2(montoBs)
   };
 }
 
@@ -145,7 +222,7 @@ export async function mount(root, state) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Arqueo y Cierre de Caja</h1>
-          <p class="text-xs text-slate-500">Cuadre por método de pago (ventas + abonos − salidas de caja operativa) y cierre de jornada.</p>
+          <p class="text-xs text-slate-500">Valoración en USDT al momento de cada cobro y equivalencia a la última tasa USDT al cierre.</p>
         </div>
         <button id="btnRecargarCierre" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">
           ↻ Sincronizar
@@ -154,28 +231,29 @@ export async function mount(root, state) {
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas Sin Cerrar</div>
-          <div id="ccVentasUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">$0</div>
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas al Cobro (USDT)</div>
+          <div id="ccVentasUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">0 USDT</div>
           <div id="ccNotasCount" class="text-[11px] text-slate-500 font-bold mt-0.5">0 notas</div>
         </div>
         <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-sky-700">Abonos Cobrados</div>
-          <div id="ccAbonosUsd" class="font-mono-ve text-lg font-extrabold text-sky-700 mt-1">+$0</div>
+          <div class="text-[10px] font-extrabold uppercase text-sky-700">Abonos al Cobro (USDT)</div>
+          <div id="ccAbonosUsd" class="font-mono-ve text-lg font-extrabold text-sky-700 mt-1">+0 USDT</div>
           <div id="ccAbonosCount" class="text-[11px] text-slate-500 font-bold mt-0.5">0 abonos</div>
         </div>
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-rose-700">Salidas Caja Op.</div>
-          <div id="ccGastosUsd" class="font-mono-ve text-lg font-extrabold text-rose-700 mt-1">-$0</div>
+          <div id="ccGastosUsd" class="font-mono-ve text-lg font-extrabold text-rose-700 mt-1">-0 USDT</div>
           <div id="ccGastosCount" class="text-[11px] text-slate-500 font-bold mt-0.5">0 salidas</div>
         </div>
         <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Neto Total en USDT (Día)</div>
+          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Equiv. al Cierre (USDT)</div>
           <div id="ccNetoUsdtDia" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">0 USDT</div>
-          <div id="ccNetoBs" class="font-mono-ve text-xs text-slate-900 font-extrabold mt-0.5">En cuenta Bs.: Bs. 0</div>
+          <div id="ccNetoAlCobroInfo" class="font-mono-ve text-[10px] text-slate-700 font-bold mt-0.5">Al cobro: 0 USDT</div>
+          <div id="ccNetoBs" class="font-mono-ve text-[10px] text-slate-500 font-bold">Bs. 0 • Var.: 0 USDT</div>
         </div>
         <div class="ve-card p-3.5 border-indigo-200 bg-indigo-50/40">
           <div class="text-[10px] font-extrabold uppercase text-indigo-800">Cap. Externo (Info)</div>
-          <div id="ccGastosExternosUsd" class="font-mono-ve text-lg font-extrabold text-indigo-900 mt-1">$0</div>
+          <div id="ccGastosExternosUsd" class="font-mono-ve text-lg font-extrabold text-indigo-900 mt-1">0 USDT</div>
           <div id="ccGastosExternosCount" class="text-[11px] text-indigo-800/80 font-bold mt-0.5">No resta de caja</div>
         </div>
       </div>
@@ -183,7 +261,7 @@ export async function mount(root, state) {
       <div class="ve-card p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Arqueo por Método de Pago (Toca para ver detalle y comprobantes)</h2>
-          <span class="text-[10px] font-bold text-slate-400">Neto por método = Cobrado − Salidas de Caja Operativa</span>
+          <span id="lblTasaCierreRef" class="text-[10px] font-mono-ve font-bold text-slate-400">Al cobro vs. Cierre USDT</span>
         </div>
         <div id="gridMetodosCierre" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
         <div id="detalleMetodoCierre" class="hidden pt-3 border-t border-slate-200 space-y-2"></div>
@@ -263,73 +341,76 @@ export async function mount(root, state) {
 
   function calcularArqueo() {
     const tasas = getTasaActiva(state);
-    const tBcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
-    const tUsdt = Number(tasas.usdtActiva || tasas.usdt || 0);
-    const tEur = Number(tasas.eurActiva || tasas.eur || 0);
-    const tasaRefDia = tUsdt > 0 ? tUsdt : tBcv;
+    const tUsdtActual = Number(tasas.usdtActiva || tasas.usdt || 0);
 
     const porMetodo = new Map();
     const movimientosPorMetodo = new Map();
     for (const m of METODOS_PAGO) {
-      porMetodo.set(m, { cobradoUsd: 0, cobradoBs: 0, gastoUsd: 0, gastoBs: 0, netoUsd: 0, netoBs: 0, netoUsdtDia: 0, count: 0 });
+      porMetodo.set(m, {
+        cobradoAlCobroUsdt: 0,
+        cobradoCierreUsdt: 0,
+        cobradoBs: 0,
+        gastoAlCobroUsdt: 0,
+        gastoCierreUsdt: 0,
+        gastoBs: 0,
+        netoAlCobroUsdt: 0,
+        netoCierreUsdt: 0,
+        variacionUsdt: 0,
+        netoBs: 0,
+        count: 0
+      });
       movimientosPorMetodo.set(m, []);
     }
 
     const asegurarMetodo = (m) => {
       if (!porMetodo.has(m)) {
-        porMetodo.set(m, { cobradoUsd: 0, cobradoBs: 0, gastoUsd: 0, gastoBs: 0, netoUsd: 0, netoBs: 0, netoUsdtDia: 0, count: 0 });
+        porMetodo.set(m, {
+          cobradoAlCobroUsdt: 0,
+          cobradoCierreUsdt: 0,
+          cobradoBs: 0,
+          gastoAlCobroUsdt: 0,
+          gastoCierreUsdt: 0,
+          gastoBs: 0,
+          netoAlCobroUsdt: 0,
+          netoCierreUsdt: 0,
+          variacionUsdt: 0,
+          netoBs: 0,
+          count: 0
+        });
         movimientosPorMetodo.set(m, []);
       }
     };
 
-    const resolverTasaParaPago = (p, n) => {
-      const m = String(p.metodo || "").toLowerCase();
-      if (m.includes("eur")) {
-        const eurBase = tEur > 0 ? tEur : Number(n?.tasaEurUsada || tBcv || 0);
-        return eurBase > 0 ? eurBase : 0;
-      }
-      if (m.includes("bs")) {
-        const modoBs = p.tasaBsModo || n?.tarifaVentaModo || "BCV";
-        if (modoBs === "EUR") return tEur > 0 ? tEur : Number(n?.tasaEurUsada || tBcv || 0);
-        if (modoBs === "USDT") return tUsdt > 0 ? tUsdt : Number(n?.tasaUsdtUsada || tBcv || 0);
-        return tBcv > 0 ? tBcv : Number(n?.tasaBcvUsada || tUsdt || 0);
-      }
-      if (m.includes("usdt") || m.includes("binance")) {
-        return tUsdt > 0 ? tUsdt : Number(n?.tasaUsdtUsada || tBcv || 0);
-      }
-      const canal = n?.tarifaVentaModo || "USDT";
-      if (canal === "EUR") return tEur > 0 ? tEur : Number(n?.tasaEurUsada || tBcv || 0);
-      if (canal === "BCV") return tBcv > 0 ? tBcv : Number(n?.tasaBcvUsada || tUsdt || 0);
-      return tUsdt > 0 ? tUsdt : Number(n?.tasaUsdtUsada || tBcv || 0);
-    };
-
-    let totalVentasUsd = 0;
-    let totalAbonosUsd = 0;
+    let totalVentasAlCobroUsdt = 0;
+    let totalVentasCierreUsdt = 0;
+    let totalAbonosAlCobroUsdt = 0;
+    let totalAbonosCierreUsdt = 0;
     let cantidadAbonos = 0;
 
     for (const n of notasAbiertas) {
       if (n.anulada || n.cierreId) continue;
-      totalVentasUsd = Number((totalVentasUsd + Number(n.totalUsd || 0)).toFixed(2));
       for (const p of n.pagos || []) {
+        if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
         const met = p.metodo || "Efectivo USD";
         asegurarMetodo(met);
-        const usd = Number(p.montoUsd || 0);
-        const tPago = resolverTasaParaPago(p, n);
-        const bs = esMetodoBs(met)
-          ? (Number(p.montoBs || 0) > 0 ? Number(p.montoBs) : (tPago > 0 ? Number((usd * tPago).toFixed(2)) : 0))
-          : (tPago > 0 ? Number((usd * tPago).toFixed(2)) : Number(p.montoBs || 0));
+        const val = valorarCobroEnUsdt(p, n, tasas);
+
+        totalVentasAlCobroUsdt = redondear2(totalVentasAlCobroUsdt + val.usdtAlCobro);
+        totalVentasCierreUsdt = redondear2(totalVentasCierreUsdt + val.usdtCierre);
 
         const rec = porMetodo.get(met);
-        rec.cobradoUsd = Number((rec.cobradoUsd + usd).toFixed(2));
-        rec.cobradoBs = Number((rec.cobradoBs + bs).toFixed(2));
+        rec.cobradoAlCobroUsdt = redondear2(rec.cobradoAlCobroUsdt + val.usdtAlCobro);
+        rec.cobradoCierreUsdt = redondear2(rec.cobradoCierreUsdt + val.usdtCierre);
+        rec.cobradoBs = redondear2(rec.cobradoBs + val.montoBs);
         rec.count += 1;
 
         movimientosPorMetodo.get(met).push({
           tipo: "venta",
           folio: n.folio || n.id,
           cliente: n.cliente?.nombre || "Consumidor Final",
-          montoUsd: usd,
-          montoBs: bs,
+          usdtAlCobro: val.usdtAlCobro,
+          usdtCierre: val.usdtCierre,
+          montoBs: val.montoBs,
           referencia: p.referencia || "",
           comprobanteId: p.comprobanteId || "",
           fechaHoraTxt: formatearFechaHora(n.creadoTs, n.fechaIso)
@@ -343,30 +424,30 @@ export async function mount(root, state) {
         if (ab.cierreId || ab.usandoSaldoFavor || ab.metodo === "Saldo a Favor") continue;
         const met = ab.metodo || "Efectivo USD";
         asegurarMetodo(met);
-        const usd = Number(ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0 ? ab.montoUsdEquivalente : ab.montoUsd || 0) + Number(ab.sobrepagoUsd || 0);
-        const tAb = esMetodoEur(met)
-          ? (tEur > 0 ? tEur : Number(ab.tasaEurUsada || tBcv || 0))
-          : (esMetodoBs(met)
-              ? (tBcv > 0 ? tBcv : Number(ab.tasaBcvUsada || tUsdt || 0))
-              : (tUsdt > 0 ? tUsdt : Number(ab.tasaUsdtUsada || tBcv || 0)));
-        const bs = esMetodoBs(met)
-          ? (Number(ab.montoBs || 0) > 0 ? Number(ab.montoBs) : (tAb > 0 ? Number((usd * tAb).toFixed(2)) : 0))
-          : (tAb > 0 ? Number((usd * tAb).toFixed(2)) : Number(ab.montoBs || 0));
 
-        totalAbonosUsd = Number((totalAbonosUsd + usd).toFixed(2));
+        const baseEquiv = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
+          ? Number(ab.montoUsdEquivalente)
+          : Number(ab.montoUsd || 0);
+        const totalAbUsd = redondear2(baseEquiv + Number(ab.sobrepagoUsd || 0));
+        const valAb = valorarCobroEnUsdt({ ...ab, montoUsd: totalAbUsd }, n, tasas);
+
+        totalAbonosAlCobroUsdt = redondear2(totalAbonosAlCobroUsdt + valAb.usdtAlCobro);
+        totalAbonosCierreUsdt = redondear2(totalAbonosCierreUsdt + valAb.usdtCierre);
         cantidadAbonos += 1;
 
         const rec = porMetodo.get(met);
-        rec.cobradoUsd = Number((rec.cobradoUsd + usd).toFixed(2));
-        rec.cobradoBs = Number((rec.cobradoBs + bs).toFixed(2));
+        rec.cobradoAlCobroUsdt = redondear2(rec.cobradoAlCobroUsdt + valAb.usdtAlCobro);
+        rec.cobradoCierreUsdt = redondear2(rec.cobradoCierreUsdt + valAb.usdtCierre);
+        rec.cobradoBs = redondear2(rec.cobradoBs + valAb.montoBs);
         rec.count += 1;
 
         movimientosPorMetodo.get(met).push({
           tipo: "abono",
           folio: n.folio || n.id,
           cliente: n.cliente?.nombre || "Consumidor Final",
-          montoUsd: usd,
-          montoBs: bs,
+          usdtAlCobro: valAb.usdtAlCobro,
+          usdtCierre: valAb.usdtCierre,
+          montoBs: valAb.montoBs,
           referencia: ab.referencia || "",
           comprobanteId: ab.comprobanteId || "",
           fechaHoraTxt: ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso)
@@ -374,8 +455,9 @@ export async function mount(root, state) {
       }
     }
 
-    let totalGastosCajaOpUsd = 0;
-    let totalGastosExternosUsd = 0;
+    let totalGastosCajaOpAlCobro = 0;
+    let totalGastosCajaOpCierre = 0;
+    let totalGastosExternosUsdt = 0;
     let cantidadGastosCajaOp = 0;
     let cantidadGastosExternos = 0;
 
@@ -384,59 +466,72 @@ export async function mount(root, state) {
       const met = g.metodo || "Efectivo USD";
       asegurarMetodo(met);
       const eq = calcularEquivalentesGasto(g, tasas);
-      const usd = eq.montoUsd;
-      const bs = eq.montoBs;
+      const gAlCobro = redondear2(eq.montoUsdt || eq.montoUsd);
+      const gCierre = (esMetodoBs(met) || esMetodoEur(met)) && eq.montoBs > 0 && tUsdtActual > 0
+        ? redondear2(eq.montoBs / tUsdtActual)
+        : gAlCobro;
 
       if (esGastoCajaOperativa(g)) {
-        totalGastosCajaOpUsd = Number((totalGastosCajaOpUsd + usd).toFixed(2));
+        totalGastosCajaOpAlCobro = redondear2(totalGastosCajaOpAlCobro + gAlCobro);
+        totalGastosCajaOpCierre = redondear2(totalGastosCajaOpCierre + gCierre);
         cantidadGastosCajaOp += 1;
+
         const rec = porMetodo.get(met);
-        rec.gastoUsd = Number((rec.gastoUsd + usd).toFixed(2));
-        rec.gastoBs = Number((rec.gastoBs + bs).toFixed(2));
+        rec.gastoAlCobroUsdt = redondear2(rec.gastoAlCobroUsdt + gAlCobro);
+        rec.gastoCierreUsdt = redondear2(rec.gastoCierreUsdt + gCierre);
+        rec.gastoBs = redondear2(rec.gastoBs + eq.montoBs);
         rec.count += 1;
 
         movimientosPorMetodo.get(met).push({
           tipo: "gasto",
           folio: g.categoriaNombre || "SALIDA",
           cliente: g.motivo || "Salida de caja",
-          montoUsd: usd,
-          montoBs: bs,
+          usdtAlCobro: gAlCobro,
+          usdtCierre: gCierre,
+          montoBs: eq.montoBs,
           referencia: "",
           comprobanteId: g.comprobanteId || "",
           fechaHoraTxt: g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso)
         });
       } else {
-        totalGastosExternosUsd = Number((totalGastosExternosUsd + usd).toFixed(2));
+        totalGastosExternosUsdt = redondear2(totalGastosExternosUsdt + gAlCobro);
         cantidadGastosExternos += 1;
       }
     }
 
     let totalNetoBs = 0;
-    let totalNetoUsdtDia = 0;
+    let netoAlCobroUsdt = 0;
+    let netoCierreUsdt = 0;
+
     for (const [, rec] of porMetodo.entries()) {
-      rec.netoUsd = Number((rec.cobradoUsd - rec.gastoUsd).toFixed(2));
-      rec.netoBs = Number((rec.cobradoBs - rec.gastoBs).toFixed(2));
-      rec.netoUsdtDia = tasaRefDia > 0
-        ? Number((rec.netoBs / tasaRefDia).toFixed(2))
-        : rec.netoUsd;
-      totalNetoBs = Number((totalNetoBs + rec.netoBs).toFixed(2));
-      totalNetoUsdtDia = Number((totalNetoUsdtDia + rec.netoUsdtDia).toFixed(2));
+      rec.netoAlCobroUsdt = redondear2(rec.cobradoAlCobroUsdt - rec.gastoAlCobroUsdt);
+      rec.netoCierreUsdt = redondear2(rec.cobradoCierreUsdt - rec.gastoCierreUsdt);
+      rec.variacionUsdt = redondear2(rec.netoCierreUsdt - rec.netoAlCobroUsdt);
+      rec.netoBs = redondear2(rec.cobradoBs - rec.gastoBs);
+
+      totalNetoBs = redondear2(totalNetoBs + rec.netoBs);
+      netoAlCobroUsdt = redondear2(netoAlCobroUsdt + rec.netoAlCobroUsdt);
+      netoCierreUsdt = redondear2(netoCierreUsdt + rec.netoCierreUsdt);
     }
 
-    const netoCajaUsd = Number((totalVentasUsd + totalAbonosUsd - totalGastosCajaOpUsd).toFixed(2));
+    const variacionTotalUsdt = redondear2(netoCierreUsdt - netoAlCobroUsdt);
 
     return {
-      totalVentasUsd,
-      totalAbonosUsd,
+      totalVentasUsd: totalVentasAlCobroUsdt,
+      totalVentasCierreUsdt,
+      totalAbonosUsd: totalAbonosAlCobroUsdt,
+      totalAbonosCierreUsdt,
       cantidadAbonos,
-      totalGastosUsd: totalGastosCajaOpUsd,
+      totalGastosUsd: totalGastosCajaOpAlCobro,
+      totalGastosCierreUsdt: totalGastosCajaOpCierre,
       cantidadGastos: cantidadGastosCajaOp,
       totalGastosExternosUsd,
       cantidadGastosExternos,
-      netoCajaUsd,
+      netoAlCobroUsdt,
+      netoCierreUsdt,
+      variacionTotalUsdt,
       totalNetoBs,
-      totalNetoUsdtDia,
-      tasaRefDia,
+      tUsdtActual,
       porMetodo,
       movimientosPorMetodo
     };
@@ -460,7 +555,7 @@ export async function mount(root, state) {
         <div>
           <div class="text-xs font-extrabold text-slate-950">Detalle de ${escaparHtml(met)}</div>
           <div class="text-[11px] font-mono-ve text-slate-600">
-            Entradas: <strong class="text-emerald-700">+$${formatearMilesComa(rec.cobradoUsd)}</strong> • Salidas caja: <strong class="text-rose-700">-$${formatearMilesComa(rec.gastoUsd)}</strong> • Neto: <strong class="text-slate-950">$${formatearMilesComa(rec.netoUsd)}</strong>${esMetodoBs(met) ? ` • En cuenta Bs.: <strong class="text-slate-950">Bs. ${formatearMilesComa(rec.netoBs)}</strong>` : ""}
+            Al cobro: <strong class="text-slate-950">${formatearMilesComa(rec.netoAlCobroUsdt)} USDT</strong> • Al cierre: <strong class="text-emerald-700">${formatearMilesComa(rec.netoCierreUsdt)} USDT</strong> • Var.: <strong class="${rec.variacionUsdt < 0 ? "text-rose-700" : "text-emerald-700"}">${rec.variacionUsdt > 0 ? "+" : ""}${formatearMilesComa(rec.variacionUsdt)} USDT</strong>${esMetodoBs(met) || esMetodoEur(met) ? ` • Bs.: <strong>Bs. ${formatearMilesComa(rec.netoBs)}</strong>` : ""}
           </div>
         </div>
         <button type="button" id="btnCerrarDetalleMetodo" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕ Cerrar</button>
@@ -476,6 +571,7 @@ export async function mount(root, state) {
                 : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">VENTA</span>`);
           const signo = esGasto ? "-" : "+";
           const colorMonto = esGasto ? "text-rose-700" : "text-emerald-700";
+          const diffMov = redondear2(m.usdtCierre - m.usdtAlCobro);
 
           return `
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[11px]">
@@ -490,8 +586,11 @@ export async function mount(root, state) {
                 <div class="text-[10px] font-mono-ve text-slate-400">${escaparHtml(m.fechaHoraTxt)}</div>
               </div>
               <div class="text-right font-mono-ve shrink-0">
-                <div class="font-extrabold ${colorMonto}">${signo}$${formatearMilesComa(m.montoUsd)}</div>
-                ${m.montoBs > 0 && esMetodoBs(met) ? `<div class="text-[10px] font-bold text-slate-500">Bs. ${formatearMilesComa(m.montoBs)}</div>` : ""}
+                <div class="font-extrabold ${colorMonto}">${signo}${formatearMilesComa(m.usdtAlCobro)} USDT <span class="text-[10px] text-slate-600">(Cierre: ${formatearMilesComa(m.usdtCierre)})</span></div>
+                <div class="text-[10px] font-bold text-slate-500">
+                  ${m.montoBs > 0 ? `Bs. ${formatearMilesComa(m.montoBs)}` : ""}
+                  ${Math.abs(diffMov) >= 0.01 ? ` • ${diffMov > 0 ? "+" : ""}${formatearMilesComa(diffMov)} USDT` : ""}
+                </div>
               </div>
             </div>
           `;
@@ -519,34 +618,45 @@ export async function mount(root, state) {
     const arq = calcularArqueo();
     const notasActivasCount = notasAbiertas.filter((n) => !n.anulada && !n.cierreId).length;
 
-    root.querySelector("#ccVentasUsd").textContent = `$${formatearMilesComa(arq.totalVentasUsd)}`;
+    root.querySelector("#ccVentasUsd").textContent = `${formatearMilesComa(arq.totalVentasUsd)} USDT`;
     root.querySelector("#ccNotasCount").textContent = `${notasActivasCount} nota(s)`;
-    root.querySelector("#ccAbonosUsd").textContent = `+$${formatearMilesComa(arq.totalAbonosUsd)}`;
+    root.querySelector("#ccAbonosUsd").textContent = `+${formatearMilesComa(arq.totalAbonosUsd)} USDT`;
     root.querySelector("#ccAbonosCount").textContent = `${arq.cantidadAbonos} abono(s)`;
-    root.querySelector("#ccGastosUsd").textContent = `-$${formatearMilesComa(arq.totalGastosUsd)}`;
+    root.querySelector("#ccGastosUsd").textContent = `-${formatearMilesComa(arq.totalGastosUsd)} USDT`;
     root.querySelector("#ccGastosCount").textContent = `${arq.cantidadGastos} salida(s)`;
-    root.querySelector("#ccNetoUsdtDia").textContent = `${arq.totalNetoUsdtDia < 0 ? "-" : ""}${formatearMilesComa(Math.abs(arq.totalNetoUsdtDia))} USDT`;
-    root.querySelector("#ccNetoBs").textContent = arq.totalNetoBs > 0
-      ? `En cuenta Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}`
-      : "En cuenta Bs.: Bs. 0";
-    root.querySelector("#ccGastosExternosUsd").textContent = `$${formatearMilesComa(arq.totalGastosExternosUsd)}`;
+
+    root.querySelector("#ccNetoUsdtDia").textContent = `${arq.netoCierreUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(arq.netoCierreUsdt))} USDT`;
+    root.querySelector("#ccNetoAlCobroInfo").textContent = `Al cobro: ${arq.netoAlCobroUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(arq.netoAlCobroUsdt))} USDT`;
+    const varSigno = arq.variacionTotalUsdt > 0 ? "+" : "";
+    root.querySelector("#ccNetoBs").textContent = `Bs. ${formatearMilesComa(arq.totalNetoBs)} • Var.: ${varSigno}${formatearMilesComa(arq.variacionTotalUsdt)} USDT`;
+
+    root.querySelector("#ccGastosExternosUsd").textContent = `${formatearMilesComa(arq.totalGastosExternosUsd)} USDT`;
     root.querySelector("#ccGastosExternosCount").textContent = `${arq.cantidadGastosExternos} mov. externo(s)`;
+
+    root.querySelector("#lblTasaCierreRef").textContent = arq.tUsdtActual > 0
+      ? `Tasa USDT cierre: ${arq.tUsdtActual.toFixed(2)} Bs`
+      : "Al cobro vs. Cierre USDT";
 
     const grid = root.querySelector("#gridMetodosCierre");
     grid.innerHTML = Array.from(arq.porMetodo.entries()).map(([met, rec]) => {
       const sel = metodoSeleccionadoDetalle === met;
+      const diff = rec.variacionUsdt;
+      const diffTxt = Math.abs(diff) >= 0.01 ? ` • ${diff > 0 ? "+" : ""}${formatearMilesComa(diff)} USDT` : "";
       return `
         <button type="button" data-metcc="${escaparHtml(met)}" class="btn-card-met-cc text-left p-3 rounded-xl border ${sel ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900"} space-y-1 cursor-pointer transition">
           <div class="flex items-center justify-between gap-1">
             <span class="text-xs font-extrabold truncate">${escaparHtml(met)}</span>
             <span class="text-[10px] font-mono-ve opacity-75">${rec.count} mov.</span>
           </div>
-          <div class="font-mono-ve text-sm font-extrabold ${sel ? "text-emerald-300" : (rec.netoUsd < 0 ? "text-rose-700" : "text-emerald-700")}">
-            ${rec.netoUsd < 0 ? "-" : ""}$${formatearMilesComa(Math.abs(rec.netoUsd))}
+          <div class="font-mono-ve text-sm font-extrabold ${sel ? "text-emerald-300" : (rec.netoAlCobroUsdt < 0 ? "text-rose-700" : "text-slate-950")}">
+            ${rec.netoAlCobroUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(rec.netoAlCobroUsdt))} USDT
           </div>
-          ${esMetodoBs(met)
-            ? `<div class="font-mono-ve text-[10px] font-bold ${sel ? "text-slate-300" : "text-slate-600"}">En cuenta: Bs. ${formatearMilesComa(rec.netoBs)} • ${formatearMilesComa(rec.netoUsdtDia)} USDT</div>`
-            : `<div class="font-mono-ve text-[10px] ${sel ? "text-slate-300" : "text-slate-500"}">Entradas: $${formatearMilesComa(rec.cobradoUsd)} • Sal: -$${formatearMilesComa(rec.gastoUsd)}</div>`}
+          <div class="font-mono-ve text-[10px] font-bold ${sel ? "text-slate-300" : "text-emerald-800"}">
+            Cierre: ${formatearMilesComa(rec.netoCierreUsdt)} USDT${diffTxt}
+          </div>
+          ${(esMetodoBs(met) || esMetodoEur(met)) && rec.netoBs > 0
+            ? `<div class="font-mono-ve text-[10px] ${sel ? "text-slate-400" : "text-slate-500"}">Bs. ${formatearMilesComa(rec.netoBs)}</div>`
+            : ""}
         </button>
       `;
     }).join("");
@@ -575,7 +685,13 @@ export async function mount(root, state) {
       return alert("No hay ventas, abonos ni gastos abiertos para cerrar.");
     }
 
-    if (!confirm(`¿Confirmar el Cierre de Caja por ${formatearMilesComa(arq.totalNetoUsdtDia)} USDT (En cuenta Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)})?`)) return;
+    if (!confirm(
+      `¿Confirmar el Cierre de Caja?\n\n` +
+      `• Al cobro: ${formatearMilesComa(arq.netoAlCobroUsdt)} USDT\n` +
+      `• Equivalencia al cierre: ${formatearMilesComa(arq.netoCierreUsdt)} USDT\n` +
+      `• Variación del día: ${arq.variacionTotalUsdt > 0 ? "+" : ""}${formatearMilesComa(arq.variacionTotalUsdt)} USDT\n` +
+      `• En cuenta Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}`
+    )) return;
 
     cerrando = true;
     const btn = root.querySelector("#btnEjecutarCierre");
@@ -588,20 +704,34 @@ export async function mount(root, state) {
       const cierreId = `CIERRE-${fechaHoyLocal}-${now}`;
       const fechaHoraTxt = formatearFechaHora(now);
       const desgloseObj = {};
-      for (const [m, r] of arq.porMetodo.entries()) desgloseObj[m] = r.netoUsd;
+      for (const [m, r] of arq.porMetodo.entries()) {
+        desgloseObj[m] = {
+          netoAlCobroUsdt: r.netoAlCobroUsdt,
+          netoCierreUsdt: r.netoCierreUsdt,
+          variacionUsdt: r.variacionUsdt,
+          netoBs: r.netoBs
+        };
+      }
 
       await setDoc(doc(refs.cierresCaja(), cierreId), {
         id: cierreId,
         fechaIso: fechaHoyLocal,
         fechaHoraTxt,
         cerradoTs: now,
+        tasaUsdtCierre: arq.tUsdtActual,
         totalVentasUsd: arq.totalVentasUsd,
+        totalVentasCierreUsdt: arq.totalVentasCierreUsdt,
         totalAbonosUsd: arq.totalAbonosUsd,
+        totalAbonosCierreUsdt: arq.totalAbonosCierreUsdt,
         totalGastosUsd: arq.totalGastosUsd,
+        totalGastosCierreUsdt: arq.totalGastosCierreUsdt,
         totalGastosExternosUsd: arq.totalGastosExternosUsd,
-        netoCajaUsd: arq.netoCajaUsd,
+        netoCajaUsd: arq.netoAlCobroUsdt,
+        netoAlCobroUsdt: arq.netoAlCobroUsdt,
+        netoCierreUsdt: arq.netoCierreUsdt,
+        variacionTotalUsdt: arq.variacionTotalUsdt,
         totalNetoBs: arq.totalNetoBs,
-        totalNetoUsdtDia: arq.totalNetoUsdtDia,
+        totalNetoUsdtDia: arq.netoCierreUsdt,
         cantidadNotas: notasACerrar.length,
         cantidadAbonos: arq.cantidadAbonos,
         cantidadGastos: arq.cantidadGastos,
