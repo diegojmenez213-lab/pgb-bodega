@@ -5,6 +5,13 @@ import {
   obtenerFechaLocalIso
 } from "../core/db.js";
 
+const EXPIRACION_COT_MS = 3 * 24 * 60 * 60 * 1000;
+const ALERTA_COT_HORAS_MS = 24 * 60 * 60 * 1000;
+
+function redondear2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
+
 function escaparHtml(str = "") {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -35,8 +42,9 @@ function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = 
   return `${negativo ? "-" : ""}${enteraFmt}`;
 }
 
-function fmtUsd(n) {
-  return `$${formatearMilesComa(n)}`;
+function fmtUsdt(n) {
+  const val = Number(n || 0);
+  return `${val < 0 ? "-" : ""}${formatearMilesComa(Math.abs(val))} USDT`;
 }
 
 function getTasaActiva(state) {
@@ -50,26 +58,90 @@ function getTasaActiva(state) {
   };
 }
 
+function esMetodoBs(metodo = "") {
+  return String(metodo || "").toLowerCase().includes("bs");
+}
+
+function esMetodoEur(metodo = "") {
+  return String(metodo || "").toLowerCase().includes("eur");
+}
+
+function esMetodoBancoBs(metodo = "") {
+  const m = String(metodo || "").toLowerCase();
+  return m.includes("bs") && !m.includes("efectivo");
+}
+
 function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   const val = Math.max(0, Number(saldo || 0));
-  if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
+  if (!monedaDeuda || monedaDeuda === "USDT") return redondear2(val);
   const tUsdt = Number(tasas.usdtActiva || 0);
-  if (tUsdt <= 0) return Number(val.toFixed(2));
+  if (tUsdt <= 0) return redondear2(val);
   if (monedaDeuda === "EUR_BCV") {
     const tEur = Number(tasas.eurActiva || 0);
-    return tEur > 0 ? Number(((val * tEur) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+    return tEur > 0 ? redondear2((val * tEur) / tUsdt) : redondear2(val);
   }
   if (monedaDeuda === "USD_BCV") {
     const tBcv = Number(tasas.bcvActiva || 0);
-    return tBcv > 0 ? Number(((val * tBcv) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+    return tBcv > 0 ? redondear2((val * tBcv) / tUsdt) : redondear2(val);
   }
-  return Number(val.toFixed(2));
+  return redondear2(val);
 }
 
 function esGastoCajaOperativa(g) {
   if (!g) return true;
   if (g.origenFondos === "capital_externo" || g.esCapitalExterno === true) return false;
   return true;
+}
+
+function convertirMovimientoAUsdtYBs(montoUsd, montoBsRaw, metodo, tasas, fallbackNota = null) {
+  const tBcv = Number(tasas.bcvActiva || fallbackNota?.tasaBcvUsada || 0);
+  const tUsdt = Number(tasas.usdtActiva || fallbackNota?.tasaUsdtUsada || 0);
+  const tEur = Number(tasas.eurActiva || fallbackNota?.tasaEurUsada || 0);
+  const usd = Number(montoUsd || 0);
+  const bsRaw = Number(montoBsRaw || 0);
+
+  if (esMetodoBs(metodo)) {
+    const modoBs = fallbackNota?.tasaBsModo || fallbackNota?.tarifaVentaModo || "BCV";
+    const tParaBs = modoBs === "EUR"
+      ? (tEur > 0 ? tEur : tBcv)
+      : (modoBs === "USDT" ? (tUsdt > 0 ? tUsdt : tBcv) : (tBcv > 0 ? tBcv : tUsdt));
+    const bs = bsRaw > 0 ? redondear2(bsRaw) : (tParaBs > 0 ? redondear2(usd * tParaBs) : 0);
+    const usdtDia = tUsdt > 0 && bs > 0
+      ? redondear2(bs / tUsdt)
+      : (tBcv > 0 && bs > 0 ? redondear2(bs / tBcv) : redondear2(usd));
+    return { usdtDia, bs };
+  }
+
+  if (esMetodoEur(metodo)) {
+    const bs = tEur > 0 ? redondear2(usd * tEur) : bsRaw;
+    const usdtDia = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(usd);
+    return { usdtDia, bs: 0 };
+  }
+
+  return { usdtDia: redondear2(usd), bs: 0 };
+}
+
+function calcularGastoUsdtYBs(g, tasas) {
+  const tBcv = Number(tasas.bcvActiva || g.tasaBcvUsada || 0);
+  const tUsdt = Number(tasas.usdtActiva || g.tasaUsdtUsada || 0);
+  const tEur = Number(tasas.eurActiva || g.tasaEurUsada || 0);
+  const met = g.metodo || "Efectivo USD";
+  const mOrig = Number(g.montoOriginal ?? g.montoUsd ?? 0);
+  const mBs = Number(g.montoBs || 0);
+
+  if (esMetodoBs(met)) {
+    const bs = mBs > 0 ? redondear2(mBs) : (mOrig > 0 ? redondear2(mOrig) : (tBcv > 0 ? redondear2(Number(g.montoUsd || 0) * tBcv) : 0));
+    const usdtDia = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
+    return { usdtDia, bs };
+  }
+
+  if (esMetodoEur(met)) {
+    const bs = mBs > 0 ? redondear2(mBs) : (tEur > 0 ? redondear2(mOrig * tEur) : 0);
+    const usdtDia = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
+    return { usdtDia, bs: 0 };
+  }
+
+  return { usdtDia: redondear2(Number(g.montoUsdt || g.montoUsd || mOrig || 0)), bs: 0 };
 }
 
 function obtenerDatosSemanaCaracas() {
@@ -129,6 +201,11 @@ function pagoTieneComprobante(p = {}) {
   );
 }
 
+function obtenerExpiracionCot(c) {
+  const creado = Number(c?.creadoTs || 0);
+  return Number(c?.expiraTs || (creado > 0 ? creado + EXPIRACION_COT_MS : 0));
+}
+
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
@@ -144,10 +221,10 @@ export async function mount(root, state) {
   let cacheCatalogo = [];
   let cacheNotas = [];
   let cacheGastos = [];
+  let cacheCotizaciones = [];
 
   root.innerHTML = `
     <div id="inicioWrap" class="space-y-6 max-w-7xl mx-auto pb-6">
-      <!-- Encabezado limpio estilo Central -->
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Panel Ejecutivo • En vivo</div>
@@ -163,7 +240,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Divisiones / Accesos Directos (Cuadrícula limpia tipo tarjetas Central) -->
       <div>
         <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-3">Operaciones Principales</div>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -213,21 +289,20 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Indicadores Clave (KPIs) -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Facturado Hoy</div>
-          <div id="kpiHoyTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0</div>
+          <div id="kpiHoyTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">0 USDT</div>
           <div id="kpiHoyNotas" class="text-[11px] font-semibold text-slate-500 mt-1">0 operaciones</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
-          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Cobrado Hoy</div>
-          <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">$0</div>
-          <div id="kpiHoyCobradoSub" class="text-[11px] font-semibold text-slate-500 mt-1">Ventas + abonos del día</div>
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Cobrado Neto Hoy</div>
+          <div id="kpiHoyCobrado" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-emerald-700 mt-1.5">0 USDT</div>
+          <div id="kpiHoyCobradoSub" class="text-[11px] font-semibold text-slate-500 mt-1">Ventas + abonos − salidas</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Ventas Semana</div>
-          <div id="kpiSemanaTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">$0</div>
+          <div id="kpiSemanaTotal" class="font-mono-ve text-xl sm:text-2xl font-extrabold text-slate-950 mt-1.5">0 USDT</div>
           <div id="kpiSemanaRango" class="text-[11px] font-semibold text-slate-500 mt-1">Lun ${semanaInicial.rangoTexto}</div>
         </div>
         <div class="ve-card p-4 sm:p-5 bg-white">
@@ -237,7 +312,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Rendimiento Semanal + Monitoreo Inteligente -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div class="lg:col-span-7 ve-card p-4 sm:p-5 bg-white flex flex-col justify-between space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-2">
@@ -288,13 +362,13 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Barra de Administración Inferior tipo Central -->
       <div>
         <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2.5">Administración</div>
         <div class="ve-dock-bar rounded-2xl bg-slate-950 text-white p-2.5 sm:px-5 sm:py-3.5 grid grid-cols-2 sm:grid-cols-4 gap-2 shadow-md">
           <button type="button" data-go="cotizaciones" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
             <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sm">📄</span>
-            <span>Cotizaciones</span>
+            <span class="truncate">Cotizaciones</span>
+            <span id="badgeCotsInicioDock" class="hidden ml-auto px-1.5 py-0.5 rounded-full bg-amber-500 text-white font-mono-ve text-[10px] font-extrabold">0</span>
           </button>
           <button type="button" data-go="clientes" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/10 transition text-xs font-bold cursor-pointer">
             <span class="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center text-sm">👥</span>
@@ -398,19 +472,24 @@ export async function mount(root, state) {
     return alertas.sort((a, b) => a.stockActual - b.stockActual || a.pctRestante - b.pctRestante);
   }
 
-  function renderNotificaciones({ alertasStock = [], sinComprobante = 0, vencidas30 = 0 }) {
+  function renderNotificaciones({ alertasStock = [], sinComprobante = 0, vencidas30 = 0, cotsPorVencer = 0 }) {
     const cont = root.querySelector("#listaNotificacionesInicio");
     const badge = root.querySelector("#badgeNotifTotal");
     const kpiCount = root.querySelector("#kpiAlertasCount");
     const kpiSub = root.querySelector("#kpiAlertasSub");
     if (!cont) return;
 
-    const totalAvisos = alertasStock.length + (sinComprobante > 0 ? 1 : 0) + (vencidas30 > 0 ? 1 : 0);
+    const totalAvisos =
+      alertasStock.length +
+      (sinComprobante > 0 ? 1 : 0) +
+      (vencidas30 > 0 ? 1 : 0) +
+      (cotsPorVencer > 0 ? 1 : 0);
+
     badge.textContent = String(totalAvisos);
     kpiCount.textContent = String(totalAvisos);
     kpiSub.textContent = alertasStock.length
       ? `${alertasStock.length} producto(s) bajo 20%`
-      : "Sin quiebres críticos de stock";
+      : (totalAvisos > 0 ? "Avisos operativos pendientes" : "Sin quiebres críticos de stock");
 
     const itemsHtml = [];
 
@@ -422,6 +501,18 @@ export async function mount(root, state) {
             <div class="text-[11px] text-rose-700 mt-0.5">Tienes <strong>${vencidas30}</strong> nota(s) con saldo vencido por gestionar.</div>
           </div>
           <span class="text-xs font-extrabold text-rose-800 shrink-0">Revisar →</span>
+        </div>
+      `);
+    }
+
+    if (cotsPorVencer > 0) {
+      itemsHtml.push(`
+        <div data-go-notif="archivo" class="p-3 rounded-xl bg-sky-50 border border-sky-200 flex items-start justify-between gap-2 cursor-pointer hover:bg-sky-100/70 transition">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-sky-950">Cotizaciones por vencer (&lt;24h)</div>
+            <div class="text-[11px] text-sky-800 mt-0.5"><strong>${cotsPorVencer}</strong> cotización(es) se borrarán pronto si el cliente no confirma.</div>
+          </div>
+          <span class="text-xs font-extrabold text-sky-900 shrink-0">Ver →</span>
         </div>
       `);
     }
@@ -478,11 +569,12 @@ export async function mount(root, state) {
     });
   }
 
-  function pintarDashboardConDatos(catalogo = [], notas = [], gastos = []) {
+  function pintarDashboardConDatos(catalogo = [], notas = [], gastos = [], cotizaciones = []) {
     if (!root.isConnected) return;
     cacheCatalogo = catalogo;
     cacheNotas = notas;
     cacheGastos = gastos;
+    cacheCotizaciones = cotizaciones;
 
     const semana = obtenerDatosSemanaCaracas();
     const tasas = getTasaActiva(state);
@@ -497,8 +589,9 @@ export async function mount(root, state) {
     if (badgeGrafEl) badgeGrafEl.textContent = semana.rangoTexto;
 
     let hoyTotal = 0;
-    let hoyCobradoVentas = 0;
-    let hoyCobradoAbonos = 0;
+    let hoyCobradoVentasUsdt = 0;
+    let hoyCobradoAbonosUsdt = 0;
+    let hoyBancoBsNeto = 0;
     let hoyNotas = 0;
     let semanaTotal = 0;
     let sinComprobante = 0;
@@ -514,8 +607,8 @@ export async function mount(root, state) {
       const saldoPend = Number(n.saldoPendienteUsd ?? (n.esCredito ? total : 0) ?? 0);
 
       if (saldoPend > 0.01) {
-        carteraActivaUsdt = Number(
-          (carteraActivaUsdt + convertirSaldoAUsdt(saldoPend, n.monedaCredito || "USDT", tasas)).toFixed(2)
+        carteraActivaUsdt = redondear2(
+          carteraActivaUsdt + convertirSaldoAUsdt(saldoPend, n.monedaCredito || "USDT", tasas)
         );
         const baseTs = Number(n.creadoTs || 0);
         const dias = baseTs ? (ahora - baseTs) / 86400000 : 0;
@@ -526,18 +619,28 @@ export async function mount(root, state) {
 
       if (mapaDias.has(fIso)) {
         const itemDia = mapaDias.get(fIso);
-        itemDia.totalUsd = Number((itemDia.totalUsd + total).toFixed(2));
+        itemDia.totalUsd = redondear2(itemDia.totalUsd + total);
         itemDia.cantidadVentas += 1;
-        semanaTotal = Number((semanaTotal + total).toFixed(2));
+        semanaTotal = redondear2(semanaTotal + total);
       }
 
       if (fIso === semana.hoyIso) {
-        hoyTotal = Number((hoyTotal + total).toFixed(2));
+        hoyTotal = redondear2(hoyTotal + total);
         hoyNotas += 1;
         if (Array.isArray(n.pagos)) {
           for (const p of n.pagos) {
             if (p.usandoSaldoFavor || p.metodo === "Saldo a Favor") continue;
-            hoyCobradoVentas += Number(p.montoUsd || 0);
+            const conv = convertirMovimientoAUsdtYBs(p.montoUsd, p.montoBs, p.metodo, tasas, {
+              tasaBsModo: p.tasaBsModo,
+              tarifaVentaModo: n.tarifaVentaModo,
+              tasaBcvUsada: n.tasaBcvUsada,
+              tasaUsdtUsada: n.tasaUsdtUsada,
+              tasaEurUsada: n.tasaEurUsada
+            });
+            hoyCobradoVentasUsdt = redondear2(hoyCobradoVentasUsdt + conv.usdtDia);
+            if (esMetodoBancoBs(p.metodo)) {
+              hoyBancoBsNeto = redondear2(hoyBancoBsNeto + conv.bs);
+            }
           }
         }
       }
@@ -550,7 +653,17 @@ export async function mount(root, state) {
             const montoEquiv = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
               ? Number(ab.montoUsdEquivalente)
               : Number(ab.montoUsd || 0);
-            hoyCobradoAbonos += montoEquiv + Number(ab.sobrepagoUsd || 0);
+            const totalAb = redondear2(montoEquiv + Number(ab.sobrepagoUsd || 0));
+            const convAb = convertirMovimientoAUsdtYBs(totalAb, ab.montoBs, ab.metodo, tasas, {
+              tarifaVentaModo: "BCV",
+              tasaBcvUsada: ab.tasaBcvUsada,
+              tasaUsdtUsada: ab.tasaUsdtUsada,
+              tasaEurUsada: ab.tasaEurUsada
+            });
+            hoyCobradoAbonosUsdt = redondear2(hoyCobradoAbonosUsdt + convAb.usdtDia);
+            if (esMetodoBancoBs(ab.metodo)) {
+              hoyBancoBsNeto = redondear2(hoyBancoBsNeto + convAb.bs);
+            }
           }
         }
       }
@@ -564,24 +677,58 @@ export async function mount(root, state) {
       }
     }
 
-    const gastosHoyCajaUsd = gastos
-      .filter((g) => esGastoCajaOperativa(g) && String(g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "")) === semana.hoyIso)
-      .reduce((acc, g) => acc + Number(g.montoUsd || 0), 0);
+    let hoyGastosCajaUsdt = 0;
+    for (const g of gastos) {
+      if (!esGastoCajaOperativa(g)) continue;
+      const gFecha = String(g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : ""));
+      if (gFecha !== semana.hoyIso) continue;
+      const gConv = calcularGastoUsdtYBs(g, tasas);
+      hoyGastosCajaUsdt = redondear2(hoyGastosCajaUsdt + gConv.usdtDia);
+      if (esMetodoBancoBs(g.metodo)) {
+        hoyBancoBsNeto = redondear2(hoyBancoBsNeto - gConv.bs);
+      }
+    }
 
-    const hoyCobradoTotal = Number((hoyCobradoVentas + hoyCobradoAbonos).toFixed(2));
+    const hoyNetoCobradoUsdt = redondear2(hoyCobradoVentasUsdt + hoyCobradoAbonosUsdt - hoyGastosCajaUsdt);
     const diasActualizados = Array.from(mapaDias.values());
     const unidadesTotales = catalogo.reduce((acc, p) => acc + Math.max(0, Number(p.stockAlmacen || 0)), 0);
 
-    root.querySelector("#kpiHoyTotal").textContent = fmtUsd(hoyTotal);
-    root.querySelector("#kpiHoyNotas").textContent = `${hoyNotas} operación(es) hoy`;
-    root.querySelector("#kpiHoyCobrado").textContent = fmtUsd(hoyCobradoTotal);
-    root.querySelector("#kpiHoyCobradoSub").textContent =
-      hoyCobradoAbonos > 0.01
-        ? `Ventas ${fmtUsd(hoyCobradoVentas)} + Abonos ${fmtUsd(hoyCobradoAbonos)}`
-        : (gastosHoyCajaUsd > 0.01 ? `Salidas caja hoy: -${fmtUsd(gastosHoyCajaUsd)}` : "Ingreso efectivo del día");
-    root.querySelector("#kpiSemanaTotal").textContent = fmtUsd(semanaTotal);
+    const cotsVigentes = cotizaciones.filter((c) => {
+      const exp = obtenerExpiracionCot(c);
+      return !exp || exp > ahora;
+    });
+    const cotsPorVencer = cotsVigentes.filter((c) => {
+      const exp = obtenerExpiracionCot(c);
+      return exp > ahora && (exp - ahora) <= ALERTA_COT_HORAS_MS;
+    }).length;
 
-    root.querySelector("#subCardVentasHoy").textContent = `${hoyNotas} venta(s) • ${fmtUsd(hoyTotal)}`;
+    const badgeCotsDock = root.querySelector("#badgeCotsInicioDock");
+    if (badgeCotsDock) {
+      if (cotsVigentes.length > 0) {
+        badgeCotsDock.textContent = String(cotsVigentes.length);
+        badgeCotsDock.classList.remove("hidden");
+      } else {
+        badgeCotsDock.classList.add("hidden");
+      }
+    }
+
+    root.querySelector("#kpiHoyTotal").textContent = fmtUsdt(hoyTotal);
+    root.querySelector("#kpiHoyNotas").textContent = `${hoyNotas} operación(es) hoy`;
+    root.querySelector("#kpiHoyCobrado").textContent = fmtUsdt(hoyNetoCobradoUsdt);
+
+    if (Math.abs(hoyBancoBsNeto) > 0.01) {
+      root.querySelector("#kpiHoyCobradoSub").textContent = `Cuenta Bs. hoy: Bs. ${formatearMilesComa(hoyBancoBsNeto)}`;
+    } else if (hoyCobradoAbonosUsdt > 0.01) {
+      root.querySelector("#kpiHoyCobradoSub").textContent = `Ventas ${formatearMilesComa(hoyCobradoVentasUsdt)} + Abonos ${formatearMilesComa(hoyCobradoAbonosUsdt)}`;
+    } else if (hoyGastosCajaUsdt > 0.01) {
+      root.querySelector("#kpiHoyCobradoSub").textContent = `Salidas caja hoy: -${fmtUsdt(hoyGastosCajaUsdt)}`;
+    } else {
+      root.querySelector("#kpiHoyCobradoSub").textContent = "Ingreso neto efectivo del día";
+    }
+
+    root.querySelector("#kpiSemanaTotal").textContent = fmtUsdt(semanaTotal);
+
+    root.querySelector("#subCardVentasHoy").textContent = `${hoyNotas} venta(s) • ${fmtUsdt(hoyTotal)}`;
     root.querySelector("#subCardInventario").textContent = `${catalogo.length} ítems • ${unidadesTotales} und`;
     root.querySelector("#subCardDeudores").textContent = carteraActivaUsdt > 0.01
       ? `${formatearMilesComa(carteraActivaUsdt)} USDT por cobrar${vencidas30 > 0 ? ` (${vencidas30} +30d)` : ""}`
@@ -593,28 +740,33 @@ export async function mount(root, state) {
     renderNotificaciones({
       alertasStock,
       sinComprobante,
-      vencidas30
+      vencidas30,
+      cotsPorVencer
     });
   }
 
-  async function cargarDashboard(forzar = false) {
+  async function cargarDashboard(forzarCatalogo = false) {
     const btnRef = root.querySelector("#btnRefrescarInicio");
     if (btnRef) btnRef.disabled = true;
 
     try {
-      const [catalogo, notas, gastos] = await Promise.all([
+      // Nunca forzamos descarga histórica de años en Inicio; usamos la ventana live de 4 meses + deudas activas
+      const [catalogo, notas, gastos, cotizaciones] = await Promise.all([
         typeof state.obtenerCatalogo === "function"
-          ? state.obtenerCatalogo({ forzar })
+          ? state.obtenerCatalogo({ forzar: forzarCatalogo })
           : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
         typeof state.obtenerNotas === "function"
-          ? state.obtenerNotas({ forzar })
+          ? state.obtenerNotas({ forzar: false })
           : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
         typeof state.obtenerGastos === "function"
-          ? state.obtenerGastos({ forzar })
-          : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+          ? state.obtenerGastos({ forzar: false })
+          : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        typeof state.obtenerCotizaciones === "function"
+          ? state.obtenerCotizaciones({ forzar: forzarCatalogo })
+          : getDocs(refs.cotizaciones()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
       ]);
 
-      pintarDashboardConDatos(catalogo, notas, gastos);
+      pintarDashboardConDatos(catalogo, notas, gastos, cotizaciones);
     } catch (err) {
       console.warn("Error cargando Inicio:", err);
     } finally {
@@ -626,17 +778,18 @@ export async function mount(root, state) {
 
   const onTasaChanged = () => {
     if (!root.isConnected) return;
-    pintarDashboardConDatos(cacheCatalogo, cacheNotas, cacheGastos);
+    pintarDashboardConDatos(cacheCatalogo, cacheNotas, cacheGastos, cacheCotizaciones);
   };
   window.addEventListener("ve-tasa-changed", onTasaChanged);
 
   const unsubLive = typeof state.suscribir === "function"
-    ? state.suscribir(["catalogo", "notasEntrega", "gastosCaja", "empresa"], () => {
+    ? state.suscribir(["catalogo", "notasEntrega", "gastosCaja", "cotizaciones", "empresa"], () => {
         if (!root.isConnected) return;
         pintarDashboardConDatos(
           state.live?.catalogo || [],
           state.live?.notasEntrega || [],
-          state.live?.gastosCaja || []
+          state.live?.gastosCaja || [],
+          state.live?.cotizaciones || []
         );
       })
     : null;
