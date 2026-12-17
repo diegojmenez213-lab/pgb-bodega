@@ -9,6 +9,7 @@ import {
 } from "../core/db.js";
 
 const DIAS_90_MS = 90 * 24 * 60 * 60 * 1000;
+const DIAS_120_MS = 120 * 24 * 60 * 60 * 1000;
 
 const PALETA_SERIES = [
   "#0f172a", // Slate 900
@@ -22,6 +23,10 @@ const PALETA_SERIES = [
   "#2563eb", // Blue 600
   "#4f46e5"  // Indigo 600
 ];
+
+function redondear2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
 
 function escaparHtml(str = "") {
   return String(str)
@@ -66,18 +71,18 @@ function getTasaActiva(state) {
 
 function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   const val = Math.max(0, Number(saldo || 0));
-  if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
+  if (!monedaDeuda || monedaDeuda === "USDT") return redondear2(val);
   const tUsdt = Number(tasas.usdtActiva || 0);
-  if (tUsdt <= 0) return Number(val.toFixed(2));
+  if (tUsdt <= 0) return redondear2(val);
   if (monedaDeuda === "EUR_BCV") {
     const tEur = Number(tasas.eurActiva || 0);
-    return tEur > 0 ? Number(((val * tEur) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+    return tEur > 0 ? redondear2((val * tEur) / tUsdt) : redondear2(val);
   }
   if (monedaDeuda === "USD_BCV") {
     const tBcv = Number(tasas.bcvActiva || 0);
-    return tBcv > 0 ? Number(((val * tBcv) / tUsdt).toFixed(2)) : Number(val.toFixed(2));
+    return tBcv > 0 ? redondear2((val * tBcv) / tUsdt) : redondear2(val);
   }
-  return Number(val.toFixed(2));
+  return redondear2(val);
 }
 
 function convertirFavorClienteAUsdt(cli = {}, tasas = {}) {
@@ -86,7 +91,7 @@ function convertirFavorClienteAUsdt(cli = {}, tasas = {}) {
   const modo = String(cli?.saldoFavorTasaModo || "").toUpperCase();
   const met = String(cli?.saldoFavorMetodo || "").toLowerCase();
   const esUsdt = modo === "USDT" || (!modo && (met.includes("usdt") || met.includes("binance") || met.includes("zelle") || met.includes("efectivo usd")));
-  if (esUsdt) return Number(monto.toFixed(2));
+  if (esUsdt) return redondear2(monto);
 
   const tBcv = Number(tasas.bcvActiva || 0);
   const tEur = Number(tasas.eurActiva || 0);
@@ -94,9 +99,21 @@ function convertirFavorClienteAUsdt(cli = {}, tasas = {}) {
   const esEur = modo === "EUR" || (!modo && met.includes("eur"));
   const tasaOrig = esEur ? (tEur > 0 ? tEur : tBcv) : (tBcv > 0 ? tBcv : tUsdt);
   if (tasaOrig > 0 && tUsdt > 0) {
-    return Number(((monto * tasaOrig) / tUsdt).toFixed(2));
+    return redondear2((monto * tasaOrig) / tUsdt);
   }
-  return Number(monto.toFixed(2));
+  return redondear2(monto);
+}
+
+function etiquetaMontoFavorOriginal(cli = {}) {
+  const monto = Math.max(0, Number(cli?.saldoAFavorUsd || 0));
+  const modo = String(cli?.saldoFavorTasaModo || "").toUpperCase();
+  const met = String(cli?.saldoFavorMetodo || "").trim();
+  const esUsdt = modo === "USDT" || (!modo && met.toLowerCase().includes("usdt"));
+  const esEur = modo === "EUR" || (!modo && met.toLowerCase().includes("eur"));
+  const base = esUsdt
+    ? `${formatearMilesComa(monto)} USDT`
+    : (esEur ? `€${formatearMilesComa(monto)}` : `$${formatearMilesComa(monto)} BCV`);
+  return met ? `${base} (${met})` : base;
 }
 
 function construirMapaTiposCategorias(empresa = {}) {
@@ -192,10 +209,10 @@ function calcularUsdtHistoricoGasto(g = {}, fallbackTasas = {}) {
   }
 
   return {
-    montoUsdtDia: Number(Math.max(0, montoUsdtDia).toFixed(2)),
-    tasaUsdtDia: Number(tasaUsdtDia.toFixed(2)),
-    montoOriginal: Number(montoOriginal.toFixed(2)),
-    montoBs: Number(montoBs.toFixed(2))
+    montoUsdtDia: redondear2(Math.max(0, montoUsdtDia)),
+    tasaUsdtDia: redondear2(tasaUsdtDia),
+    montoOriginal: redondear2(montoOriginal),
+    montoBs: redondear2(montoBs)
   };
 }
 
@@ -329,7 +346,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Comparativa en vivo de ventas, inversión (costo), gastos, delivery y ganancia neta real en USDT.
+            Comparativa en vivo de ventas, inversión (costo), gastos, delivery, saldos a favor y ganancia neta real en USDT.
           </p>
         </div>
         <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -344,7 +361,7 @@ export async function mount(root, state) {
             <button type="button" data-preset="semana" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Esta Semana</button>
             <button type="button" data-preset="mes" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer">Este Mes</button>
             <button type="button" data-preset="3meses" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Últimos 3 Meses</button>
-            <button type="button" data-preset="todo" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Todo</button>
+            <button type="button" data-preset="todo" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">☁️ Todo</button>
           </div>
           <div id="badgeRangoActivo" class="text-[11px] font-bold text-slate-500"></div>
         </div>
@@ -364,8 +381,8 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- KPIs Gerenciales del Período -->
-      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <!-- KPIs Gerenciales del Período (6 tarjetas equilibradas) -->
+      <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Vendido</div>
           <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">0 USDT</div>
@@ -393,10 +410,22 @@ export async function mount(root, state) {
         <div class="ve-card p-3.5 border-sky-200 bg-sky-50/40">
           <div class="text-[10px] font-extrabold uppercase text-sky-800">Delivery</div>
           <div id="kpiDeliveryNeto" class="font-mono-ve text-lg font-extrabold text-sky-900 mt-1">0 USDT</div>
-          <div id="kpiDeliverySub" class="text-[11px] font-bold text-sky-800/80 mt-0.5">Cobrado 0 USDT • Gasolina 0 USDT</div>
+          <div id="kpiDeliverySub" class="text-[11px] font-bold text-sky-800/80 mt-0.5">Cobrado 0 • Gasolina 0 USDT</div>
         </div>
 
-        <div class="ve-card p-3.5 col-span-2 lg:col-span-1">
+        <div id="cardSaldosFavorClientes" class="ve-card p-3.5 border-violet-200 bg-violet-50/40">
+          <button type="button" id="btnToggleDesgloseFavor" class="w-full text-left cursor-pointer">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[10px] font-extrabold uppercase text-violet-900">Saldos a Favor Clientes</span>
+              <span id="icoDesgloseFavor" class="text-[10px] font-extrabold text-violet-900">▾</span>
+            </div>
+            <div id="kpiSaldoFavorTotal" class="font-mono-ve text-lg font-extrabold text-violet-900 mt-1">0 USDT</div>
+            <div id="kpiSaldoFavorSub" class="text-[11px] font-bold text-violet-800/80 mt-0.5">Pasivo aparte • No altera ganancia</div>
+          </button>
+          <div id="panelDesgloseFavor" class="hidden mt-2.5 pt-2.5 border-t border-violet-200/90 space-y-1 text-[11px] max-h-44 overflow-y-auto"></div>
+        </div>
+
+        <div class="ve-card p-3.5">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Neto Real</div>
           <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0%</div>
           <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: 0 USDT</div>
@@ -420,7 +449,6 @@ export async function mount(root, state) {
         </summary>
 
         <div class="mt-3 pt-3 border-t border-amber-200/80 space-y-2.5">
-          <p id="subSaldoFavorAnalitica" class="text-[11px] font-semibold text-emerald-900"></p>
           <div id="listaMovimientosGastosDesplegable" class="space-y-1.5 max-h-80 overflow-y-auto"></div>
         </div>
       </details>
@@ -444,9 +472,9 @@ export async function mount(root, state) {
             <div id="wrapSelectorMetrica" class="lg:col-span-8">
               <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">2. ¿Qué número quieres medir?</div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5" id="grupoMetrica">
-                <button type="button" data-met="ventas" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-emerald-700 text-white border-emerald-700">Ventas ($)</button>
-                <button type="button" data-met="inversion" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Inversión ($)</button>
-                <button type="button" data-met="ganancia" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Ganancia ($)</button>
+                <button type="button" data-met="ventas" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-emerald-700 text-white border-emerald-700">Ventas (USDT)</button>
+                <button type="button" data-met="inversion" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Inversión (USDT)</button>
+                <button type="button" data-met="ganancia" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Ganancia (USDT)</button>
                 <button type="button" data-met="unidades" class="btn-met py-1.5 px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer bg-white text-slate-700 border-slate-300">Unidades</button>
               </div>
             </div>
@@ -539,6 +567,7 @@ export async function mount(root, state) {
   let listaProveedoresDisponibles = [];
   let archivoCompletoCargado = false;
   let desgloseGananciaAbierto = false;
+  let desgloseFavorAbierto = false;
 
   let presetActivo = "mes";
   let fechaDesdeIso = "";
@@ -565,6 +594,13 @@ export async function mount(root, state) {
     root.querySelector("#panelDesgloseGanancia")?.classList.toggle("hidden", !desgloseGananciaAbierto);
     const ico = root.querySelector("#icoDesgloseGanancia");
     if (ico) ico.textContent = desgloseGananciaAbierto ? "▴" : "▾";
+  });
+
+  root.querySelector("#btnToggleDesgloseFavor").addEventListener("click", () => {
+    desgloseFavorAbierto = !desgloseFavorAbierto;
+    root.querySelector("#panelDesgloseFavor")?.classList.toggle("hidden", !desgloseFavorAbierto);
+    const ico = root.querySelector("#icoDesgloseFavor");
+    if (ico) ico.textContent = desgloseFavorAbierto ? "▴" : "▾";
   });
 
   root.querySelector("#btnIrCierreDesdeAnalitica").addEventListener("click", () => {
@@ -637,7 +673,7 @@ export async function mount(root, state) {
     if (presetActivo === "3meses") {
       return { desdeTs: inicioRangoPreset("3meses", ahora), hastaTs: ahora, etiqueta: "Últimos 3 Meses" };
     }
-    return { desdeTs: 0, hastaTs: ahora, etiqueta: "Todo el Historial" };
+    return { desdeTs: 0, hastaTs: ahora, etiqueta: "Todo el Historial (Nube)" };
   }
 
   function filtrarNotasEnRango() {
@@ -670,9 +706,9 @@ export async function mount(root, state) {
       for (const it of items) {
         const cant = Math.max(0, Number(it.cantidad || 0));
         if (cant <= 0) continue;
-        const venta = Number((cant * Number(it.precioUsd || 0)).toFixed(2));
-        const costo = Number((cant * Number(it.costoUsd || 0)).toFixed(2));
-        const ganancia = Number((venta - costo).toFixed(2));
+        const venta = redondear2(cant * Number(it.precioUsd || 0));
+        const costo = redondear2(cant * Number(it.costoUsd || 0));
+        const ganancia = redondear2(venta - costo);
         const origen = it.origen === "planta" ? "planta" : "almacen";
         const meta = resolverMetaProducto(it);
 
@@ -910,10 +946,10 @@ export async function mount(root, state) {
     const gastosRango = filtrarGastosEnRango();
     const lineasTodas = extraerLineasVendidas(notasRango);
 
-    const totalVendidoUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
-    const totalEnviosCobradosUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0).toFixed(2));
-    const totalInversionUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
-    const utilidadBrutaUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0).toFixed(2));
+    const totalVendidoUsdt = redondear2(notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0));
+    const totalEnviosCobradosUsdt = redondear2(notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0));
+    const totalInversionUsdt = redondear2(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0));
+    const utilidadBrutaUsdt = redondear2(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0));
 
     let totalGastosUsdt = 0;
     let totalGastosOperativosUsdt = 0;
@@ -927,14 +963,14 @@ export async function mount(root, state) {
       const funcionalDel = esGastoFuncionalDelivery(g);
       const mUsdt = eqDia.montoUsdtDia;
 
-      totalGastosUsdt = Number((totalGastosUsdt + mUsdt).toFixed(2));
+      totalGastosUsdt = redondear2(totalGastosUsdt + mUsdt);
       if (operativo) {
-        totalGastosOperativosUsdt = Number((totalGastosOperativosUsdt + mUsdt).toFixed(2));
+        totalGastosOperativosUsdt = redondear2(totalGastosOperativosUsdt + mUsdt);
       } else {
-        totalGastosDirectosUsdt = Number((totalGastosDirectosUsdt + mUsdt).toFixed(2));
+        totalGastosDirectosUsdt = redondear2(totalGastosDirectosUsdt + mUsdt);
       }
       if (funcionalDel) {
-        gastoFuncionalDeliveryUsdt = Number((gastoFuncionalDeliveryUsdt + mUsdt).toFixed(2));
+        gastoFuncionalDeliveryUsdt = redondear2(gastoFuncionalDeliveryUsdt + mUsdt);
       }
 
       const fechaGasto = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(Number(g.creadoTs)) : "");
@@ -949,14 +985,28 @@ export async function mount(root, state) {
       };
     });
 
-    const deliveryGananciaUsdt = Number((totalEnviosCobradosUsdt - gastoFuncionalDeliveryUsdt).toFixed(2));
-    const saldoFavorClientesUsdt = Number(
-      todosClientes.reduce((acc, c) => acc + convertirFavorClienteAUsdt(c, tasas), 0).toFixed(2)
+    // Balance propio de delivery para su tarjeta (cobrado - gasolina/delivery)
+    const deliveryBalanceUsdt = redondear2(totalEnviosCobradosUsdt - gastoFuncionalDeliveryUsdt);
+
+    // Ganancia Neta Real SIN doble resta de gasolina y SIN contaminarla con saldos a favor (pasivos de clientes)
+    const gananciaNetaRealUsdt = redondear2(
+      utilidadBrutaUsdt + totalEnviosCobradosUsdt - totalGastosOperativosUsdt - totalGastosDirectosUsdt
     );
 
-    const gananciaNetaRealUsdt = Number(
-      (utilidadBrutaUsdt + deliveryGananciaUsdt - totalGastosOperativosUsdt - totalGastosDirectosUsdt - saldoFavorClientesUsdt).toFixed(2)
+    const clientesConFavor = todosClientes
+      .map((c) => ({
+        id: c.id || c.documento || "",
+        nombre: c.nombre || c.id || "Cliente",
+        favorUsdt: convertirFavorClienteAUsdt(c, tasas),
+        etiquetaOrig: etiquetaMontoFavorOriginal(c)
+      }))
+      .filter((c) => c.favorUsdt > 0.01)
+      .sort((a, b) => b.favorUsdt - a.favorUsdt);
+
+    const saldoFavorClientesUsdt = redondear2(
+      clientesConFavor.reduce((acc, c) => acc + c.favorUsdt, 0)
     );
+
     const totalUnidades = lineasTodas.reduce((acc, l) => acc + l.cantidad, 0);
     const margenNetoPct = totalVendidoUsdt > 0 ? (gananciaNetaRealUsdt / totalVendidoUsdt) * 100 : 0;
 
@@ -965,8 +1015,8 @@ export async function mount(root, state) {
       if (n.anulada) continue;
       const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
       if (saldo > 0.01) {
-        carteraActivaUsdt = Number(
-          (carteraActivaUsdt + convertirSaldoAUsdt(saldo, n.monedaCredito || "USDT", tasas)).toFixed(2)
+        carteraActivaUsdt = redondear2(
+          carteraActivaUsdt + convertirSaldoAUsdt(saldo, n.monedaCredito || "USDT", tasas)
         );
       }
     }
@@ -1009,10 +1059,6 @@ export async function mount(root, state) {
           <span>Gastos Directos / Netos:</span>
           <span class="font-extrabold text-rose-700">-${formatearMilesComa(totalGastosDirectosUsdt)} USDT</span>
         </div>
-        <div class="flex justify-between gap-2 text-slate-800">
-          <span>Saldo a favor clientes:</span>
-          <span class="font-extrabold text-rose-700">-${formatearMilesComa(saldoFavorClientesUsdt)} USDT</span>
-        </div>
         <div class="flex justify-between gap-2 pt-1 border-t border-emerald-200 text-xs font-extrabold text-slate-950">
           <span>Ganancia Neta Total:</span>
           <span>${gananciaNetaRealUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(gananciaNetaRealUsdt))} USDT</span>
@@ -1021,17 +1067,36 @@ export async function mount(root, state) {
     }
 
     const delEl = root.querySelector("#kpiDeliveryNeto");
-    delEl.textContent = `${deliveryGananciaUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(deliveryGananciaUsdt))} USDT`;
-    delEl.className = deliveryGananciaUsdt >= 0
+    delEl.textContent = `${deliveryBalanceUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(deliveryBalanceUsdt))} USDT`;
+    delEl.className = deliveryBalanceUsdt >= 0
       ? "font-mono-ve text-lg font-extrabold text-sky-900 mt-1"
       : "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
     root.querySelector("#kpiDeliverySub").textContent = `Cobrado ${formatearMilesComa(totalEnviosCobradosUsdt)} • Gasolina ${formatearMilesComa(gastoFuncionalDeliveryUsdt)} USDT`;
+
+    // Tarjeta dedicada de Saldos a Favor Clientes (pasivo aparte)
+    root.querySelector("#kpiSaldoFavorTotal").textContent = `${formatearMilesComa(saldoFavorClientesUsdt)} USDT`;
+    root.querySelector("#kpiSaldoFavorSub").textContent = clientesConFavor.length
+      ? `${clientesConFavor.length} cliente(s) • No afecta ganancia`
+      : "Sin saldos a favor pendientes";
+
+    const panelFavorEl = root.querySelector("#panelDesgloseFavor");
+    if (panelFavorEl) {
+      panelFavorEl.classList.toggle("hidden", !desgloseFavorAbierto);
+      panelFavorEl.innerHTML = clientesConFavor.length
+        ? clientesConFavor.map((c) => `
+            <div class="flex items-center justify-between gap-2 text-violet-950">
+              <span class="truncate font-semibold">${escaparHtml(c.nombre)}</span>
+              <span class="font-mono-ve font-extrabold shrink-0" title="${escaparHtml(c.etiquetaOrig)}">${formatearMilesComa(c.favorUsdt)} USDT</span>
+            </div>
+          `).join("")
+        : `<div class="text-slate-500 font-semibold">Ningún cliente tiene saldo a favor pendiente.</div>`;
+    }
 
     root.querySelector("#kpiMargenPct").textContent = `${formatearMilesComa(margenNetoPct)}%`;
     root.querySelector("#kpiCarteraSub").textContent = `Crédito activo: ${formatearMilesComa(carteraActivaUsdt)} USDT`;
 
     const panelGastosOp = root.querySelector("#panelGastosOperativosAnalitica");
-    if (gastosDetallados.length > 0 || saldoFavorClientesUsdt > 0.005) {
+    if (gastosDetallados.length > 0) {
       panelGastosOp.classList.remove("hidden");
       root.querySelector("#badgeGastosResumen").textContent = `${gastosDetallados.length} mov. (toca para desplegar)`;
       root.querySelector("#subGastosDirectosOperativos").innerHTML =
@@ -1039,51 +1104,46 @@ export async function mount(root, state) {
         `Gastos Operativos: <strong class="text-amber-900">-${formatearMilesComa(totalGastosOperativosUsdt)} USDT</strong>`;
       root.querySelector("#totalGastosAnaliticaBadge").textContent = `-${formatearMilesComa(totalGastosUsdt)} USDT`;
       root.querySelector("#totalGastosUsdtDiaBadge").textContent = `Acumulado a tasa USDT del día`;
-      root.querySelector("#subSaldoFavorAnalitica").innerHTML = saldoFavorClientesUsdt > 0.005
-        ? `Saldo a favor de clientes descontado de la ganancia neta: <strong>-${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong>`
-        : `Saldo a favor de clientes descontado: <strong>0 USDT</strong>`;
 
       const listaGastosEl = root.querySelector("#listaMovimientosGastosDesplegable");
-      listaGastosEl.innerHTML = gastosDetallados.length
-        ? gastosDetallados.map((g) => {
-          const tipoLabel = g.operativo ? "Gasto Operativo" : "Gasto Directo";
-          const badgeCls = g.operativo
-            ? "bg-amber-100 text-amber-950"
-            : "bg-slate-200 text-slate-800";
+      listaGastosEl.innerHTML = gastosDetallados.map((g) => {
+        const tipoLabel = g.operativo ? "Gasto Operativo" : "Gasto Directo";
+        const badgeCls = g.operativo
+          ? "bg-amber-100 text-amber-950"
+          : "bg-slate-200 text-slate-800";
 
-          const met = g.metodo || "Efectivo USD";
-          const esBs = met.toLowerCase().includes("bs");
-          const esEur = met.toLowerCase().includes("eur");
-          const montoMetodoTxt = esBs
-            ? `${escaparHtml(met)}: Bs. ${formatearMilesComa(g.montoBs > 0 ? g.montoBs : g.montoOriginal)}`
-            : (esEur
-                ? `${escaparHtml(met)}: € ${formatearMilesComa(g.montoOriginal)}`
-                : `${escaparHtml(met)}: ${formatearMilesComa(g.montoOriginal)}`);
+        const met = g.metodo || "Efectivo USD";
+        const esBs = met.toLowerCase().includes("bs");
+        const esEur = met.toLowerCase().includes("eur");
+        const montoMetodoTxt = esBs
+          ? `${escaparHtml(met)}: Bs. ${formatearMilesComa(g.montoBs > 0 ? g.montoBs : g.montoOriginal)}`
+          : (esEur
+              ? `${escaparHtml(met)}: € ${formatearMilesComa(g.montoOriginal)}`
+              : `${escaparHtml(met)}: ${formatearMilesComa(g.montoOriginal)}`);
 
-          const tasaDiaTxt = g.tasaUsdtDia > 0
-            ? ` • Tasa USDT día: ${formatearMilesComa(g.tasaUsdtDia)} Bs`
-            : "";
+        const tasaDiaTxt = g.tasaUsdtDia > 0
+          ? ` • Tasa USDT día: ${formatearMilesComa(g.tasaUsdtDia)} Bs`
+          : "";
 
-          return `
-            <div class="p-2.5 rounded-xl bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="font-extrabold text-slate-900">${escaparHtml(g.categoriaNombre || "Gasto")}</span>
-                  <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${badgeCls}">${tipoLabel}</span>
-                  <span class="text-[10px] font-mono-ve font-bold text-slate-500">${escaparHtml(g.fechaGasto || "")}</span>
-                </div>
-                <div class="text-[11px] font-semibold text-slate-700">${escaparHtml(g.motivo || "Sin concepto")}</div>
-                <div class="text-[10px] font-mono-ve text-slate-600">
-                  <strong>${montoMetodoTxt}</strong>${tasaDiaTxt}
-                </div>
+        return `
+          <div class="p-2.5 rounded-xl bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-extrabold text-slate-900">${escaparHtml(g.categoriaNombre || "Gasto")}</span>
+                <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${badgeCls}">${tipoLabel}</span>
+                <span class="text-[10px] font-mono-ve font-bold text-slate-500">${escaparHtml(g.fechaGasto || "")}</span>
               </div>
-              <div class="text-right font-mono-ve shrink-0">
-                <div class="text-xs font-extrabold text-rose-700">-${formatearMilesComa(g.montoUsdtDia)} USDT</div>
+              <div class="text-[11px] font-semibold text-slate-700">${escaparHtml(g.motivo || "Sin concepto")}</div>
+              <div class="text-[10px] font-mono-ve text-slate-600">
+                <strong>${montoMetodoTxt}</strong>${tasaDiaTxt}
               </div>
             </div>
-          `;
-        }).join("")
-        : `<div class="text-xs text-slate-500 py-3 text-center">Sin gastos registrados en el período.</div>`;
+            <div class="text-right font-mono-ve shrink-0">
+              <div class="text-xs font-extrabold text-rose-700">-${formatearMilesComa(g.montoUsdtDia)} USDT</div>
+            </div>
+          </div>
+        `;
+      }).join("");
     } else {
       panelGastosOp.classList.add("hidden");
     }
@@ -1182,7 +1242,7 @@ export async function mount(root, state) {
           labelsChart = [lblAlmLargo, lblPla];
           datasetsChart = [{
             label: metricaActiva.toUpperCase(),
-            data: [Number(totAlm.toFixed(2)), Number(totPla.toFixed(2))],
+            data: [redondear2(totAlm), redondear2(totPla)],
             backgroundColor: ["#059669", "#0284c7"],
             borderRadius: 10
           }];
@@ -1191,7 +1251,7 @@ export async function mount(root, state) {
           datasetsChart = [
             {
               label: lblAlmLargo,
-              data: bucketKeys.map((k) => Number((serieAlm.get(k) || 0).toFixed(2))),
+              data: bucketKeys.map((k) => redondear2(serieAlm.get(k) || 0)),
               borderColor: "#059669",
               backgroundColor: "rgba(5, 150, 105, 0.14)",
               tension: 0.3,
@@ -1199,7 +1259,7 @@ export async function mount(root, state) {
             },
             {
               label: lblPla,
-              data: bucketKeys.map((k) => Number((seriePla.get(k) || 0).toFixed(2))),
+              data: bucketKeys.map((k) => redondear2(seriePla.get(k) || 0)),
               borderColor: "#0284c7",
               backgroundColor: "rgba(2, 132, 199, 0.14)",
               tension: 0.3,
@@ -1247,7 +1307,7 @@ export async function mount(root, state) {
           labelsChart = rankingGrupos.map(([nom]) => nom);
           datasetsChart = [{
             label: metricaActiva.toUpperCase(),
-            data: rankingGrupos.map(([, val]) => Number(val.toFixed(2))),
+            data: rankingGrupos.map(([, val]) => redondear2(val)),
             backgroundColor: rankingGrupos.map((_, i) => PALETA_SERIES[i % PALETA_SERIES.length]),
             borderRadius: 10
           }];
@@ -1258,7 +1318,7 @@ export async function mount(root, state) {
             const mapaBucket = seriesPorGrupo.get(nom) || new Map();
             return {
               label: nom,
-              data: bucketKeys.map((k) => Number((mapaBucket.get(k) || 0).toFixed(2))),
+              data: bucketKeys.map((k) => redondear2(mapaBucket.get(k) || 0)),
               borderColor: color,
               backgroundColor: color,
               tension: 0.3,
@@ -1306,12 +1366,11 @@ export async function mount(root, state) {
           }
         }
 
-        const sumGReal = Number((sumGBruta + sumEnvios - sumGasOp - saldoFavorClientesUsdt).toFixed(2));
+        const sumGReal = redondear2(sumGBruta + sumEnvios - sumGasOp);
         const retornoNum = sumC > 0 ? (sumGBruta / sumC) * 100 : 0;
         const txtEnv = sumEnvios > 0.005 ? ` + <strong>${formatearMilesComa(sumEnvios)} USDT</strong> delivery/envíos` : "";
         const txtGas = sumGasOp > 0.005 ? ` − <strong>${formatearMilesComa(sumGasOp)} USDT</strong> gastos` : "";
-        const txtFav = saldoFavorClientesUsdt > 0.005 ? ` − <strong>${formatearMilesComa(saldoFavorClientesUsdt)} USDT</strong> saldo a favor` : "";
-        insightEl.innerHTML = `Ventas (utilidad): <strong>${formatearMilesComa(sumGBruta)} USDT</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas}${txtFav} = <strong>ganancia neta total de ${sumGReal < 0 ? "-" : ""}${formatearMilesComa(Math.abs(sumGReal))} USDT</strong>.`;
+        insightEl.innerHTML = `Ventas (utilidad): <strong>${formatearMilesComa(sumGBruta)} USDT</strong> (+${formatearMilesComa(retornoNum)}% sobre costo)${txtEnv}${txtGas} = <strong>ganancia neta real de ${sumGReal < 0 ? "-" : ""}${formatearMilesComa(Math.abs(sumGReal))} USDT</strong>.`;
 
         if (tipoChart === "bar") {
           labelsChart = sumGasOp > 0.005
@@ -1320,8 +1379,8 @@ export async function mount(root, state) {
           datasetsChart = [{
             label: "Totales USDT",
             data: sumGasOp > 0.005
-              ? [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), Number(sumGasOp.toFixed(2)), sumGReal]
-              : [Number(sumV.toFixed(2)), Number(sumC.toFixed(2)), sumGReal],
+              ? [redondear2(sumV), redondear2(sumC), redondear2(sumGasOp), sumGReal]
+              : [redondear2(sumV), redondear2(sumC), sumGReal],
             backgroundColor: sumGasOp > 0.005
               ? ["#0f172a", "#0284c7", "#d97706", "#059669"]
               : ["#0f172a", "#0284c7", "#059669"],
@@ -1332,7 +1391,7 @@ export async function mount(root, state) {
           datasetsChart = [
             {
               label: "Ventas (USDT)",
-              data: bucketKeys.map((k) => Number((sVentas.get(k) || 0).toFixed(2))),
+              data: bucketKeys.map((k) => redondear2(sVentas.get(k) || 0)),
               borderColor: "#0f172a",
               backgroundColor: "rgba(15, 23, 42, 0.08)",
               tension: 0.3,
@@ -1340,7 +1399,7 @@ export async function mount(root, state) {
             },
             {
               label: "Inversión (USDT)",
-              data: bucketKeys.map((k) => Number((sCosto.get(k) || 0).toFixed(2))),
+              data: bucketKeys.map((k) => redondear2(sCosto.get(k) || 0)),
               borderColor: "#0284c7",
               backgroundColor: "rgba(2, 132, 199, 0.08)",
               tension: 0.3,
@@ -1350,7 +1409,7 @@ export async function mount(root, state) {
           if (sumGasOp > 0.005) {
             datasetsChart.push({
               label: "Gastos (USDT)",
-              data: bucketKeys.map((k) => Number((sGastos.get(k) || 0).toFixed(2))),
+              data: bucketKeys.map((k) => redondear2(sGastos.get(k) || 0)),
               borderColor: "#d97706",
               backgroundColor: "rgba(217, 119, 6, 0.10)",
               tension: 0.3,
@@ -1359,7 +1418,7 @@ export async function mount(root, state) {
           }
           datasetsChart.push({
             label: "Ganancia Neta (USDT)",
-            data: bucketKeys.map((k) => Number((sGananciaNeta.get(k) || 0).toFixed(2))),
+            data: bucketKeys.map((k) => redondear2(sGananciaNeta.get(k) || 0)),
             borderColor: "#059669",
             backgroundColor: "rgba(5, 150, 105, 0.12)",
             tension: 0.3,
@@ -1653,8 +1712,8 @@ export async function mount(root, state) {
     actualizarBotonesPresetUI();
 
     const desdeTs = parseFechaLocalInicioTs(fechaDesdeIso);
-    const hace90 = Date.now() - DIAS_90_MS;
-    if (!archivoCompletoCargado && (!desdeTs || desdeTs < hace90)) {
+    const limiteLive = Number(state.limiteVentanaLiveTs || (Date.now() - DIAS_120_MS));
+    if (!archivoCompletoCargado && (!desdeTs || desdeTs < limiteLive)) {
       await cargarDatos(true);
     } else {
       await pintarGraficaYRanking();
@@ -1796,9 +1855,6 @@ export async function mount(root, state) {
         const liveGastos = state.live?.gastosCaja || [];
 
         if (archivoCompletoCargado) {
-          todasNotas = liveNotas;
-          todosGastos = liveGastos;
-        } else {
           const mapaN = new Map(todasNotas.map((n) => [n.id, n]));
           for (const n of liveNotas) mapaN.set(n.id, n);
           todasNotas = Array.from(mapaN.values());
@@ -1806,6 +1862,9 @@ export async function mount(root, state) {
           const mapaG = new Map(todosGastos.map((g) => [g.id, g]));
           for (const g of liveGastos) mapaG.set(g.id, g);
           todosGastos = Array.from(mapaG.values());
+        } else {
+          todasNotas = [...liveNotas];
+          todosGastos = [...liveGastos];
         }
 
         await refrescarTodo();
@@ -1813,7 +1872,7 @@ export async function mount(root, state) {
     : null;
 
   async function cargarDatos(cargarTodo = false) {
-    const hace90Dias = Date.now() - DIAS_90_MS;
+    const hace120Dias = Date.now() - DIAS_120_MS;
 
     const [listaCat, listaProv, listaCli] = await Promise.all([
       typeof state.obtenerCatalogo === "function"
@@ -1830,14 +1889,21 @@ export async function mount(root, state) {
     indexarCatalogoMeta(listaCat, listaProv);
     todosClientes = Array.isArray(listaCli) ? listaCli : [];
 
-    if (typeof state.obtenerNotas === "function" && typeof state.obtenerGastos === "function") {
+    if (cargarTodo && typeof state.buscarHistoricoNube === "function") {
       const [listaNotas, listaGastos] = await Promise.all([
-        state.obtenerNotas({ forzar: cargarTodo }),
-        state.obtenerGastos({ forzar: cargarTodo })
+        state.buscarHistoricoNube("notasEntrega", { desdeTs: 0, hastaTs: 0, forzar: false }),
+        state.buscarHistoricoNube("gastosCaja", { desdeTs: 0, hastaTs: 0, forzar: false })
       ]);
       todasNotas = listaNotas;
       todosGastos = listaGastos;
       archivoCompletoCargado = true;
+    } else if (!cargarTodo && typeof state.obtenerNotas === "function" && typeof state.obtenerGastos === "function") {
+      const [listaNotas, listaGastos] = await Promise.all([
+        state.obtenerNotas({ forzar: false }),
+        state.obtenerGastos({ forzar: false })
+      ]);
+      todasNotas = listaNotas;
+      todosGastos = listaGastos;
     } else if (cargarTodo) {
       const [snapNotas, snapGastos] = await Promise.all([
         getDocs(refs.notasEntrega()),
@@ -1848,9 +1914,9 @@ export async function mount(root, state) {
       archivoCompletoCargado = true;
     } else {
       const [snapRecientes, snapDeudas, snapGastosRec] = await Promise.all([
-        getDocs(query(refs.notasEntrega(), where("creadoTs", ">=", hace90Dias))),
+        getDocs(query(refs.notasEntrega(), where("creadoTs", ">=", hace120Dias))),
         getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))),
-        getDocs(query(refs.gastosCaja(), where("creadoTs", ">=", hace90Dias)))
+        getDocs(query(refs.gastosCaja(), where("creadoTs", ">=", hace120Dias)))
       ]);
       const mapaNotas = new Map();
       for (const s of [snapRecientes, snapDeudas]) {
