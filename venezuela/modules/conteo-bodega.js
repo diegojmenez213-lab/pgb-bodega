@@ -7,6 +7,7 @@ import {
   getDocs,
   setDoc,
   writeBatch,
+  runTransaction,
   serverTimestamp,
   obtenerFechaLocalIso
 } from "../core/db.js";
@@ -63,7 +64,6 @@ export async function mount(root, state) {
 
   root.innerHTML = `
     <div id="conteoWrap" class="space-y-4 max-w-6xl mx-auto">
-      <!-- Encabezado y progreso -->
       <div class="ve-card p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -80,7 +80,6 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- Barra de progreso de la vista actual -->
         <div class="space-y-1">
           <div class="flex flex-wrap justify-between gap-2 text-[11px] font-extrabold text-slate-700">
             <span id="txtProgresoConteo">0 de 0 revisados (0%)</span>
@@ -91,7 +90,6 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- Selector rápido por Categoría (Modo Inventario Único) -->
         <div class="${usaDobleInventario ? "hidden" : "space-y-1.5 pt-1 border-t border-slate-100"}">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Control por Categoría (toca una para contar)
@@ -99,7 +97,6 @@ export async function mount(root, state) {
           <div id="chipsCategoriasConteo" class="flex flex-wrap gap-1.5"></div>
         </div>
 
-        <!-- Selector rápido por Proveedor (Solo Doble Inventario) -->
         <div class="${usaDobleInventario ? "space-y-1.5 pt-1 border-t border-slate-100" : "hidden"}">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Control por Proveedor (toca uno para contar su lista)
@@ -107,7 +104,6 @@ export async function mount(root, state) {
           <div id="chipsProveedores" class="flex flex-wrap gap-1.5"></div>
         </div>
 
-        <!-- Selector rápido por Ubicación (Solo Doble Inventario) -->
         <div class="${usaDobleInventario ? "space-y-1.5 pt-2 border-t border-slate-100" : "hidden"}">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
             Control por Ubicación (toca un estante o fila para contarlo)
@@ -116,7 +112,6 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Buscador, agrupación y filtros de estado -->
       <div class="ve-card p-3 space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
           <input id="busqConteo" type="text" placeholder="${usaDobleInventario ? "Buscar por código, medida, descripción, marca o ubicación..." : "Buscar por modelo, talla, color, marca o código..."}" class="${usaDobleInventario ? "sm:col-span-4" : "sm:col-span-9"} bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
@@ -139,13 +134,11 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Lista de conteo -->
       <div id="listaConteo" class="space-y-2.5">
         <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando productos para auditoría...</div>
       </div>
     </div>
 
-    <!-- Modal rápido: Mover o sacar de ubicación durante el conteo (Solo Doble Inventario) -->
     <div id="modalMoverConteo" class="hidden fixed inset-0 z-[70] bg-slate-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-3">
       <div class="bg-white w-full max-w-md max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-2">
@@ -195,10 +188,13 @@ export async function mount(root, state) {
   let modoAgrupacion = usaDobleInventario ? "ubicacion" : (esModoCalzado ? "modelo" : "categoria");
   let cargando = false;
   let moviendoUbic = false;
+  let reiniciandoCiclo = false;
+  let renderPendiente = false;
   let moverProdIdActual = "";
 
   const guardandoIds = new Set();
   const borradoresStock = new Map();
+  const stockBasePorId = new Map();
   const gruposCerrados = new Set();
   const limitesPorGrupo = new Map();
 
@@ -215,6 +211,14 @@ export async function mount(root, state) {
   const modalMoverEl = root.querySelector("#modalMoverConteo");
   const inpNuevaUbicEl = root.querySelector("#inpNuevaUbicConteo");
   const listaDestinosEl = root.querySelector("#listaDestinosConteo");
+
+  function capturarStockBaseSiFalta(prodId) {
+    if (stockBasePorId.has(prodId)) return;
+    const prod = productos.find((p) => p.id === prodId);
+    if (prod) {
+      stockBasePorId.set(prodId, Math.max(0, Number(prod.stockAlmacen || 0)));
+    }
+  }
 
   function obtenerUbicacionesUnicas() {
     const set = new Set();
@@ -567,8 +571,8 @@ export async function mount(root, state) {
       `;
 
     const metaLinea = usaDobleInventario
-      ? `Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Ref. Planta: <span class="font-mono-ve text-sky-700">${p.plantaSinStock ? "Sin stock" : stockPla}</span> • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>`
-      : `Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>`;
+      ? `Marca: ${escaparHtml(p.marca || "GENÉRICO")} • Sistema: <span class="font-mono-ve text-slate-700">${stockAlm}</span> • Planta: <span class="font-mono-ve text-sky-700">${p.plantaSinStock ? "Sin stock" : stockPla}</span> • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>`
+      : `Marca: ${escaparHtml(p.marca || "GENÉRICO")} • En sistema: <span class="font-mono-ve text-slate-700">${stockAlm}</span> • Costo: <span class="font-mono-ve">$${Number(p.costoUsd || 0).toFixed(2)}</span>`;
 
     return `
       <div class="fila-conteo p-3 rounded-xl border transition ${
@@ -620,6 +624,7 @@ export async function mount(root, state) {
 
   function render() {
     if (!wrapEl.isConnected || !root.isConnected) return;
+    renderPendiente = false;
     renderChipsCategorias();
     renderChipsYSelectProveedores();
     renderChipsYSelectUbicaciones();
@@ -874,41 +879,122 @@ export async function mount(root, state) {
     });
   }
 
-  async function guardarConteoItem(prodId, nuevaCantidad, rowEl, btnEl = null) {
+  async function guardarConteoItem(prodId, nuevaCantidad, rowEl, btnEl = null, { stockEsperadoOverride = null } = {}) {
     if (guardandoIds.has(prodId)) return;
     const prod = productos.find((x) => x.id === prodId);
     if (!prod) return;
 
     const cant = Math.max(0, Math.round(Number(nuevaCantidad) || 0));
+    const stockEsperado = stockEsperadoOverride !== null
+      ? stockEsperadoOverride
+      : (stockBasePorId.has(prodId) ? stockBasePorId.get(prodId) : Math.max(0, Number(prod.stockAlmacen || 0)));
     const textoOriginal = btnEl ? btnEl.textContent : "";
 
     guardandoIds.add(prodId);
     establecerBloqueoFila(rowEl, true);
     if (btnEl) btnEl.textContent = "...";
 
+    let reintentoConflicto = null;
+
     try {
       const now = Date.now();
       const fechaIso = obtenerFechaLocalIso(now);
-      const prevAlm = Math.max(0, Number(prod.stockAlmacen || 0));
-      const prevCiclo = Math.max(0, Number(prod.stockInicialCiclo || 0));
-      const baseCiclo = cant > prevAlm ? cant : Math.max(prevCiclo, cant);
+      const usuario = state.sesion?.usuario || "Administrador";
+      const prodRef = doc(refs.catalogo(), prod.id);
 
-      await setDoc(doc(refs.catalogo(), prod.id), {
-        stockAlmacen: cant,
-        stockInicialCiclo: baseCiclo,
-        contado: true,
-        ultimoConteoTs: now,
-        ultimoConteoFechaIso: fechaIso,
-        ultimoConteoPor: state.sesion?.usuario || "Administrador",
-        actualizadoEn: serverTimestamp()
-      }, { merge: true });
+      const resultado = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(prodRef);
+        if (!snap.exists()) {
+          throw new Error("Este producto ya no existe en el catálogo.");
+        }
+        const dataNube = snap.data() || {};
+        const stockNube = Math.max(0, Number(dataNube.stockAlmacen || 0));
+
+        // Si hubo una venta o ajuste externo mientras se contaba, detenemos la sobreescritura silenciosa
+        if (stockEsperadoOverride === null && stockNube !== stockEsperado) {
+          return { conflicto: true, stockNube, stockEsperado };
+        }
+
+        const prevCiclo = Math.max(0, Number(dataNube.stockInicialCiclo || 0));
+        const baseCiclo = cant > stockNube ? cant : Math.max(prevCiclo, cant);
+        const diferencia = cant - stockNube;
+
+        tx.set(
+          prodRef,
+          {
+            stockAlmacen: cant,
+            stockInicialCiclo: baseCiclo,
+            contado: true,
+            ultimoConteoTs: now,
+            ultimoConteoFechaIso: fechaIso,
+            ultimoConteoPor: usuario,
+            actualizadoEn: serverTimestamp()
+          },
+          { merge: true }
+        );
+
+        if (diferencia !== 0) {
+          const audId = `AUD-${now}-${String(prod.id).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24)}`;
+          tx.set(doc(refs.conteos(), audId), {
+            id: audId,
+            prodId: prod.id,
+            codigo: dataNube.codigo || prod.codigo || prod.id,
+            descripcion: dataNube.descripcion || prod.descripcion || "",
+            talla: dataNube.talla || prod.talla || "",
+            colorProducto: dataNube.colorProducto || prod.colorProducto || "",
+            stockAnterior: stockNube,
+            stockContado: cant,
+            diferencia,
+            fechaIso,
+            ts: now,
+            usuario,
+            creadoEn: serverTimestamp()
+          });
+        }
+
+        return { conflicto: false, stockNube, baseCiclo, diferencia };
+      });
+
+      if (resultado.conflicto) {
+        const deltaMov = resultado.stockNube - resultado.stockEsperado;
+        const sugerido = Math.max(0, cant + deltaMov);
+        const detalleMov = deltaMov < 0
+          ? `salieron ${Math.abs(deltaMov)} und (posible venta en Caja)`
+          : `ingresaron +${deltaMov} und`;
+
+        const forzar = confirm(
+          `⚠️ El stock de "${prod.codigo || prod.id}" cambió en vivo mientras contabas:\n\n` +
+          `• Stock al iniciar tu conteo: ${resultado.stockEsperado}\n` +
+          `• Stock actual en el sistema: ${resultado.stockNube} (${detalleMov})\n` +
+          `• Cantidad que escribiste: ${cant}\n\n` +
+          `Pulsa ACEPTAR para imponer ${cant} como stock físico exacto actual.\n` +
+          `Pulsa CANCELAR para actualizar el campo a ${sugerido} (ajustado por el movimiento) y revisar antes de guardar.`
+        );
+
+        prod.stockAlmacen = resultado.stockNube;
+        stockBasePorId.set(prodId, resultado.stockNube);
+
+        if (forzar) {
+          reintentoConflicto = { cant, stockNube: resultado.stockNube };
+        } else {
+          borradoresStock.set(prodId, String(sugerido));
+          if (root.isConnected) {
+            establecerBloqueoFila(rowEl, false);
+            if (btnEl) btnEl.textContent = textoOriginal;
+            const inp = rowEl.querySelector(".inp-stock-c");
+            if (inp) inp.value = String(sugerido);
+          }
+        }
+        return;
+      }
 
       prod.stockAlmacen = cant;
-      prod.stockInicialCiclo = baseCiclo;
+      prod.stockInicialCiclo = resultado.baseCiclo;
       prod.contado = true;
       prod.ultimoConteoTs = now;
       prod.ultimoConteoFechaIso = fechaIso;
       borradoresStock.delete(prod.id);
+      stockBasePorId.delete(prod.id);
 
       state.parchearStockCatalogo?.([{ id: prod.id, stockAlmacen: cant }]);
 
@@ -922,6 +1008,12 @@ export async function mount(root, state) {
     } finally {
       guardandoIds.delete(prodId);
     }
+
+    if (reintentoConflicto) {
+      await guardarConteoItem(prodId, reintentoConflicto.cant, rowEl, btnEl, {
+        stockEsperadoOverride: reintentoConflicto.stockNube
+      });
+    }
   }
 
   listaEl.addEventListener("toggle", (e) => {
@@ -933,11 +1025,32 @@ export async function mount(root, state) {
     else gruposCerrados.add(clave);
   }, true);
 
+  listaEl.addEventListener("focusin", (e) => {
+    if (!e.target.classList.contains("inp-stock-c")) return;
+    const row = e.target.closest(".fila-conteo");
+    if (!row) return;
+    capturarStockBaseSiFalta(decodeURIComponent(row.dataset.id || ""));
+  });
+
+  listaEl.addEventListener("focusout", (e) => {
+    if (!e.target.classList.contains("inp-stock-c")) return;
+    if (renderPendiente) {
+      setTimeout(() => {
+        if (!root.isConnected) return;
+        const activo = document.activeElement;
+        if (!activo || !listaEl.contains(activo) || !activo.classList.contains("inp-stock-c")) {
+          if (renderPendiente) render();
+        }
+      }, 120);
+    }
+  });
+
   listaEl.addEventListener("input", (e) => {
     if (!e.target.classList.contains("inp-stock-c")) return;
     const row = e.target.closest(".fila-conteo");
     if (!row) return;
     const prodId = decodeURIComponent(row.dataset.id || "");
+    capturarStockBaseSiFalta(prodId);
     borradoresStock.set(prodId, e.target.value);
     e.target.classList.add("border-amber-400", "ring-1", "ring-amber-300");
     e.target.classList.remove("border-slate-300");
@@ -981,18 +1094,21 @@ export async function mount(root, state) {
     if (!inp) return;
 
     if (e.target.closest(".btn-mas")) {
+      capturarStockBaseSiFalta(prodId);
       const nuevoVal = String(Math.max(0, parseInt(inp.value, 10) || 0) + 1);
       inp.value = nuevoVal;
       borradoresStock.set(prodId, nuevoVal);
       inp.classList.add("border-amber-400", "ring-1", "ring-amber-300");
       inp.classList.remove("border-slate-300");
     } else if (e.target.closest(".btn-menos")) {
+      capturarStockBaseSiFalta(prodId);
       const nuevoVal = String(Math.max(0, (parseInt(inp.value, 10) || 0) - 1));
       inp.value = nuevoVal;
       borradoresStock.set(prodId, nuevoVal);
       inp.classList.add("border-amber-400", "ring-1", "ring-amber-300");
       inp.classList.remove("border-slate-300");
     } else if (e.target.closest(".btn-cero-ok")) {
+      capturarStockBaseSiFalta(prodId);
       inp.value = "0";
       borradoresStock.set(prodId, "0");
       await guardarConteoItem(prodId, 0, row, e.target.closest(".btn-cero-ok"));
@@ -1053,6 +1169,7 @@ export async function mount(root, state) {
   });
 
   root.querySelector("#btnReiniciarMarcas").addEventListener("click", async () => {
+    if (reiniciandoCiclo) return;
     const objetivo = obtenerUniversoActual().filter((p) => p.contado);
 
     if (!objetivo.length) {
@@ -1074,6 +1191,7 @@ export async function mount(root, state) {
       return;
     }
 
+    reiniciandoCiclo = true;
     const btn = root.querySelector("#btnReiniciarMarcas");
     btn.disabled = true;
     btn.textContent = "Reiniciando...";
@@ -1097,6 +1215,7 @@ export async function mount(root, state) {
       render();
       alert("Error al reiniciar ciclo: " + err.message);
     } finally {
+      reiniciandoCiclo = false;
       if (root.isConnected) {
         btn.disabled = false;
         btn.textContent = "↻ Nuevo ciclo";
@@ -1137,6 +1256,7 @@ export async function mount(root, state) {
 
       if (limpiarBorradores) {
         borradoresStock.clear();
+        stockBasePorId.clear();
       }
       render();
     } catch (err) {
@@ -1171,6 +1291,16 @@ export async function mount(root, state) {
         proveedores = state.live?.proveedores || proveedores;
         if (Array.isArray(state.empresa?.ubicacionesAlmacen)) {
           ubicacionesGuardadas = state.empresa.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean);
+        }
+
+        const activo = document.activeElement;
+        if (activo && listaEl.contains(activo) && activo.classList.contains("inp-stock-c")) {
+          renderPendiente = true;
+          renderChipsCategorias();
+          renderChipsYSelectProveedores();
+          renderChipsYSelectUbicaciones();
+          actualizarBarraProgreso();
+          return;
         }
         render();
       })
