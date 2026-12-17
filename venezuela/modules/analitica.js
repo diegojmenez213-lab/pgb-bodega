@@ -64,65 +64,6 @@ function getTasaActiva(state) {
   };
 }
 
-function convertirMontoAUsdtActual(monto, monedaOrigen = "USDT", tasas = {}) {
-  const val = Number(monto || 0);
-  if (!Number.isFinite(val) || Math.abs(val) < 1e-9) return 0;
-  const mon = String(monedaOrigen || "USDT").toUpperCase();
-  if (mon === "USDT") return Number(val.toFixed(2));
-
-  const tUsdt = Number(tasas.usdtActiva || 0);
-  const tBcv = Number(tasas.bcvActiva || 0);
-  const tEur = Number(tasas.eurActiva || 0);
-
-  if (mon === "BS") {
-    return tUsdt > 0 ? Number((val / tUsdt).toFixed(2)) : (tBcv > 0 ? Number((val / tBcv).toFixed(2)) : Number(val.toFixed(2)));
-  }
-  if (mon === "EUR" || mon === "EUR_BCV") {
-    if (tEur > 0 && tUsdt > 0) return Number(((val * tEur) / tUsdt).toFixed(2));
-    return Number(val.toFixed(2));
-  }
-  if (mon === "USD_BCV") {
-    if (tBcv > 0 && tUsdt > 0) return Number(((val * tBcv) / tUsdt).toFixed(2));
-    return Number(val.toFixed(2));
-  }
-  return Number(val.toFixed(2));
-}
-
-function convertirNotaAUsdt(nota = {}, tasas = {}) {
-  const total = Number(nota.totalUsd || 0);
-  const envio = Number(nota.montoEnvioUsd || 0);
-  const costo = Number(nota.costoTotalUsd || 0);
-  const utilidad = Number(nota.utilidadUsd || 0);
-  const modo = String(nota.tarifaVentaModo || "USDT").toUpperCase();
-
-  if (modo === "USDT") {
-    return {
-      totalUsdt: Number(total.toFixed(2)),
-      envioUsdt: Number(envio.toFixed(2)),
-      costoUsdt: Number(costo.toFixed(2)),
-      utilidadUsdt: Number(utilidad.toFixed(2))
-    };
-  }
-
-  const tUsdt = Number(tasas.usdtActiva || 0);
-  const tBcv = Number(tasas.bcvActiva || nota.tasaBcvUsada || 0);
-  const tEur = Number(tasas.eurActiva || nota.tasaEurUsada || 0);
-
-  let factor = 1;
-  if (modo === "BCV" && tBcv > 0 && tUsdt > 0) {
-    factor = tBcv / tUsdt;
-  } else if (modo === "EUR" && tEur > 0 && tUsdt > 0) {
-    factor = tEur / tUsdt;
-  }
-
-  return {
-    totalUsdt: Number((total * factor).toFixed(2)),
-    envioUsdt: Number((envio * factor).toFixed(2)),
-    costoUsdt: Number((costo * factor).toFixed(2)),
-    utilidadUsdt: Number((utilidad * factor).toFixed(2))
-  };
-}
-
 function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   const val = Math.max(0, Number(saldo || 0));
   if (!monedaDeuda || monedaDeuda === "USDT") return Number(val.toFixed(2));
@@ -720,22 +661,17 @@ export async function mount(root, state) {
     });
   }
 
-  function extraerLineasVendidas(notasRango, tasas = {}) {
+  function extraerLineasVendidas(notasRango) {
     const lineas = [];
     for (const n of notasRango) {
       const ts = Number(n.creadoTs || 0);
       const fechaIso = n.fechaIso || (ts ? obtenerFechaLocalIso(ts) : "");
-      const convNota = convertirNotaAUsdt(n, tasas);
-      const factorNota = Number(n.totalUsd || 0) > 0
-        ? convNota.totalUsdt / Number(n.totalUsd || 1)
-        : 1;
-
       const items = Array.isArray(n.items) ? n.items : [];
       for (const it of items) {
         const cant = Math.max(0, Number(it.cantidad || 0));
         if (cant <= 0) continue;
-        const venta = Number((cant * Number(it.precioUsd || 0) * factorNota).toFixed(2));
-        const costo = Number((cant * Number(it.costoUsd || 0) * factorNota).toFixed(2));
+        const venta = Number((cant * Number(it.precioUsd || 0)).toFixed(2));
+        const costo = Number((cant * Number(it.costoUsd || 0)).toFixed(2));
         const ganancia = Number((venta - costo).toFixed(2));
         const origen = it.origen === "planta" ? "planta" : "almacen";
         const meta = resolverMetaProducto(it);
@@ -972,20 +908,12 @@ export async function mount(root, state) {
 
     const notasRango = filtrarNotasEnRango();
     const gastosRango = filtrarGastosEnRango();
-    const lineasTodas = extraerLineasVendidas(notasRango, tasas);
+    const lineasTodas = extraerLineasVendidas(notasRango);
 
-    let totalVendidoUsdt = 0;
-    let totalEnviosCobradosUsdt = 0;
-    let totalInversionUsdt = 0;
-    let utilidadBrutaUsdt = 0;
-
-    for (const n of notasRango) {
-      const c = convertirNotaAUsdt(n, tasas);
-      totalVendidoUsdt = Number((totalVendidoUsdt + c.totalUsdt).toFixed(2));
-      totalEnviosCobradosUsdt = Number((totalEnviosCobradosUsdt + c.envioUsdt).toFixed(2));
-      totalInversionUsdt = Number((totalInversionUsdt + c.costoUsdt).toFixed(2));
-      utilidadBrutaUsdt = Number((utilidadBrutaUsdt + c.utilidadUsdt).toFixed(2));
-    }
+    const totalVendidoUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.totalUsd || 0), 0).toFixed(2));
+    const totalEnviosCobradosUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.montoEnvioUsd || 0), 0).toFixed(2));
+    const totalInversionUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.costoTotalUsd || 0), 0).toFixed(2));
+    const utilidadBrutaUsdt = Number(notasRango.reduce((acc, n) => acc + Number(n.utilidadUsd || 0), 0).toFixed(2));
 
     let totalGastosUsdt = 0;
     let totalGastosOperativosUsdt = 0;
@@ -1361,8 +1289,7 @@ export async function mount(root, state) {
 
         if (incluirGastosEnEvolucion) {
           for (const n of notasRango) {
-            const cNota = convertirNotaAUsdt(n, tasas);
-            const env = cNota.envioUsdt;
+            const env = Number(n.montoEnvioUsd || 0);
             if (env <= 0.005) continue;
             const b = obtenerClaveBucket(Number(n.creadoTs || 0), n.fechaIso, granularidad);
             sVentas.set(b.key, (sVentas.get(b.key) || 0) + env);
