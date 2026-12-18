@@ -11,6 +11,10 @@ import {
   serverTimestamp,
   obtenerFechaLocalIso
 } from "../core/db.js";
+import {
+  solicitarAutorizacionPin,
+  registrarEventoAuditoria
+} from "../core/pin-audit.js";
 
 const PASO_PAGINA = 100;
 const LOTE_BATCH_MAX = 400;
@@ -63,7 +67,7 @@ export async function mount(root, state) {
     `;
 
   root.innerHTML = `
-    <div id="conteoWrap" class="space-y-4 max-w-6xl mx-auto">
+    <div id="conteoWrap" class="space-y-4 max-w-6xl mx-auto pb-8">
       <div class="ve-card p-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -332,7 +336,7 @@ export async function mount(root, state) {
 
     let sinTotal = 0;
     let sinContados = 0;
-    let totalGlobal = universoProv.length;
+    const totalGlobal = universoProv.length;
     let contadosGlobal = 0;
 
     for (const p of universoProv) {
@@ -888,8 +892,20 @@ export async function mount(root, state) {
     const stockEsperado = stockEsperadoOverride !== null
       ? stockEsperadoOverride
       : (stockBasePorId.has(prodId) ? stockBasePorId.get(prodId) : Math.max(0, Number(prod.stockAlmacen || 0)));
-    const textoOriginal = btnEl ? btnEl.textContent : "";
 
+    let firmanteAuth = null;
+    if (cant !== stockEsperado) {
+      const auth = await solicitarAutorizacionPin(state, {
+        modulo: "conteo-bodega",
+        accion: `Ajustar stock en auditoría: ${prod.codigo || prod.id}`,
+        detalle: `${prod.descripcion || ""}${prod.talla ? ` • T${prod.talla}` : ""} • Stock ${stockEsperado} → ${cant} und`,
+        permitirLote: true
+      });
+      if (!auth.autorizado) return;
+      firmanteAuth = auth.firmante;
+    }
+
+    const textoOriginal = btnEl ? btnEl.textContent : "";
     guardandoIds.add(prodId);
     establecerBloqueoFila(rowEl, true);
     if (btnEl) btnEl.textContent = "...";
@@ -899,7 +915,7 @@ export async function mount(root, state) {
     try {
       const now = Date.now();
       const fechaIso = obtenerFechaLocalIso(now);
-      const usuario = state.sesion?.usuario || "Administrador";
+      const usuario = firmanteAuth?.nombre || state.sesion?.usuario || "Administrador";
       const prodRef = doc(refs.catalogo(), prod.id);
 
       const resultado = await runTransaction(db, async (tx) => {
@@ -910,7 +926,6 @@ export async function mount(root, state) {
         const dataNube = snap.data() || {};
         const stockNube = Math.max(0, Number(dataNube.stockAlmacen || 0));
 
-        // Si hubo una venta o ajuste externo mientras se contaba, detenemos la sobreescritura silenciosa
         if (stockEsperadoOverride === null && stockNube !== stockEsperado) {
           return { conflicto: true, stockNube, stockEsperado };
         }
@@ -948,11 +963,12 @@ export async function mount(root, state) {
             fechaIso,
             ts: now,
             usuario,
+            firmanteId: firmanteAuth?.id || "sesion",
             creadoEn: serverTimestamp()
           });
         }
 
-        return { conflicto: false, stockNube, baseCiclo, diferencia };
+        return { conflicto: false, stockNube, baseCiclo, diferencia, dataNube };
       });
 
       if (resultado.conflicto) {
@@ -986,6 +1002,32 @@ export async function mount(root, state) {
           }
         }
         return;
+      }
+
+      if (resultado.diferencia !== 0) {
+        const codProd = resultado.dataNube?.codigo || prod.codigo || prod.id;
+        const descProd = resultado.dataNube?.descripcion || prod.descripcion || "";
+        const tallaProd = resultado.dataNube?.talla || prod.talla || "";
+        const ubicProd = normalizarUbicacion(resultado.dataNube?.ubicacion || prod.ubicacion || "");
+        const diffSigno = resultado.diferencia > 0 ? `+${resultado.diferencia}` : `${resultado.diferencia}`;
+
+        await registrarEventoAuditoria(state, {
+          modulo: "conteo-bodega",
+          categoria: "inventario",
+          accion: `Diferencia en conteo físico (${diffSigno} und)`,
+          resumen: `${codProd} — ${descProd}${tallaProd ? ` (T${tallaProd})` : ""}${ubicProd ? ` • ${ubicProd}` : ""}.`,
+          entidadId: prod.id,
+          entidadCodigo: codProd,
+          entidadNombre: descProd,
+          cambios: [
+            {
+              campo: "Stock físico",
+              antes: `${resultado.stockNube} und`,
+              despues: `${cant} und (${diffSigno})`
+            }
+          ],
+          firmante: firmanteAuth
+        });
       }
 
       prod.stockAlmacen = cant;
@@ -1191,6 +1233,14 @@ export async function mount(root, state) {
       return;
     }
 
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "conteo-bodega",
+      accion: `Nuevo ciclo de conteo (${objetivo.length} ítems)`,
+      detalle: `Alcance: ${etiqueta}`,
+      permitirLote: true
+    });
+    if (!auth.autorizado) return;
+
     reiniciandoCiclo = true;
     const btn = root.querySelector("#btnReiniciarMarcas");
     btn.disabled = true;
@@ -1209,6 +1259,17 @@ export async function mount(root, state) {
           p.contado = false;
         }
       }
+
+      await registrarEventoAuditoria(state, {
+        modulo: "conteo-bodega",
+        categoria: "inventario",
+        accion: `Nuevo ciclo de conteo iniciado (${objetivo.length} ítems)`,
+        resumen: `Se reiniciaron marcas de conteo ${etiqueta}.`,
+        entidadNombre: etiqueta,
+        cambios: [{ campo: "Ciclo de conteo", antes: `${objetivo.length} contados`, despues: "0 contados (nuevo ciclo)" }],
+        firmante: auth.firmante
+      });
+
       render();
       alert(`Listo: ${objetivo.length} producto(s) quedaron pendientes para el nuevo ciclo de conteo.`);
     } catch (err) {
