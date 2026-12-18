@@ -6,10 +6,21 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  deleteDoc,
   writeBatch,
+  query,
+  where,
+  onSnapshot,
   serverTimestamp,
-  obtenerFechaLocalIso
+  obtenerFechaLocalIso,
+  procesarArchivoComprobante
 } from "../core/db.js";
+import {
+  obtenerColComprasUsdt,
+  obtenerEstiloColorFirmante,
+  solicitarAutorizacionPin,
+  registrarEventoAuditoria
+} from "../core/pin-audit.js";
 
 const LOTE_BATCH_MAX = 400;
 
@@ -21,6 +32,13 @@ const METODOS_PAGO = [
   "Binance USDT",
   "Punto de Venta Bs.",
   "Efectivo EUR",
+  "Efectivo Bs."
+];
+
+const METODOS_ORIGEN_BS = [
+  "Pago Móvil Bs.",
+  "Transferencia Bs.",
+  "Punto de Venta Bs.",
   "Efectivo Bs."
 ];
 
@@ -66,6 +84,22 @@ function esGastoCajaOperativa(g) {
   return true;
 }
 
+function parsearNumeroConComa(raw) {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+  let s = String(raw ?? "").trim().replace(/\s+/g, "");
+  if (!s) return 0;
+  if (s.includes(",")) {
+    const partes = s.split(",");
+    const entera = partes[0].replace(/[^0-9-]/g, "");
+    const dec = (partes[1] || "").replace(/[^0-9]/g, "");
+    const n = parseFloat(`${entera || "0"}.${dec}`);
+    return Number.isFinite(n) ? n : 0;
+  }
+  const entera = s.replace(/[^0-9-]/g, "");
+  const n = parseFloat(entera || "0");
+  return Number.isFinite(n) ? n : 0;
+}
+
 function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
   const num = Number(valor || 0);
   if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
@@ -86,6 +120,32 @@ function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = 
     return `${negativo ? "-" : ""}${enteraFmt},`;
   }
   return `${negativo ? "-" : ""}${enteraFmt}`;
+}
+
+function formatearTextoEnInputConComa(inputEl) {
+  const raw = String(inputEl.value || "").replace(/[^0-9,]/g, "");
+  const primeraComa = raw.indexOf(",");
+  if (primeraComa >= 0) {
+    const parteEntera = raw.slice(0, primeraComa);
+    const parteDecimal = raw.slice(primeraComa + 1).replace(/,/g, "").slice(0, 2);
+    const enteraNum = parseInt(parteEntera || "0", 10) || 0;
+    const enteraFmt = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    const texto = `${enteraFmt},${parteDecimal}`;
+    inputEl.value = texto;
+    return parsearNumeroConComa(texto);
+  }
+  const enteraNum = parseInt(raw || "0", 10) || 0;
+  inputEl.value = raw ? String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "";
+  return enteraNum;
+}
+
+function fijarCursorAlFinal(inputEl) {
+  requestAnimationFrame(() => {
+    try {
+      const len = inputEl.value.length;
+      inputEl.setSelectionRange(len, len);
+    } catch {}
+  });
 }
 
 function formatearFechaHora(ts, fechaIso = "") {
@@ -215,49 +275,144 @@ function calcularEquivalentesGasto(g, tasas) {
 
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const colComprasUsdt = obtenerColComprasUsdt(refs);
 
   root.innerHTML = `
-    <div id="cierreCajaWrap" class="space-y-4 max-w-5xl mx-auto">
+    <div id="cierreCajaWrap" class="space-y-4 max-w-6xl mx-auto pb-8">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-lg font-extrabold text-slate-900">Arqueo y Cierre de Caja</h1>
-          <p class="text-xs text-slate-500">Valoración en USDT al momento de cada cobro y equivalencia a la última tasa USDT al cierre.</p>
+          <h1 class="text-lg font-extrabold text-slate-900">Arqueo, Compras USDT y Cierre de Caja</h1>
+          <p class="text-xs text-slate-500">Valoración al cobro, conversión real de bolívares a Binance USDT y saldo final exacto de la jornada.</p>
         </div>
         <button id="btnRecargarCierre" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">
           ↻ Sincronizar
         </button>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas al Cobro (USDT)</div>
+      <!-- KPIs Ejecutivos -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div class="ve-card p-3.5 bg-white">
+          <div class="text-[10px] font-extrabold uppercase text-slate-400">Ventas al Cobro</div>
           <div id="ccVentasUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">0 USDT</div>
           <div id="ccNotasCount" class="text-[11px] text-slate-500 font-bold mt-0.5">0 notas</div>
         </div>
-        <div class="ve-card p-3.5">
-          <div class="text-[10px] font-extrabold uppercase text-sky-700">Abonos al Cobro (USDT)</div>
+        <div class="ve-card p-3.5 bg-white">
+          <div class="text-[10px] font-extrabold uppercase text-sky-700">Abonos al Cobro</div>
           <div id="ccAbonosUsd" class="font-mono-ve text-lg font-extrabold text-sky-700 mt-1">+0 USDT</div>
           <div id="ccAbonosCount" class="text-[11px] text-slate-500 font-bold mt-0.5">0 abonos</div>
         </div>
-        <div class="ve-card p-3.5">
+        <div class="ve-card p-3.5 bg-white">
           <div class="text-[10px] font-extrabold uppercase text-rose-700">Salidas Caja Op.</div>
           <div id="ccGastosUsd" class="font-mono-ve text-lg font-extrabold text-rose-700 mt-1">-0 USDT</div>
           <div id="ccGastosCount" class="text-[11px] text-slate-500 font-bold mt-0.5">0 salidas</div>
         </div>
-        <div class="ve-card p-3.5 border-emerald-200 bg-emerald-50/40">
-          <div class="text-[10px] font-extrabold uppercase text-emerald-800">Equiv. al Cierre (USDT)</div>
+        <div class="ve-card p-3.5 border-emerald-300 bg-emerald-50/50 col-span-2 lg:col-span-1">
+          <div class="text-[10px] font-extrabold uppercase text-emerald-900">Neto Real al Cierre</div>
           <div id="ccNetoUsdtDia" class="font-mono-ve text-lg font-extrabold text-emerald-700 mt-1">0 USDT</div>
           <div id="ccNetoAlCobroInfo" class="font-mono-ve text-[10px] text-slate-700 font-bold mt-0.5">Al cobro: 0 USDT</div>
-          <div id="ccNetoBs" class="font-mono-ve text-[10px] text-slate-500 font-bold">Bs. 0 • Var.: 0 USDT</div>
+          <div id="ccNetoBs" class="font-mono-ve text-[10px] text-slate-600 font-bold">Var. real: 0 USDT</div>
         </div>
-        <div class="ve-card p-3.5 border-indigo-200 bg-indigo-50/40">
+        <div class="ve-card p-3.5 border-indigo-200 bg-indigo-50/40 col-span-2 lg:col-span-1">
           <div class="text-[10px] font-extrabold uppercase text-indigo-800">Cap. Externo (Info)</div>
           <div id="ccGastosExternosUsd" class="font-mono-ve text-lg font-extrabold text-indigo-900 mt-1">0 USDT</div>
           <div id="ccGastosExternosCount" class="text-[11px] text-indigo-800/80 font-bold mt-0.5">No resta de caja</div>
         </div>
       </div>
 
-      <div class="ve-card p-4 space-y-3">
+      <!-- MÓDULO DE TESORERÍA: COMPRAS REALES DE USDT / BINANCE P2P -->
+      <div class="ve-card p-4 sm:p-5 bg-white border-emerald-200 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="space-y-0.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="w-6 h-6 rounded-lg bg-emerald-700 text-white text-xs flex items-center justify-center font-extrabold">💱</span>
+              <h2 class="text-sm font-extrabold text-slate-950">Conversión de Bolívares a USDT (Binance P2P)</h2>
+              <span id="badgeComprasCount" class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">0 compras</span>
+            </div>
+            <p class="text-[11px] text-slate-500">
+              Registra tus compras reales de USDT antes de cerrar caja. Los bolívares gastados se descuentan automáticamente de la cuenta origen y los USDT asegurados se suman a Binance.
+            </p>
+          </div>
+          <button type="button" id="btnToggleFormCompraUsdt" class="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer shrink-0">
+            + Registrar Compra USDT
+          </button>
+        </div>
+
+        <!-- Puente Visual en 3 Columnas -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-0.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">1. Bs. Netos del Día</div>
+            <div id="puenteBsInicial" class="font-mono-ve text-base font-extrabold text-slate-950">Bs. 0</div>
+            <div id="puenteBsInicialSub" class="text-[10px] font-mono-ve font-bold text-slate-500">Antes de compras USDT</div>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-0.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">2. Comprado en Binance (Real)</div>
+            <div id="puenteUsdtComprados" class="font-mono-ve text-base font-extrabold text-emerald-700">+0 USDT</div>
+            <div id="puenteBsGastados" class="text-[10px] font-mono-ve font-bold text-emerald-900/80">−Bs. 0 • Tasa prom.: ---</div>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-slate-950 text-white space-y-0.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">3. Bs. Reales Restantes en Cuenta</div>
+            <div id="puenteBsRestantes" class="font-mono-ve text-base font-extrabold text-amber-300">Bs. 0</div>
+            <div id="puenteBsRestantesEq" class="text-[10px] font-mono-ve font-bold text-slate-300">Equiv. cierre: 0 USDT</div>
+          </div>
+        </div>
+
+        <!-- Formulario Nueva Compra USDT (desplegable) -->
+        <form id="formCompraUsdt" class="hidden p-3.5 rounded-2xl bg-slate-50 border border-slate-300 space-y-3 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-slate-950">Nueva Compra de USDT</span>
+            <button type="button" id="btnCerrarFormCompra" class="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer">✕ Cerrar</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div class="sm:col-span-4">
+              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cuenta Origen (Bs.)</label>
+              <select id="selCompraOrigenBs" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-extrabold text-slate-900 outline-none focus:border-slate-950">
+                ${METODOS_ORIGEN_BS.map((m) => `<option value="${m}">${m}</option>`).join("")}
+              </select>
+            </div>
+            <div class="sm:col-span-4">
+              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Bolívares Pagados (Bs.) *</label>
+              <input id="inpCompraBs" type="text" inputmode="decimal" placeholder="Ej: 21.500" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono-ve font-extrabold text-right text-slate-950 outline-none focus:border-slate-950" />
+            </div>
+            <div class="sm:col-span-4">
+              <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">USDT Comprados *</label>
+              <input id="inpCompraUsdt" type="text" inputmode="decimal" placeholder="Ej: 20" class="w-full bg-white border border-emerald-400 rounded-xl px-3 py-2 text-xs font-mono-ve font-extrabold text-right text-emerald-800 outline-none focus:border-emerald-700" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+            <div class="sm:col-span-6">
+              <input id="inpCompraRef" type="text" maxlength="70" placeholder="Nota o referencia (ej: Binance P2P / Pago Móvil #4821)" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold outline-none focus:border-slate-950" />
+            </div>
+            <div class="sm:col-span-6 flex flex-wrap items-center justify-between gap-2">
+              <input id="inpCompraCapture" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="hidden" />
+              <button type="button" id="btnAdjuntarCapCompra" class="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-[11px] font-extrabold cursor-pointer">
+                📎 Adjuntar capture
+              </button>
+              <button type="button" id="btnQuitarCapCompra" class="hidden text-[11px] font-bold text-rose-600 hover:underline cursor-pointer">Quitar</button>
+              <div id="pillTasaCalcCompra" class="ml-auto font-mono-ve text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700">
+                Tasa real: ---
+              </div>
+            </div>
+          </div>
+
+          <div id="avisoExcesoBsCompra" class="hidden p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-950"></div>
+
+          <div class="flex justify-end gap-2 pt-1">
+            <button id="btnGuardarCompraUsdt" type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+              ✓ Guardar Compra USDT
+            </button>
+          </div>
+        </form>
+
+        <!-- Lista de Compras Registradas en la Jornada -->
+        <div id="listaComprasUsdtAbiertas" class="space-y-2"></div>
+      </div>
+
+      <!-- ARQUEO POR MÉTODO DE PAGO -->
+      <div class="ve-card p-4 bg-white space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Arqueo por Método de Pago (Toca para ver detalle y comprobantes)</h2>
           <span id="lblTasaCierreRef" class="text-[10px] font-mono-ve font-bold text-slate-400">Al cobro vs. Cierre USDT</span>
@@ -266,10 +421,11 @@ export async function mount(root, state) {
         <div id="detalleMetodoCierre" class="hidden pt-3 border-t border-slate-200 space-y-2"></div>
       </div>
 
+      <!-- BOTÓN DE CIERRE DE JORNADA -->
       <div class="ve-card p-4 flex flex-wrap items-center justify-between gap-3 bg-amber-50/40 border-amber-200">
         <div>
           <div class="text-xs font-extrabold text-amber-950">Cerrar Jornada Actual</div>
-          <div class="text-[11px] text-amber-800">Congela las notas, abonos y gastos pendientes y habilita el próximo número de jornada.</div>
+          <div class="text-[11px] text-amber-800">Congela las notas, abonos, gastos y compras USDT registradas, y firma el cierre con tu PIN personal.</div>
         </div>
         <button id="btnEjecutarCierre" type="button" class="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer">
           🔒 Cerrar Caja Ahora
@@ -295,8 +451,11 @@ export async function mount(root, state) {
   let notasAbiertas = [];
   let notasConAbonosAbiertos = [];
   let gastosAbiertos = [];
+  let comprasUsdtAbiertas = [];
   let metodoSeleccionadoDetalle = null;
   let cerrando = false;
+  let guardandoCompra = false;
+  let captureCompraDraft = null;
   const cacheCapturesCC = new Map();
 
   const modalVisorCC = root.querySelector("#modalVisorCaptureCC");
@@ -342,40 +501,33 @@ export async function mount(root, state) {
     const tasas = getTasaActiva(state);
     const tUsdtActual = Number(tasas.usdtActiva || tasas.usdt || 0);
 
+    const crearRegistroMetodo = () => ({
+      cobradoAlCobroUsdt: 0,
+      cobradoCierreUsdt: 0,
+      cobradoBs: 0,
+      gastoAlCobroUsdt: 0,
+      gastoCierreUsdt: 0,
+      gastoBs: 0,
+      compraBsGastados: 0,
+      compraUsdtRecibidos: 0,
+      netoBsAntesCompras: 0,
+      netoBs: 0,
+      netoAlCobroUsdt: 0,
+      netoCierreUsdt: 0,
+      variacionUsdt: 0,
+      count: 0
+    });
+
     const porMetodo = new Map();
     const movimientosPorMetodo = new Map();
     for (const m of METODOS_PAGO) {
-      porMetodo.set(m, {
-        cobradoAlCobroUsdt: 0,
-        cobradoCierreUsdt: 0,
-        cobradoBs: 0,
-        gastoAlCobroUsdt: 0,
-        gastoCierreUsdt: 0,
-        gastoBs: 0,
-        netoAlCobroUsdt: 0,
-        netoCierreUsdt: 0,
-        variacionUsdt: 0,
-        netoBs: 0,
-        count: 0
-      });
+      porMetodo.set(m, crearRegistroMetodo());
       movimientosPorMetodo.set(m, []);
     }
 
     const asegurarMetodo = (m) => {
       if (!porMetodo.has(m)) {
-        porMetodo.set(m, {
-          cobradoAlCobroUsdt: 0,
-          cobradoCierreUsdt: 0,
-          cobradoBs: 0,
-          gastoAlCobroUsdt: 0,
-          gastoCierreUsdt: 0,
-          gastoBs: 0,
-          netoAlCobroUsdt: 0,
-          netoCierreUsdt: 0,
-          variacionUsdt: 0,
-          netoBs: 0,
-          count: 0
-        });
+        porMetodo.set(m, crearRegistroMetodo());
         movimientosPorMetodo.set(m, []);
       }
     };
@@ -498,22 +650,105 @@ export async function mount(root, state) {
       }
     }
 
+    // Procesamos Compras Reales de USDT / Binance P2P de la jornada abierta
+    let totalComprasBsGastados = 0;
+    let totalComprasUsdtRecibidos = 0;
+    const comprasActivas = comprasUsdtAbiertas.filter((c) => !c.cierreId);
+
+    for (const c of comprasActivas) {
+      const metOrigen = c.metodoOrigenBs || "Pago Móvil Bs.";
+      const mBs = redondear2(Number(c.montoBs || 0));
+      const mUsdt = redondear2(Number(c.usdtComprados || 0));
+      if (mBs <= 0 || mUsdt <= 0) continue;
+
+      asegurarMetodo(metOrigen);
+      asegurarMetodo("Binance USDT");
+
+      totalComprasBsGastados = redondear2(totalComprasBsGastados + mBs);
+      totalComprasUsdtRecibidos = redondear2(totalComprasUsdtRecibidos + mUsdt);
+
+      const recOrig = porMetodo.get(metOrigen);
+      recOrig.compraBsGastados = redondear2(recOrig.compraBsGastados + mBs);
+      recOrig.count += 1;
+
+      const recBin = porMetodo.get("Binance USDT");
+      recBin.compraUsdtRecibidos = redondear2(recBin.compraUsdtRecibidos + mUsdt);
+      recBin.count += 1;
+
+      const tasaRealCompra = mUsdt > 0 ? redondear2(mBs / mUsdt) : 0;
+
+      movimientosPorMetodo.get(metOrigen).push({
+        tipo: "compra_usdt_salida",
+        folio: "P2P",
+        cliente: `Compra ${formatearMilesComa(mUsdt)} USDT (@ ${formatearMilesComa(tasaRealCompra)} Bs)`,
+        usdtAlCobro: mUsdt,
+        usdtCierre: mUsdt,
+        montoBs: mBs,
+        referencia: c.referencia || "",
+        comprobanteId: c.comprobanteId || "",
+        fechaHoraTxt: c.fechaHoraTxt || formatearFechaHora(c.creadoTs, c.fechaIso)
+      });
+
+      movimientosPorMetodo.get("Binance USDT").push({
+        tipo: "compra_usdt_entrada",
+        folio: "P2P",
+        cliente: `Desde ${metOrigen} (Bs. ${formatearMilesComa(mBs)} @ ${formatearMilesComa(tasaRealCompra)})`,
+        usdtAlCobro: mUsdt,
+        usdtCierre: mUsdt,
+        montoBs: mBs,
+        referencia: c.referencia || "",
+        comprobanteId: c.comprobanteId || "",
+        fechaHoraTxt: c.fechaHoraTxt || formatearFechaHora(c.creadoTs, c.fechaIso)
+      });
+    }
+
+    let totalBsAntesCompras = 0;
     let totalNetoBs = 0;
     let netoAlCobroUsdt = 0;
     let netoCierreUsdt = 0;
+    let totalUsdtRemanenteBs = 0;
 
-    for (const [, rec] of porMetodo.entries()) {
+    for (const [met, rec] of porMetodo.entries()) {
       rec.netoAlCobroUsdt = redondear2(rec.cobradoAlCobroUsdt - rec.gastoAlCobroUsdt);
-      rec.netoCierreUsdt = redondear2(rec.cobradoCierreUsdt - rec.gastoCierreUsdt);
-      rec.variacionUsdt = redondear2(rec.netoCierreUsdt - rec.netoAlCobroUsdt);
-      rec.netoBs = redondear2(rec.cobradoBs - rec.gastoBs);
+      rec.netoBsAntesCompras = redondear2(rec.cobradoBs - rec.gastoBs);
+      rec.netoBs = redondear2(rec.netoBsAntesCompras - rec.compraBsGastados);
 
-      totalNetoBs = redondear2(totalNetoBs + rec.netoBs);
+      if (esMetodoBs(met)) {
+        totalBsAntesCompras = redondear2(totalBsAntesCompras + rec.netoBsAntesCompras);
+        totalNetoBs = redondear2(totalNetoBs + rec.netoBs);
+
+        // El cierre real de una cuenta en Bs. es el valor a tasa de cierre de los Bs. que QUEDARON en la cuenta
+        // (los Bs. ya gastados en Binance ahora están como USDT reales en la tarjeta de Binance USDT)
+        const usdtRemanente = tUsdtActual > 0
+          ? redondear2(rec.netoBs / tUsdtActual)
+          : redondear2(rec.cobradoCierreUsdt - rec.gastoCierreUsdt);
+        rec.netoCierreUsdt = usdtRemanente;
+        totalUsdtRemanenteBs = redondear2(totalUsdtRemanenteBs + usdtRemanente);
+
+        // Variación informativa de este canal si no hubo compras
+        const baseComparativa = rec.compraBsGastados > 0
+          ? (tUsdtActual > 0 ? redondear2(rec.netoBs / tUsdtActual) : rec.netoCierreUsdt)
+          : rec.netoAlCobroUsdt;
+        rec.variacionUsdt = rec.compraBsGastados > 0
+          ? 0
+          : redondear2(rec.netoCierreUsdt - baseComparativa);
+      } else if (met === "Binance USDT") {
+        // Incluye ventas/abonos directos en Binance + los USDT reales comprados hoy
+        rec.netoCierreUsdt = redondear2((rec.cobradoCierreUsdt - rec.gastoCierreUsdt) + rec.compraUsdtRecibidos);
+        rec.variacionUsdt = 0;
+      } else {
+        rec.netoCierreUsdt = redondear2(rec.cobradoCierreUsdt - rec.gastoCierreUsdt);
+        rec.variacionUsdt = redondear2(rec.netoCierreUsdt - rec.netoAlCobroUsdt);
+      }
+
       netoAlCobroUsdt = redondear2(netoAlCobroUsdt + rec.netoAlCobroUsdt);
       netoCierreUsdt = redondear2(netoCierreUsdt + rec.netoCierreUsdt);
     }
 
     const variacionTotalUsdt = redondear2(netoCierreUsdt - netoAlCobroUsdt);
+    const tasaPromedioRealComprasUsdt = totalComprasUsdtRecibidos > 0
+      ? redondear2(totalComprasBsGastados / totalComprasUsdtRecibidos)
+      : 0;
 
     return {
       totalVentasUsd: totalVentasAlCobroUsdt,
@@ -526,15 +761,342 @@ export async function mount(root, state) {
       cantidadGastos: cantidadGastosCajaOp,
       totalGastosExternos,
       cantidadGastosExternos,
+      comprasActivas,
+      cantidadComprasUsdt: comprasActivas.length,
+      totalComprasBsGastados,
+      totalComprasUsdtRecibidos,
+      tasaPromedioRealComprasUsdt,
+      totalBsAntesCompras,
+      totalNetoBs,
+      totalUsdtRemanenteBs,
       netoAlCobroUsdt,
       netoCierreUsdt,
       variacionTotalUsdt,
-      totalNetoBs,
       tUsdtActual,
       porMetodo,
       movimientosPorMetodo
     };
   }
+
+  /* ===== FORMULARIO DE COMPRAS REALES DE USDT ===== */
+  const formCompraEl = root.querySelector("#formCompraUsdt");
+  const selOrigenBsEl = root.querySelector("#selCompraOrigenBs");
+  const inpCompraBsEl = root.querySelector("#inpCompraBs");
+  const inpCompraUsdtEl = root.querySelector("#inpCompraUsdt");
+  const inpCompraRefEl = root.querySelector("#inpCompraRef");
+  const inpCompraCapEl = root.querySelector("#inpCompraCapture");
+  const btnAdjCapEl = root.querySelector("#btnAdjuntarCapCompra");
+  const btnQuitCapEl = root.querySelector("#btnQuitarCapCompra");
+  const pillTasaCalcEl = root.querySelector("#pillTasaCalcCompra");
+  const avisoExcesoEl = root.querySelector("#avisoExcesoBsCompra");
+
+  function actualizarPreviewCompraUsdt() {
+    const mBs = parsearNumeroConComa(inpCompraBsEl.value);
+    const mUsdt = parsearNumeroConComa(inpCompraUsdtEl.value);
+    const tasas = getTasaActiva(state);
+    const tRef = Number(tasas.usdtActiva || 0);
+
+    if (mBs > 0 && mUsdt > 0) {
+      const tasaReal = redondear2(mBs / mUsdt);
+      let diffTxt = "";
+      if (tRef > 0) {
+        const diff = redondear2(tasaReal - tRef);
+        diffTxt = ` (${diff > 0 ? "+" : ""}${formatearMilesComa(diff)} vs ref.)`;
+      }
+      pillTasaCalcEl.textContent = `Tasa real: ${formatearMilesComa(tasaReal)} Bs/USDT${diffTxt}`;
+      pillTasaCalcEl.className = "ml-auto font-mono-ve text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900";
+    } else {
+      pillTasaCalcEl.textContent = "Tasa real: ---";
+      pillTasaCalcEl.className = "ml-auto font-mono-ve text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600";
+    }
+
+    const arq = calcularArqueo();
+    const recOrig = arq.porMetodo.get(selOrigenBsEl.value);
+    const dispBs = Number(recOrig?.netoBs || 0);
+    if (mBs > 0 && mBs > dispBs + 0.01) {
+      avisoExcesoEl.textContent =
+        `⚠️ El monto ingresado (Bs. ${formatearMilesComa(mBs)}) supera los Bs. disponibles hoy en ${selOrigenBsEl.value} (Bs. ${formatearMilesComa(dispBs)}). Si usaste bolívares de días anteriores puedes guardarlo igual; se reflejará el ajuste en el saldo del día.`;
+      avisoExcesoEl.classList.remove("hidden");
+    } else {
+      avisoExcesoEl.classList.add("hidden");
+    }
+  }
+
+  function resetFormCompraUsdt() {
+    inpCompraBsEl.value = "";
+    inpCompraUsdtEl.value = "";
+    inpCompraRefEl.value = "";
+    inpCompraCapEl.value = "";
+    captureCompraDraft = null;
+    btnAdjCapEl.textContent = "📎 Adjuntar capture";
+    btnAdjCapEl.className = "px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-[11px] font-extrabold cursor-pointer";
+    btnQuitCapEl.classList.add("hidden");
+    avisoExcesoEl.classList.add("hidden");
+    actualizarPreviewCompraUsdt();
+  }
+
+  root.querySelector("#btnToggleFormCompraUsdt").addEventListener("click", () => {
+    const abrir = formCompraEl.classList.contains("hidden");
+    formCompraEl.classList.toggle("hidden", !abrir);
+    if (abrir) {
+      // Seleccionar por defecto la cuenta en Bs. con mayor saldo disponible hoy
+      const arq = calcularArqueo();
+      let mejorMet = METODOS_ORIGEN_BS[0];
+      let mejorSaldo = -Infinity;
+      for (const m of METODOS_ORIGEN_BS) {
+        const s = Number(arq.porMetodo.get(m)?.netoBs || 0);
+        if (s > mejorSaldo) {
+          mejorSaldo = s;
+          mejorMet = m;
+        }
+      }
+      selOrigenBsEl.value = mejorMet;
+      actualizarPreviewCompraUsdt();
+      inpCompraBsEl.focus();
+    }
+  });
+
+  root.querySelector("#btnCerrarFormCompra").addEventListener("click", () => {
+    formCompraEl.classList.add("hidden");
+  });
+
+  [inpCompraBsEl, inpCompraUsdtEl].forEach((inp) => {
+    inp.addEventListener("focus", () => fijarCursorAlFinal(inp));
+    inp.addEventListener("click", () => fijarCursorAlFinal(inp));
+    inp.addEventListener("input", () => {
+      formatearTextoEnInputConComa(inp);
+      actualizarPreviewCompraUsdt();
+    });
+  });
+
+  selOrigenBsEl.addEventListener("change", actualizarPreviewCompraUsdt);
+
+  btnAdjCapEl.addEventListener("click", () => inpCompraCapEl.click());
+  btnQuitCapEl.addEventListener("click", () => {
+    captureCompraDraft = null;
+    inpCompraCapEl.value = "";
+    btnAdjCapEl.textContent = "📎 Adjuntar capture";
+    btnAdjCapEl.className = "px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-[11px] font-extrabold cursor-pointer";
+    btnQuitCapEl.classList.add("hidden");
+  });
+
+  inpCompraCapEl.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      captureCompraDraft = await procesarArchivoComprobante(file);
+      btnAdjCapEl.textContent = `✓ ${captureCompraDraft.nombreArchivo.slice(0, 22)}`;
+      btnAdjCapEl.className = "px-3 py-2 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-extrabold cursor-pointer";
+      btnQuitCapEl.classList.remove("hidden");
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  formCompraEl.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (guardandoCompra) return;
+
+    const metodoOrigenBs = selOrigenBsEl.value || "Pago Móvil Bs.";
+    const montoBs = redondear2(parsearNumeroConComa(inpCompraBsEl.value));
+    const usdtComprados = redondear2(parsearNumeroConComa(inpCompraUsdtEl.value));
+    const referencia = inpCompraRefEl.value.trim();
+
+    if (montoBs <= 0) return alert("Ingresa los bolívares pagados (mayor a 0).");
+    if (usdtComprados <= 0) return alert("Ingresa la cantidad de USDT comprados (mayor a 0).");
+
+    const tasaReal = redondear2(montoBs / usdtComprados);
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "cierre-caja",
+      accion: `Registrar compra de ${formatearMilesComa(usdtComprados)} USDT`,
+      detalle: `${metodoOrigenBs}: Bs. ${formatearMilesComa(montoBs)} (tasa real ${formatearMilesComa(tasaReal)} Bs/USDT)`,
+      permitirLote: true
+    });
+    if (!auth.autorizado) return;
+
+    guardandoCompra = true;
+    const btn = root.querySelector("#btnGuardarCompraUsdt");
+    btn.disabled = true;
+    btn.textContent = "Guardando...";
+
+    try {
+      const now = Date.now();
+      const fechaIso = obtenerFechaLocalIso(now);
+      const fechaHoraTxt = formatearFechaHora(now, fechaIso);
+      const compraId = `P2P-${fechaIso}-${now}`;
+      const tasas = getTasaActiva(state);
+
+      let comprobanteId = "";
+      let captureNombre = "";
+      if (captureCompraDraft?.dataUrl) {
+        comprobanteId = `COMP-${compraId}`;
+        captureNombre = captureCompraDraft.nombreArchivo || "capture_p2p.jpg";
+        await setDoc(doc(refs.comprobantes(), comprobanteId), {
+          id: comprobanteId,
+          origenTipo: "compra_usdt",
+          compraId,
+          metodo: metodoOrigenBs,
+          montoUsd: usdtComprados,
+          montoBs,
+          referencia,
+          tipoArchivo: captureCompraDraft.tipo,
+          nombreArchivo: captureNombre,
+          kb: captureCompraDraft.kb,
+          dataUrl: captureCompraDraft.dataUrl,
+          creadoTs: now,
+          fechaIso,
+          usuario: auth.firmante?.nombre || state.sesion?.usuario || "Administrador",
+          creadoEn: serverTimestamp()
+        });
+        cacheCapturesCC.set(comprobanteId, {
+          tipoArchivo: captureCompraDraft.tipo,
+          nombreArchivo: captureNombre,
+          dataUrl: captureCompraDraft.dataUrl
+        });
+      }
+
+      const compraDoc = {
+        id: compraId,
+        fechaIso,
+        fechaHoraTxt,
+        creadoTs: now,
+        cierreId: null,
+        metodoOrigenBs,
+        montoBs,
+        usdtComprados,
+        tasaReal,
+        tasaUsdtRefMomento: Number(tasas.usdtActiva || 0),
+        referencia,
+        tieneCapture: Boolean(comprobanteId),
+        comprobanteId,
+        captureNombre,
+        firmanteId: auth.firmante?.id || "sesion",
+        firmanteNombre: auth.firmante?.nombre || state.sesion?.usuario || "Administrador",
+        firmanteColor: auth.firmante?.color || "slate",
+        usuario: state.sesion?.usuario || "Administrador",
+        creadoEn: serverTimestamp()
+      };
+
+      await setDoc(doc(colComprasUsdt, compraId), compraDoc);
+
+      await registrarEventoAuditoria(state, {
+        modulo: "cierre-caja",
+        categoria: "caja",
+        accion: "Compra USDT (Binance P2P) registrada",
+        resumen: `Compró ${formatearMilesComa(usdtComprados)} USDT pagando Bs. ${formatearMilesComa(montoBs)} desde ${metodoOrigenBs} (tasa real: ${formatearMilesComa(tasaReal)} Bs/USDT).`,
+        entidadId: compraId,
+        entidadCodigo: "P2P",
+        entidadNombre: `${formatearMilesComa(usdtComprados)} USDT`,
+        cambios: [
+          { campo: metodoOrigenBs, antes: "En bolívares", despues: `−Bs. ${formatearMilesComa(montoBs)}` },
+          { campo: "Binance USDT", antes: "Pendiente", despues: `+${formatearMilesComa(usdtComprados)} USDT (@ ${formatearMilesComa(tasaReal)})` }
+        ],
+        firmante: auth.firmante
+      });
+
+      resetFormCompraUsdt();
+      formCompraEl.classList.add("hidden");
+    } catch (err) {
+      alert("Error guardando compra USDT: " + err.message);
+    } finally {
+      guardandoCompra = false;
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "✓ Guardar Compra USDT";
+      }
+    }
+  });
+
+  function renderListaComprasUsdt(arq) {
+    const cont = root.querySelector("#listaComprasUsdtAbiertas");
+    const lista = arq.comprasActivas || [];
+    root.querySelector("#badgeComprasCount").textContent = `${lista.length} compra(s)`;
+
+    if (!lista.length) {
+      cont.innerHTML = `<div class="text-[11px] text-slate-400 font-semibold text-center py-2">Sin compras de USDT registradas en esta jornada. Si compraste en Binance P2P, regístralas arriba antes de cerrar caja.</div>`;
+      return;
+    }
+
+    cont.innerHTML = lista.map((c) => {
+      const est = obtenerEstiloColorFirmante(c.firmanteColor || "slate");
+      const tasaR = Number(c.tasaReal || (c.usdtComprados > 0 ? c.montoBs / c.usdtComprados : 0));
+      return `
+        <div class="p-2.5 rounded-xl bg-emerald-50/50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs" data-cid="${escaparHtml(c.id)}">
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono-ve font-extrabold text-emerald-800">+${formatearMilesComa(c.usdtComprados)} USDT</span>
+              <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-white border border-emerald-300 text-emerald-950">
+                ${formatearMilesComa(tasaR)} Bs/USDT
+              </span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                ${escaparHtml(c.metodoOrigenBs || "Pago Móvil Bs.")}
+              </span>
+              ${c.firmanteNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${est.badge}">${escaparHtml(c.firmanteNombre)}</span>` : ""}
+            </div>
+            <div class="text-[11px] font-mono-ve text-slate-600">
+              Pagado: <strong class="text-slate-900">Bs. ${formatearMilesComa(c.montoBs)}</strong>
+              ${c.referencia ? ` • ${escaparHtml(c.referencia)}` : ""}
+              • <span class="text-slate-400">${escaparHtml(c.fechaHoraTxt || c.fechaIso || "")}</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${c.comprobanteId ? `
+              <button type="button" data-compid="${encodeURIComponent(c.comprobanteId)}" data-title="${encodeURIComponent(`Compra ${formatearMilesComa(c.usdtComprados)} USDT`)}" class="btn-ver-cap-compra px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer">
+                👁 Capture
+              </button>
+            ` : ""}
+            <button type="button" class="btn-del-compra px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-extrabold cursor-pointer" title="Eliminar compra">
+              ✕
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  root.querySelector("#listaComprasUsdtAbiertas").addEventListener("click", async (e) => {
+    const btnVer = e.target.closest(".btn-ver-cap-compra");
+    if (btnVer) {
+      abrirVisorCaptureCC(
+        decodeURIComponent(btnVer.dataset.compid || ""),
+        decodeURIComponent(btnVer.dataset.title || "Comprobante P2P")
+      );
+      return;
+    }
+
+    const btnDel = e.target.closest(".btn-del-compra");
+    if (!btnDel) return;
+    const card = e.target.closest("[data-cid]");
+    const cid = card?.dataset.cid;
+    const compra = comprasUsdtAbiertas.find((x) => x.id === cid);
+    if (!compra) return;
+
+    if (!confirm(`¿Eliminar la compra de ${formatearMilesComa(compra.usdtComprados)} USDT (Bs. ${formatearMilesComa(compra.montoBs)})?`)) return;
+
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "cierre-caja",
+      accion: `Eliminar compra de ${formatearMilesComa(compra.usdtComprados)} USDT`,
+      detalle: `Se restaurarán Bs. ${formatearMilesComa(compra.montoBs)} en ${compra.metodoOrigenBs}.`,
+      permitirLote: true
+    });
+    if (!auth.autorizado) return;
+
+    try {
+      await deleteDoc(doc(colComprasUsdt, cid));
+      await registrarEventoAuditoria(state, {
+        modulo: "cierre-caja",
+        categoria: "caja",
+        accion: "Compra USDT eliminada",
+        resumen: `Se eliminó la compra de ${formatearMilesComa(compra.usdtComprados)} USDT (Bs. ${formatearMilesComa(compra.montoBs)} en ${compra.metodoOrigenBs}).`,
+        entidadId: cid,
+        firmante: auth.firmante
+      });
+    } catch (err) {
+      alert("No se pudo eliminar la compra: " + err.message);
+    }
+  });
 
   function renderDetalleMetodo(arqueo) {
     const detEl = root.querySelector("#detalleMetodoCierre");
@@ -554,7 +1116,11 @@ export async function mount(root, state) {
         <div>
           <div class="text-xs font-extrabold text-slate-950">Detalle de ${escaparHtml(met)}</div>
           <div class="text-[11px] font-mono-ve text-slate-600">
-            Al cobro: <strong class="text-slate-950">${formatearMilesComa(rec.netoAlCobroUsdt)} USDT</strong> • Al cierre: <strong class="text-emerald-700">${formatearMilesComa(rec.netoCierreUsdt)} USDT</strong> • Var.: <strong class="${rec.variacionUsdt < 0 ? "text-rose-700" : "text-emerald-700"}">${rec.variacionUsdt > 0 ? "+" : ""}${formatearMilesComa(rec.variacionUsdt)} USDT</strong>${esMetodoBs(met) || esMetodoEur(met) ? ` • Bs.: <strong>Bs. ${formatearMilesComa(rec.netoBs)}</strong>` : ""}
+            ${esMetodoBs(met)
+              ? `Bs. cobrados: <strong>Bs. ${formatearMilesComa(rec.netoBsAntesCompras)}</strong>${rec.compraBsGastados > 0 ? ` • Convertidos a USDT: <strong class="text-emerald-700">−Bs. ${formatearMilesComa(rec.compraBsGastados)}</strong>` : ""} • Quedan en cuenta: <strong class="text-slate-950">Bs. ${formatearMilesComa(rec.netoBs)}</strong> (${formatearMilesComa(rec.netoCierreUsdt)} USDT)`
+              : (met === "Binance USDT"
+                  ? `Directo: <strong>${formatearMilesComa(rec.netoAlCobroUsdt)} USDT</strong>${rec.compraUsdtRecibidos > 0 ? ` • Comprados hoy: <strong class="text-emerald-700">+${formatearMilesComa(rec.compraUsdtRecibidos)} USDT</strong>` : ""} • Total en Binance: <strong class="text-emerald-700">${formatearMilesComa(rec.netoCierreUsdt)} USDT</strong>`
+                  : `Al cobro: <strong class="text-slate-950">${formatearMilesComa(rec.netoAlCobroUsdt)} USDT</strong> • Al cierre: <strong class="text-emerald-700">${formatearMilesComa(rec.netoCierreUsdt)} USDT</strong>`)}
           </div>
         </div>
         <button type="button" id="btnCerrarDetalleMetodo" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕ Cerrar</button>
@@ -563,21 +1129,28 @@ export async function mount(root, state) {
         ${movs.length ? movs.map((m) => {
           const esGasto = m.tipo === "gasto";
           const esAbono = m.tipo === "abono";
+          const esCompraSal = m.tipo === "compra_usdt_salida";
+          const esCompraEnt = m.tipo === "compra_usdt_entrada";
+
           const badge = esGasto
             ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800">SALIDA</span>`
-            : (esAbono
-                ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">ABONO</span>`
-                : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">VENTA</span>`);
-          const signo = esGasto ? "-" : "+";
-          const colorMonto = esGasto ? "text-rose-700" : "text-emerald-700";
-          const diffMov = redondear2(m.usdtCierre - m.usdtAlCobro);
+            : (esCompraSal
+                ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900">COMPRA USDT</span>`
+                : (esCompraEnt
+                    ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-700 text-white">P2P +USDT</span>`
+                    : (esAbono
+                        ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-900">ABONO</span>`
+                        : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">VENTA</span>`)));
+
+          const signo = (esGasto || esCompraSal) ? "-" : "+";
+          const colorMonto = (esGasto || esCompraSal) ? "text-rose-700" : "text-emerald-700";
 
           return `
             <div class="p-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[11px]">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   ${badge}
-                  <span class="font-mono-ve font-extrabold text-slate-900">${esGasto ? escaparHtml(m.folio) : `#${escaparHtml(m.folio)}`}</span>
+                  <span class="font-mono-ve font-extrabold text-slate-900">${(esGasto || esCompraSal || esCompraEnt) ? escaparHtml(m.folio) : `#${escaparHtml(m.folio)}`}</span>
                   <span class="font-bold text-slate-800 truncate">${escaparHtml(m.cliente)}</span>
                   ${m.referencia ? `<span class="font-mono-ve text-[10px] text-slate-500">Ref: ${escaparHtml(m.referencia)}</span>` : ""}
                   ${m.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(m.comprobanteId)}" data-title="${encodeURIComponent(`${met} • ${m.cliente}`)}" class="btn-ver-cap-cc px-2 py-0.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer">👁 Ver</button>` : ""}
@@ -585,11 +1158,9 @@ export async function mount(root, state) {
                 <div class="text-[10px] font-mono-ve text-slate-400">${escaparHtml(m.fechaHoraTxt)}</div>
               </div>
               <div class="text-right font-mono-ve shrink-0">
-                <div class="font-extrabold ${colorMonto}">${signo}${formatearMilesComa(m.usdtAlCobro)} USDT <span class="text-[10px] text-slate-600">(Cierre: ${formatearMilesComa(m.usdtCierre)})</span></div>
-                <div class="text-[10px] font-bold text-slate-500">
-                  ${m.montoBs > 0 ? `Bs. ${formatearMilesComa(m.montoBs)}` : ""}
-                  ${Math.abs(diffMov) >= 0.01 ? ` • ${diffMov > 0 ? "+" : ""}${formatearMilesComa(diffMov)} USDT` : ""}
-                </div>
+                ${esCompraSal
+                  ? `<div class="font-extrabold text-amber-900">−Bs. ${formatearMilesComa(m.montoBs)}</div><div class="text-[10px] font-bold text-emerald-700">➔ +${formatearMilesComa(m.usdtAlCobro)} USDT</div>`
+                  : `<div class="font-extrabold ${colorMonto}">${signo}${formatearMilesComa(m.usdtAlCobro)} USDT</div>${m.montoBs > 0 && (esMetodoBs(met) || esMetodoEur(met)) ? `<div class="text-[10px] font-bold text-slate-500">Bs. ${formatearMilesComa(m.montoBs)}</div>` : ""}`}
               </div>
             </div>
           `;
@@ -627,35 +1198,74 @@ export async function mount(root, state) {
     root.querySelector("#ccNetoUsdtDia").textContent = `${arq.netoCierreUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(arq.netoCierreUsdt))} USDT`;
     root.querySelector("#ccNetoAlCobroInfo").textContent = `Al cobro: ${arq.netoAlCobroUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(arq.netoAlCobroUsdt))} USDT`;
     const varSigno = arq.variacionTotalUsdt > 0 ? "+" : "";
-    root.querySelector("#ccNetoBs").textContent = `Bs. ${formatearMilesComa(arq.totalNetoBs)} • Var.: ${varSigno}${formatearMilesComa(arq.variacionTotalUsdt)} USDT`;
+    root.querySelector("#ccNetoBs").textContent = `Var. real: ${varSigno}${formatearMilesComa(arq.variacionTotalUsdt)} USDT`;
+    root.querySelector("#ccNetoBs").className = `font-mono-ve text-[10px] font-extrabold ${arq.variacionTotalUsdt < -0.01 ? "text-rose-700" : "text-emerald-800"}`;
 
     root.querySelector("#ccGastosExternosUsd").textContent = `${formatearMilesComa(arq.totalGastosExternos)} USDT`;
     root.querySelector("#ccGastosExternosCount").textContent = `${arq.cantidadGastosExternos} mov. externo(s)`;
+
+    // Puente visual de conversión Bs -> USDT
+    root.querySelector("#puenteBsInicial").textContent = `Bs. ${formatearMilesComa(arq.totalBsAntesCompras)}`;
+    root.querySelector("#puenteBsInicialSub").textContent = arq.tUsdtActual > 0
+      ? `Ref. cierre (${arq.tUsdtActual.toFixed(2)}): ${formatearMilesComa(arq.totalBsAntesCompras / arq.tUsdtActual)} USDT`
+      : "Antes de compras USDT";
+
+    root.querySelector("#puenteUsdtComprados").textContent = `+${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT`;
+    root.querySelector("#puenteBsGastados").textContent = arq.cantidadComprasUsdt > 0
+      ? `−Bs. ${formatearMilesComa(arq.totalComprasBsGastados)} • Prom. real: ${formatearMilesComa(arq.tasaPromedioRealComprasUsdt)} Bs`
+      : "−Bs. 0 • Sin compras aún";
+
+    root.querySelector("#puenteBsRestantes").textContent = `Bs. ${formatearMilesComa(arq.totalNetoBs)}`;
+    root.querySelector("#puenteBsRestantesEq").textContent = arq.totalNetoBs < -0.01
+      ? `Usó Bs. ${formatearMilesComa(Math.abs(arq.totalNetoBs))} de fondo previo`
+      : `Equiv. cierre: ${formatearMilesComa(arq.totalUsdtRemanenteBs)} USDT`;
 
     root.querySelector("#lblTasaCierreRef").textContent = arq.tUsdtActual > 0
       ? `Tasa USDT cierre: ${arq.tUsdtActual.toFixed(2)} Bs`
       : "Al cobro vs. Cierre USDT";
 
+    renderListaComprasUsdt(arq);
+
     const grid = root.querySelector("#gridMetodosCierre");
     grid.innerHTML = Array.from(arq.porMetodo.entries()).map(([met, rec]) => {
       const sel = metodoSeleccionadoDetalle === met;
-      const diff = rec.variacionUsdt;
-      const diffTxt = Math.abs(diff) >= 0.01 ? ` • ${diff > 0 ? "+" : ""}${formatearMilesComa(diff)} USDT` : "";
+      const esBs = esMetodoBs(met);
+      const esBin = met === "Binance USDT";
+
+      let lineaPrincipal = `${rec.netoCierreUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(rec.netoCierreUsdt))} USDT`;
+      let lineaSecundaria = `Al cobro: ${formatearMilesComa(rec.netoAlCobroUsdt)} USDT`;
+      let lineaTercera = "";
+
+      if (esBs) {
+        lineaPrincipal = `Bs. ${formatearMilesComa(rec.netoBs)}`;
+        lineaSecundaria = `Quedan: ${formatearMilesComa(rec.netoCierreUsdt)} USDT`;
+        if (rec.compraBsGastados > 0) {
+          lineaTercera = `Convertidos: −Bs. ${formatearMilesComa(rec.compraBsGastados)}`;
+        } else if (rec.netoAlCobroUsdt > 0) {
+          lineaTercera = `Al cobro: ${formatearMilesComa(rec.netoAlCobroUsdt)} USDT`;
+        }
+      } else if (esBin) {
+        lineaPrincipal = `${formatearMilesComa(rec.netoCierreUsdt)} USDT`;
+        lineaSecundaria = rec.compraUsdtRecibidos > 0
+          ? `Directo: ${formatearMilesComa(rec.netoAlCobroUsdt)} • P2P: +${formatearMilesComa(rec.compraUsdtRecibidos)}`
+          : `Entradas: ${formatearMilesComa(rec.cobradoAlCobroUsdt)} • Sal: -${formatearMilesComa(rec.gastoAlCobroUsdt)}`;
+      } else if (esMetodoEur(met) && rec.netoBs > 0) {
+        lineaTercera = `Ref. Bs. ${formatearMilesComa(rec.netoBs)}`;
+      }
+
       return `
         <button type="button" data-metcc="${escaparHtml(met)}" class="btn-card-met-cc text-left p-3 rounded-xl border ${sel ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900"} space-y-1 cursor-pointer transition">
           <div class="flex items-center justify-between gap-1">
             <span class="text-xs font-extrabold truncate">${escaparHtml(met)}</span>
             <span class="text-[10px] font-mono-ve opacity-75">${rec.count} mov.</span>
           </div>
-          <div class="font-mono-ve text-sm font-extrabold ${sel ? "text-emerald-300" : (rec.netoAlCobroUsdt < 0 ? "text-rose-700" : "text-slate-950")}">
-            ${rec.netoAlCobroUsdt < 0 ? "-" : ""}${formatearMilesComa(Math.abs(rec.netoAlCobroUsdt))} USDT
+          <div class="font-mono-ve text-sm font-extrabold ${sel ? "text-emerald-300" : (rec.netoCierreUsdt < 0 ? "text-rose-700" : "text-slate-950")}">
+            ${lineaPrincipal}
           </div>
           <div class="font-mono-ve text-[10px] font-bold ${sel ? "text-slate-300" : "text-emerald-800"}">
-            Cierre: ${formatearMilesComa(rec.netoCierreUsdt)} USDT${diffTxt}
+            ${lineaSecundaria}
           </div>
-          ${(esMetodoBs(met) || esMetodoEur(met)) && rec.netoBs > 0
-            ? `<div class="font-mono-ve text-[10px] ${sel ? "text-slate-400" : "text-slate-500"}">Bs. ${formatearMilesComa(rec.netoBs)}</div>`
-            : ""}
+          ${lineaTercera ? `<div class="font-mono-ve text-[10px] ${sel ? "text-amber-300" : "text-slate-500"}">${lineaTercera}</div>` : ""}
         </button>
       `;
     }).join("");
@@ -676,21 +1286,36 @@ export async function mount(root, state) {
     const arq = calcularArqueo();
     const notasACerrar = notasAbiertas.filter((n) => !n.anulada && !n.cierreId);
     const gastosACerrar = gastosAbiertos.filter((g) => !g.cierreId);
+    const comprasACerrar = arq.comprasActivas || [];
     const notasConAbonosACerrar = notasConAbonosAbiertos.filter(
       (n) => !n.anulada && Array.isArray(n.abonos) && n.abonos.some((a) => !a.cierreId)
     );
 
-    if (!notasACerrar.length && !gastosACerrar.length && !notasConAbonosACerrar.length) {
-      return alert("No hay ventas, abonos ni gastos abiertos para cerrar.");
+    if (!notasACerrar.length && !gastosACerrar.length && !notasConAbonosACerrar.length && !comprasACerrar.length) {
+      return alert("No hay ventas, abonos, gastos ni compras USDT abiertas para cerrar.");
     }
+
+    const resumenComprasTxt = comprasACerrar.length
+      ? `• Compras USDT (${comprasACerrar.length}): +${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT (pagó Bs. ${formatearMilesComa(arq.totalComprasBsGastados)} @ ${formatearMilesComa(arq.tasaPromedioRealComprasUsdt)} Bs)\n`
+      : "";
 
     if (!confirm(
       `¿Confirmar el Cierre de Caja?\n\n` +
       `• Al cobro: ${formatearMilesComa(arq.netoAlCobroUsdt)} USDT\n` +
-      `• Equivalencia al cierre: ${formatearMilesComa(arq.netoCierreUsdt)} USDT\n` +
-      `• Variación del día: ${arq.variacionTotalUsdt > 0 ? "+" : ""}${formatearMilesComa(arq.variacionTotalUsdt)} USDT\n` +
-      `• En cuenta Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}`
+      resumenComprasTxt +
+      `• Neto real al cierre: ${formatearMilesComa(arq.netoCierreUsdt)} USDT\n` +
+      `• Variación real del día: ${arq.variacionTotalUsdt > 0 ? "+" : ""}${formatearMilesComa(arq.variacionTotalUsdt)} USDT\n` +
+      `• Bs. reales restantes en cuenta: Bs. ${formatearMilesComa(arq.totalNetoBs)}`
     )) return;
+
+    // Cierre de caja SIEMPRE pide PIN fresco (no usa sesión por lote)
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "cierre-caja",
+      accion: "Aprobar Cierre de Caja",
+      detalle: `Neto real: ${formatearMilesComa(arq.netoCierreUsdt)} USDT • Remanente Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}`,
+      permitirLote: false
+    });
+    if (!auth.autorizado) return;
 
     cerrando = true;
     const btn = root.querySelector("#btnEjecutarCierre");
@@ -708,9 +1333,24 @@ export async function mount(root, state) {
           netoAlCobroUsdt: r.netoAlCobroUsdt,
           netoCierreUsdt: r.netoCierreUsdt,
           variacionUsdt: r.variacionUsdt,
+          netoBsAntesCompras: r.netoBsAntesCompras,
+          compraBsGastados: r.compraBsGastados,
+          compraUsdtRecibidos: r.compraUsdtRecibidos,
           netoBs: r.netoBs
         };
       }
+
+      const comprasResumen = comprasACerrar.map((c) => ({
+        id: c.id,
+        metodoOrigenBs: c.metodoOrigenBs || "Pago Móvil Bs.",
+        montoBs: Number(c.montoBs || 0),
+        usdtComprados: Number(c.usdtComprados || 0),
+        tasaReal: Number(c.tasaReal || 0),
+        referencia: c.referencia || "",
+        comprobanteId: c.comprobanteId || "",
+        fechaHoraTxt: c.fechaHoraTxt || "",
+        firmanteNombre: c.firmanteNombre || ""
+      }));
 
       await setDoc(doc(refs.cierresCaja(), cierreId), {
         id: cierreId,
@@ -729,20 +1369,32 @@ export async function mount(root, state) {
         netoAlCobroUsdt: arq.netoAlCobroUsdt,
         netoCierreUsdt: arq.netoCierreUsdt,
         variacionTotalUsdt: arq.variacionTotalUsdt,
+        totalBsAntesCompras: arq.totalBsAntesCompras,
+        totalComprasBsGastados: arq.totalComprasBsGastados,
+        totalComprasUsdtRecibidos: arq.totalComprasUsdtRecibidos,
+        tasaPromedioRealComprasUsdt: arq.tasaPromedioRealComprasUsdt,
+        cantidadComprasUsdt: comprasResumen.length,
+        comprasUsdt: comprasResumen,
         totalNetoBs: arq.totalNetoBs,
+        totalUsdtRemanenteBs: arq.totalUsdtRemanenteBs,
         totalNetoUsdtDia: arq.netoCierreUsdt,
         cantidadNotas: notasACerrar.length,
         cantidadAbonos: arq.cantidadAbonos,
         cantidadGastos: arq.cantidadGastos,
         cantidadGastosExternos: arq.cantidadGastosExternos,
         desgloseMetodos: desgloseObj,
-        usuario: state.sesion.usuario || "Administrador",
+        usuario: auth.firmante?.nombre || state.sesion.usuario || "Administrador",
+        firmanteId: auth.firmante?.id || "sesion",
+        firmanteNombre: auth.firmante?.nombre || state.sesion.usuario || "Administrador",
+        firmanteRol: auth.firmante?.rol || "Administrador",
+        firmanteColor: auth.firmante?.color || "slate",
         creadoEn: serverTimestamp()
       });
 
       const batchItems = [];
       for (const n of notasACerrar) batchItems.push({ ref: doc(refs.notasEntrega(), n.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
       for (const g of gastosACerrar) batchItems.push({ ref: doc(refs.gastosCaja(), g.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
+      for (const c of comprasACerrar) batchItems.push({ ref: doc(colComprasUsdt, c.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
       for (const n of notasConAbonosACerrar) {
         const abonosActualizados = (n.abonos || []).map((a) => (a.cierreId ? a : { ...a, cierreId, cerradaEn: fechaHoyLocal }));
         batchItems.push({ ref: doc(refs.notasEntrega(), n.id), data: { abonos: abonosActualizados, tieneAbonosSinCerrar: false } });
@@ -762,9 +1414,24 @@ export async function mount(root, state) {
         state.empresa.ultimoCierreId = cierreId;
       }
 
+      await registrarEventoAuditoria(state, {
+        modulo: "cierre-caja",
+        categoria: "caja",
+        accion: "Cierre de Caja ejecutado",
+        resumen: `Cierre ${cierreId}: Neto real ${formatearMilesComa(arq.netoCierreUsdt)} USDT (Al cobro: ${formatearMilesComa(arq.netoAlCobroUsdt)} USDT • Compras P2P: +${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT • Remanente Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}).`,
+        entidadId: cierreId,
+        entidadCodigo: cierreId,
+        cambios: [
+          { campo: "Neto Real Cierre", antes: `${formatearMilesComa(arq.netoAlCobroUsdt)} USDT`, despues: `${formatearMilesComa(arq.netoCierreUsdt)} USDT` },
+          { campo: "Compras USDT", antes: `Bs. ${formatearMilesComa(arq.totalComprasBsGastados)}`, despues: `+${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT` },
+          { campo: "Bs. Restantes", antes: `Bs. ${formatearMilesComa(arq.totalBsAntesCompras)}`, despues: `Bs. ${formatearMilesComa(arq.totalNetoBs)}` }
+        ],
+        firmante: auth.firmante
+      });
+
       metodoSeleccionadoDetalle = null;
       await cargarDatos(true);
-      alert(`✓ Cierre ${cierreId} guardado correctamente.`);
+      alert(`✓ Cierre ${cierreId} guardado y firmado por ${auth.firmante?.nombre || "Administrador"}.`);
     } catch (err) {
       alert("Error al cerrar caja: " + err.message);
     } finally {
@@ -787,7 +1454,10 @@ export async function mount(root, state) {
   }
 
   const onTasaChanged = () => {
-    if (wrapEl.isConnected) render();
+    if (wrapEl.isConnected) {
+      render();
+      if (!formCompraEl.classList.contains("hidden")) actualizarPreviewCompraUsdt();
+    }
   };
   window.addEventListener("ve-tasa-changed", onTasaChanged);
 
@@ -797,22 +1467,36 @@ export async function mount(root, state) {
       })
     : null;
 
+  // Suscripción en tiempo real a las compras USDT abiertas de la jornada
+  const unsubCompras = onSnapshot(
+    query(colComprasUsdt, where("cierreId", "==", null)),
+    (snap) => {
+      if (!wrapEl.isConnected) return;
+      comprasUsdtAbiertas = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+      render();
+    },
+    (err) => console.warn("onSnapshot comprasUsdt:", err)
+  );
+
   async function cargarDatos(forzar = false) {
-    try {
-      const [listaNotas, listaGastos] = await Promise.all([
-        typeof state.obtenerNotas === "function"
-          ? state.obtenerNotas({ forzar })
-          : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-        typeof state.obtenerGastos === "function"
-          ? state.obtenerGastos({ forzar })
-          : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
-      ]);
-      if (!root.isConnected) return;
-      aplicarListasLive(listaNotas, listaGastos);
-    } catch (err) {
-      if (!root.isConnected) return;
-      throw err;
+    const [listaNotas, listaGastos, snapCompras] = await Promise.all([
+      typeof state.obtenerNotas === "function"
+        ? state.obtenerNotas({ forzar })
+        : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      typeof state.obtenerGastos === "function"
+        ? state.obtenerGastos({ forzar })
+        : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null)
+    ]);
+    if (!root.isConnected) return;
+    if (snapCompras) {
+      comprasUsdtAbiertas = snapCompras.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
     }
+    aplicarListasLive(listaNotas, listaGastos);
   }
 
   root.querySelector("#btnRecargarCierre").addEventListener("click", async () => {
@@ -827,6 +1511,7 @@ export async function mount(root, state) {
 
   return () => {
     if (typeof unsubLive === "function") unsubLive();
+    if (typeof unsubCompras === "function") unsubCompras();
     window.removeEventListener("ve-tasa-changed", onTasaChanged);
   };
 }
