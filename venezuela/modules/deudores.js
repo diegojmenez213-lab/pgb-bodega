@@ -3,6 +3,7 @@ import {
   db,
   getTenantRefs,
   doc,
+  getDoc,
   getDocs,
   setDoc,
   query,
@@ -14,16 +15,20 @@ import {
   procesarArchivoComprobante
 } from "../core/db.js";
 import { abrirDocumentoPDF } from "./documentos-pdf.js";
+import {
+  solicitarAutorizacionPin,
+  registrarEventoAuditoria
+} from "../core/pin-audit.js";
 
 const METODOS_PAGO = [
-  "Efectivo USD",
-  "Pago Móvil Bs.",
-  "Transferencia Bs.",
-  "Zelle",
-  "Binance USDT",
-  "Punto de Venta Bs.",
-  "Efectivo EUR",
-  "Efectivo Bs."
+  { id: "Pago Móvil Bs.", label: "Pago Móvil", icono: "📱" },
+  { id: "Transferencia Bs.", label: "Transferencia", icono: "🏛️" },
+  { id: "Binance USDT", label: "USDT / Binance", icono: "₮" },
+  { id: "Efectivo USD", label: "Efectivo $", icono: "💵" },
+  { id: "Punto de Venta Bs.", label: "Punto de Venta", icono: "💳" },
+  { id: "Efectivo Bs.", label: "Efectivo Bs.", icono: "🪙" },
+  { id: "Efectivo EUR", label: "Efectivo €", icono: "💶" },
+  { id: "Zelle", label: "Zelle", icono: "🏦" }
 ];
 
 function redondear2(n) {
@@ -36,6 +41,34 @@ function escaparHtml(str = "") {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function normalizarBusqueda(txt = "") {
+  return String(txt || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+function esDocumentoReal(docVal = "") {
+  const d = normalizarIdVE(docVal || "");
+  return Boolean(d && d !== "V-00000000" && !d.startsWith("CLI-"));
+}
+
+function leerSaldoFavorCliente(cliData = {}) {
+  return Math.max(0, Number(cliData?.saldoAFavorUsd ?? cliData?.saldoFavorUsd ?? 0));
+}
+
+function construirUrlWhatsapp(tel = "") {
+  let dig = String(tel || "").replace(/\D/g, "");
+  if (!dig || dig.length < 7) return "";
+  if (dig.startsWith("0") && dig.length === 11) {
+    dig = `58${dig.slice(1)}`;
+  } else if (dig.length === 10 && dig.startsWith("4")) {
+    dig = `58${dig}`;
+  }
+  return `https://wa.me/${dig}`;
 }
 
 function getTasaActiva(state) {
@@ -126,7 +159,7 @@ function formatearTextoEnInputConComa(inputEl) {
   }
 
   const enteraNum = parseInt(raw || "0", 10) || 0;
-  const texto = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const texto = raw ? String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "";
   inputEl.value = texto;
   return { valor: enteraNum, tieneComa: false, texto };
 }
@@ -405,48 +438,45 @@ export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
 
   root.innerHTML = `
-    <div id="deudoresWrap" class="space-y-4 max-w-6xl mx-auto">
+    <div id="deudoresWrap" class="space-y-4 max-w-6xl mx-auto pb-8">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Cuentas por Cobrar</h1>
-          <p class="text-xs text-slate-500">Abonos multimoneda (USDT, USD BCV, EUR BCV) con el Bolívar como puente, comprobantes y cascada FIFO.</p>
+          <p class="text-xs text-slate-500">Abonos multimoneda (USDT, USD BCV, EUR BCV) con valoración exacta al cobro, comprobantes y cascada FIFO.</p>
         </div>
-        <div class="flex flex-wrap gap-2 text-xs font-extrabold">
+        <div class="flex flex-wrap items-center gap-2 text-xs font-extrabold">
           <div class="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-mono-ve">
             Total por Cobrar: <span id="sumTotalDeudaUsd">0 USDT</span>
           </div>
-          <div id="pillPorVencer" class="hidden px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 font-mono-ve">
-            Por vencer ≤3d: <span id="sumPorVencer">0</span>
-          </div>
-          <div id="pillVencidas" class="hidden px-3 py-1.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 font-mono-ve">
-            Vencidas: <span id="sumVencidas">0</span>
-          </div>
-          <div id="pillCriticos30" class="hidden px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-mono-ve">
-            +30d: <span id="sumCriticos30">0</span>
-          </div>
+          <button id="btnRecargarDeudores" type="button" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold cursor-pointer" title="Sincronizar con servidor">
+            ↻
+          </button>
         </div>
       </div>
 
-      <div class="ve-card p-3 flex flex-wrap items-center justify-between gap-2">
-        <input id="busqDeudor" type="text" placeholder="Buscar cliente por nombre o cédula/RIF..." class="flex-1 min-w-[200px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
-        <div class="flex flex-wrap items-center gap-3 text-xs font-bold text-slate-700 px-1">
-          <label class="flex items-center gap-1.5 cursor-pointer">
-            <input id="chkPorVencer" type="checkbox" />
-            Por vencer (≤3d)
-          </label>
-          <label class="flex items-center gap-1.5 cursor-pointer">
-            <input id="chkVencidas" type="checkbox" />
-            Vencidas
-          </label>
-          <label class="flex items-center gap-1.5 cursor-pointer">
-            <input id="chkSolo30Dias" type="checkbox" />
-            +30 días
-          </label>
+      <div class="ve-card p-3 bg-white space-y-2.5">
+        <div class="flex items-center gap-2">
+          <input id="busqDeudor" type="text" autocomplete="off" placeholder="Buscar cliente por nombre o cédula/RIF..." class="flex-1 bg-slate-50 border border-slate-300 focus:bg-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+          <button type="button" id="btnLimpiarBusqDeud" class="hidden px-2.5 py-2 rounded-xl text-[11px] font-extrabold text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0">Limpiar</button>
         </div>
+        <div id="filtrosDeudores" class="flex flex-wrap gap-1.5"></div>
       </div>
 
       <div id="listaDeudores" class="space-y-2.5">
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando cuentas por cobrar...</div>
+        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">Cargando cuentas por cobrar...</div>
+      </div>
+    </div>
+
+    <div id="modalVisorCaptureDeud" class="hidden fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-3">
+      <div class="bg-white w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+        <div class="p-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div id="titVisorCaptureDeud" class="text-xs font-extrabold text-slate-900 truncate">Comprobante</div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a id="btnDescargarCaptureDeud" href="#" download="comprobante" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
+            <button type="button" id="btnCerrarVisorCaptureDeud" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer">✕</button>
+          </div>
+        </div>
+        <div id="bodyVisorCaptureDeud" class="p-3 overflow-y-auto flex-1 flex items-center justify-center bg-slate-100"></div>
       </div>
     </div>
   `;
@@ -455,19 +485,60 @@ export async function mount(root, state) {
   let ultimaListaNotas = [];
   let gruposDeudores = [];
   let clientesMap = new Map();
+  let filtroEstado = "todos"; // "todos" | "por_vencer" | "vencidas" | "mas_30"
   let procesandoAbono = false;
+  let cargando = false;
   const expandidos = new Set();
   const abonosAbiertos = new Set();
   const capturesPendientes = new Map();
   const metodoSeleccionadoRow = new Map();
   const montoRowDraft = new Map();
   const refRowDraft = new Map();
+  const cacheCapturesDeud = new Map();
 
   const busqEl = root.querySelector("#busqDeudor");
-  const porVencerEl = root.querySelector("#chkPorVencer");
-  const vencidasEl = root.querySelector("#chkVencidas");
-  const solo30El = root.querySelector("#chkSolo30Dias");
+  const btnLimpiarBusqEl = root.querySelector("#btnLimpiarBusqDeud");
+  const filtrosEl = root.querySelector("#filtrosDeudores");
   const contEl = root.querySelector("#listaDeudores");
+  const modalVisorEl = root.querySelector("#modalVisorCaptureDeud");
+
+  root.querySelector("#btnCerrarVisorCaptureDeud").addEventListener("click", () => {
+    modalVisorEl.classList.add("hidden");
+  });
+  modalVisorEl.addEventListener("click", (e) => {
+    if (e.target === modalVisorEl) modalVisorEl.classList.add("hidden");
+  });
+
+  async function abrirVisorCaptureDeud(compId, titulo = "Comprobante") {
+    const body = root.querySelector("#bodyVisorCaptureDeud");
+    const btnDesc = root.querySelector("#btnDescargarCaptureDeud");
+    root.querySelector("#titVisorCaptureDeud").textContent = titulo;
+    body.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
+    modalVisorEl.classList.remove("hidden");
+
+    try {
+      let data = cacheCapturesDeud.get(compId);
+      if (!data) {
+        const snap = await getDoc(doc(refs.comprobantes(), compId));
+        if (!snap.exists()) {
+          body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Comprobante no encontrado.</div>`;
+          return;
+        }
+        data = snap.data();
+        cacheCapturesDeud.set(compId, data);
+      }
+
+      btnDesc.href = data.dataUrl;
+      btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
+      if (data.tipoArchivo === "pdf" || data.tipo === "pdf") {
+        body.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
+      } else {
+        body.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
+      }
+    } catch (err) {
+      body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">${escaparHtml(err.message)}</div>`;
+    }
+  }
 
   function construirGrupos(notasRaw) {
     const ahora = Date.now();
@@ -492,8 +563,10 @@ export async function mount(root, state) {
         const cliData = clientesMap.get(docId) || {};
         mapa.set(docId, {
           documento: docId,
+          clienteId: cliData.id || docId,
           nombre: cliData.nombre || nombreCli,
-          saldoFavorUsd: Number(cliData.saldoAFavorUsd || 0),
+          telefono: cliData.telefono || "",
+          saldoFavorUsd: leerSaldoFavorCliente(cliData),
           saldoFavorMetodo: cliData.saldoFavorMetodo || "",
           saldoFavorTasaModo: obtenerOrigenFavorModo(cliData),
           limiteCreditoUsd: Number(cliData.limiteCreditoUsd || 0),
@@ -613,15 +686,16 @@ export async function mount(root, state) {
 
   function renderBotonesMetodoAb(rkey, metActivo, esFifo = false) {
     return `
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1 w-full">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 w-full">
         ${METODOS_PAGO.map((m) => {
-          const act = m === metActivo;
+          const act = m.id === metActivo;
           const clsAct = esFifo
-            ? "bg-indigo-700 border-indigo-700 text-white"
-            : "bg-slate-950 border-slate-950 text-white";
+            ? "bg-indigo-700 border-indigo-700 text-white shadow-xs"
+            : "bg-slate-950 border-slate-950 text-white shadow-xs";
           return `
-            <button type="button" data-rkey="${escaparHtml(rkey)}" data-met="${escaparHtml(m)}" class="btn-pick-met-ab py-1.5 px-2 rounded-lg border text-[10px] font-extrabold truncate cursor-pointer transition ${act ? clsAct : "bg-white border-slate-300 hover:border-slate-500 text-slate-800"}">
-              ${escaparHtml(m)}
+            <button type="button" data-rkey="${escaparHtml(rkey)}" data-met="${escaparHtml(m.id)}" class="btn-pick-met-ab py-1.5 px-2 rounded-xl border text-left text-[10px] font-extrabold flex items-center gap-1.5 cursor-pointer transition ${act ? clsAct : "bg-white border-slate-200 hover:border-slate-400 text-slate-700"}">
+              <span class="shrink-0">${m.icono}</span>
+              <span class="truncate">${escaparHtml(m.label)}</span>
             </button>
           `;
         }).join("")}
@@ -629,12 +703,38 @@ export async function mount(root, state) {
     `;
   }
 
+  function renderFiltrosChips(cntPorVencer, cntVencidas, cntCriticos30) {
+    const items = [
+      { id: "todos", label: `Todos (${gruposDeudores.length})`, clsAct: "bg-slate-950 text-white" },
+      { id: "por_vencer", label: `Por vencer ≤3d (${cntPorVencer})`, clsAct: "bg-sky-700 text-white" },
+      { id: "vencidas", label: `Vencidas (${cntVencidas})`, clsAct: "bg-amber-700 text-white" },
+      { id: "mas_30", label: `+30 días (${cntCriticos30})`, clsAct: "bg-rose-700 text-white" }
+    ];
+
+    filtrosEl.innerHTML = items.map((it) => {
+      const act = filtroEstado === it.id;
+      return `
+        <button type="button" data-fdeud="${it.id}" class="btn-filtro-deud px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${
+          act ? it.clsAct : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+        }">
+          ${it.label}
+        </button>
+      `;
+    }).join("");
+  }
+
+  filtrosEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-filtro-deud");
+    if (!btn) return;
+    filtroEstado = btn.dataset.fdeud || "todos";
+    render();
+  });
+
   function render() {
     if (!wrapEl.isConnected) return;
-    const q = busqEl.value.trim().toLowerCase();
-    const fPorVencer = porVencerEl.checked;
-    const fVencidas = vencidasEl.checked;
-    const fSolo30 = solo30El.checked;
+    const q = normalizarBusqueda(busqEl.value);
+    btnLimpiarBusqEl.classList.toggle("hidden", !q);
+    const terminos = q ? q.split(/\s+/).filter(Boolean) : [];
 
     const totalCartera = redondear2(gruposDeudores.reduce((acc, g) => acc + g.totalSaldoUsd, 0));
     const cntPorVencer = gruposDeudores.filter((g) => g.tienePorVencer).length;
@@ -642,29 +742,21 @@ export async function mount(root, state) {
     const cntCriticos30 = gruposDeudores.filter((g) => g.tieneMas30).length;
 
     root.querySelector("#sumTotalDeudaUsd").textContent = `${formatearMilesComa(totalCartera)} USDT`;
-
-    const pPv = root.querySelector("#pillPorVencer");
-    if (cntPorVencer > 0) { pPv.classList.remove("hidden"); root.querySelector("#sumPorVencer").textContent = String(cntPorVencer); }
-    else pPv.classList.add("hidden");
-
-    const pVe = root.querySelector("#pillVencidas");
-    if (cntVencidas > 0) { pVe.classList.remove("hidden"); root.querySelector("#sumVencidas").textContent = String(cntVencidas); }
-    else pVe.classList.add("hidden");
-
-    const p30 = root.querySelector("#pillCriticos30");
-    if (cntCriticos30 > 0) { p30.classList.remove("hidden"); root.querySelector("#sumCriticos30").textContent = String(cntCriticos30); }
-    else p30.classList.add("hidden");
+    renderFiltrosChips(cntPorVencer, cntVencidas, cntCriticos30);
 
     const filtrados = gruposDeudores.filter((g) => {
-      if (fSolo30 && !g.tieneMas30) return false;
-      if (fVencidas && !g.tieneVencida) return false;
-      if (fPorVencer && !g.tienePorVencer) return false;
-      if (q && !`${g.nombre} ${g.documento}`.toLowerCase().includes(q)) return false;
+      if (filtroEstado === "mas_30" && !g.tieneMas30) return false;
+      if (filtroEstado === "vencidas" && !g.tieneVencida) return false;
+      if (filtroEstado === "por_vencer" && !g.tienePorVencer) return false;
+      if (terminos.length) {
+        const txt = normalizarBusqueda(`${g.nombre} ${g.documento} ${g.telefono || ""}`);
+        if (!terminos.every((t) => txt.includes(t))) return false;
+      }
       return true;
     });
 
     if (!filtrados.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cuentas pendientes con ese filtro.</div>`;
+      contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cuentas pendientes con ese filtro.</div>`;
       return;
     }
 
@@ -685,12 +777,14 @@ export async function mount(root, state) {
       const favorEtiqueta = g.saldoFavorTasaModo === "USDT"
         ? `${formatearMilesComa(g.saldoFavorUsd)} USDT`
         : (g.saldoFavorTasaModo === "EUR" ? `€${formatearMilesComa(g.saldoFavorUsd)}` : `$${formatearMilesComa(g.saldoFavorUsd)}`);
+      const waUrl = construirUrlWhatsapp(g.telefono);
+      const esCliReal = esDocumentoReal(g.documento);
 
       return `
-        <div class="ve-card p-3.5 space-y-3" data-doc="${encodeURIComponent(g.documento)}">
-          <div class="btn-toggle-cli flex items-center justify-between gap-3 cursor-pointer select-none">
+        <div class="ve-card p-3.5 bg-white space-y-3" data-doc="${encodeURIComponent(g.documento)}">
+          <div class="btn-toggle-cli flex items-start sm:items-center justify-between gap-3 cursor-pointer select-none">
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-sm font-extrabold text-slate-900 truncate">${escaparHtml(g.nombre)}</span>
                 <span class="font-mono-ve text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700">${escaparHtml(g.documento)}</span>
                 <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${g.notas.length > 1 ? "bg-indigo-100 text-indigo-800" : "bg-slate-100 text-slate-600"}">${g.notas.length} ${g.notas.length === 1 ? "nota" : "notas"}</span>
@@ -700,8 +794,10 @@ export async function mount(root, state) {
                 ${g.limiteCreditoUsd > 0 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Tope: $${formatearMilesComa(g.limiteCreditoUsd)}</span>` : ""}
                 ${g.saldoFavorUsd > 0.01 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">A favor: ${favorEtiqueta}</span>` : ""}
               </div>
-              <div class="text-[11px] text-slate-500 mt-0.5">
-                Mayor antigüedad: <strong class="text-slate-700">${g.maxDias}d</strong> • Toca para ${abierta ? "ocultar" : "ver y abonar"} facturas
+              <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                <span>Mayor antigüedad: <strong class="text-slate-700">${g.maxDias}d</strong></span>
+                ${waUrl ? `<a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="link-wa-deud font-mono-ve font-bold text-emerald-700 hover:underline">📱 ${escaparHtml(g.telefono)}</a>` : ""}
+                <span>• Toca para ${abierta ? "ocultar" : "ver y abonar"}</span>
               </div>
             </div>
 
@@ -713,17 +809,19 @@ export async function mount(root, state) {
           </div>
 
           <div class="${abierta ? "" : "hidden"} pt-3 border-t border-slate-200 space-y-2.5">
-            <div class="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="font-bold text-amber-950">
-                Límite de crédito: <strong class="font-mono-ve">${g.limiteCreditoUsd > 0 ? `$${formatearMilesComa(g.limiteCreditoUsd)}` : "Sin límite"}</strong>
-              </span>
-              <div class="flex items-center gap-1.5">
-                <input type="text" inputmode="decimal" value="${formatearMilesComa(g.limiteCreditoUsd)}" class="inp-lim-cli w-24 bg-white border border-amber-300 rounded-lg px-2 py-1 text-xs font-mono-ve font-bold text-right" title="0 = Sin límite" />
-                <button type="button" class="btn-save-lim px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer">
-                  Guardar tope
-                </button>
+            ${esCliReal ? `
+              <div class="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-amber-950">
+                  Límite de crédito: <strong class="font-mono-ve">${g.limiteCreditoUsd > 0 ? `$${formatearMilesComa(g.limiteCreditoUsd)}` : "Sin límite"}</strong>
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <input type="text" inputmode="decimal" value="${g.limiteCreditoUsd > 0 ? formatearMilesComa(g.limiteCreditoUsd) : ""}" placeholder="0" class="inp-lim-cli w-24 h-8 bg-white border border-amber-300 rounded-lg px-2 text-xs font-mono-ve font-bold text-right outline-none focus:border-amber-700" title="0 = Sin límite" />
+                  <button type="button" class="btn-save-lim px-2.5 h-8 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer">
+                    Guardar tope
+                  </button>
+                </div>
               </div>
-            </div>
+            ` : ""}
 
             ${g.saldoFavorUsd > 0.01 ? `
               <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900">
@@ -735,20 +833,21 @@ export async function mount(root, state) {
             ${g.notas.length > 1 ? `
               <div class="fila-fifo-wrap p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2" data-rkey="${escaparHtml(capFifoKey)}" data-moneda="${monedaPrimeraNota}">
                 <div class="text-[11px] font-extrabold text-indigo-950">
-                  ⚡ Abono Global en Cascada (FIFO) — paga desde la nota más vieja a la más nueva (puente en Bs.)
+                  ⚡ Abono Global en Cascada (FIFO) — paga desde la nota más vieja a la más nueva
                 </div>
                 ${renderBotonesMetodoAb(capFifoKey, metFifoAct, true)}
                 <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <input type="text" value="${escaparHtml(refFifoMostrar)}" placeholder="Ref." class="inp-ref-fifo w-20 bg-white border border-indigo-300 rounded-lg px-2 py-1 text-[11px] font-mono-ve font-bold" />
-                  <div class="flex items-center bg-white border border-indigo-300 rounded-lg overflow-hidden">
-                    <span class="badge-unidad-abono px-1.5 text-[10px] font-extrabold text-slate-500 bg-slate-50">$</span>
-                    <input type="text" inputmode="decimal" value="${escaparHtml(valFifoMostrar)}" class="inp-monto-fifo w-28 px-2 py-1 text-xs font-mono-ve font-bold text-right outline-none" />
+                  <div class="flex items-center h-8 bg-white border border-indigo-300 rounded-lg overflow-hidden">
+                    <span class="badge-unidad-abono px-2 text-[10px] font-extrabold text-slate-500 bg-slate-50 h-full flex items-center">$</span>
+                    <input type="text" inputmode="decimal" value="${escaparHtml(valFifoMostrar)}" placeholder="0,00" class="inp-monto-fifo w-28 px-2 h-full text-xs font-mono-ve font-extrabold text-right outline-none" />
                   </div>
+                  <input type="text" value="${escaparHtml(refFifoMostrar)}" placeholder="N° ref." class="inp-ref-fifo w-24 h-8 bg-white border border-indigo-300 rounded-lg px-2 text-[11px] font-mono-ve font-bold outline-none" />
                   <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="inp-cap-abono hidden" data-capkey="${encodeURIComponent(capFifoKey)}" />
-                  <button type="button" class="btn-adj-cap-abono px-2 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-900 text-[11px] font-extrabold cursor-pointer" data-capkey="${encodeURIComponent(capFifoKey)}">
+                  <button type="button" class="btn-adj-cap-abono px-2.5 h-8 rounded-lg border text-[11px] font-extrabold cursor-pointer ${capFifo ? "bg-emerald-100 border-emerald-300 text-emerald-900" : "bg-white border-indigo-300 text-indigo-900"}" data-capkey="${encodeURIComponent(capFifoKey)}">
                     ${capFifo ? "✓ Cap" : "📎"}
                   </button>
-                  <button type="button" class="btn-abono-fifo px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold cursor-pointer">
+                  ${capFifo ? `<button type="button" class="btn-rm-cap-abono text-[10px] font-bold text-rose-600 hover:underline cursor-pointer" data-capkey="${encodeURIComponent(capFifoKey)}">Quitar</button>` : ""}
+                  <button type="button" class="btn-abono-fifo px-3 h-8 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold cursor-pointer ml-auto sm:ml-0">
                     Aplicar Abono Global
                   </button>
                 </div>
@@ -782,7 +881,7 @@ export async function mount(root, state) {
               return `
                 <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" data-folio="${escaparHtml(folioStr)}" data-rkey="${escaparHtml(capKey)}" data-moneda="${monCred}">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-2 flex-wrap">
+                    <div class="flex items-center gap-1.5 flex-wrap">
                       <span class="font-mono-ve text-xs font-extrabold text-slate-900">Nota #${escaparHtml(folioStr)}</span>
                       <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${labelMonedaDeuda(monCred)}</span>
                       <span class="text-[11px] text-slate-500">${escaparHtml(n.fechaIso || "")}</span>
@@ -798,37 +897,39 @@ export async function mount(root, state) {
 
                   <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <input type="text" value="${escaparHtml(refNotaMostrar)}" placeholder="Ref." class="inp-ref-abono w-20 bg-white border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-mono-ve font-bold" />
-                      <div class="flex items-center bg-white border border-slate-300 rounded-lg overflow-hidden">
-                        <span class="badge-unidad-abono px-1.5 text-[10px] font-extrabold text-slate-500 bg-slate-50">$</span>
+                      <div class="flex items-center h-8 bg-white border border-slate-300 rounded-lg overflow-hidden">
+                        <span class="badge-unidad-abono px-2 text-[10px] font-extrabold text-slate-500 bg-slate-50 h-full flex items-center">$</span>
                         <input
                           type="text"
                           inputmode="decimal"
                           value="${escaparHtml(valNotaMostrar)}"
-                          class="inp-abono w-28 px-2 py-1 text-xs font-mono-ve font-bold text-right outline-none"
+                          placeholder="0,00"
+                          class="inp-abono w-28 px-2 h-full text-xs font-mono-ve font-extrabold text-right outline-none"
                         />
                       </div>
+                      <input type="text" value="${escaparHtml(refNotaMostrar)}" placeholder="N° ref." class="inp-ref-abono w-24 h-8 bg-white border border-slate-300 rounded-lg px-2 text-[11px] font-mono-ve font-bold outline-none" />
                       <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="inp-cap-abono hidden" data-capkey="${encodeURIComponent(capKey)}" />
-                      <button type="button" class="btn-adj-cap-abono px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[11px] font-extrabold cursor-pointer" data-capkey="${encodeURIComponent(capKey)}" title="Adjuntar comprobante">
+                      <button type="button" class="btn-adj-cap-abono px-2.5 h-8 rounded-lg border text-[11px] font-extrabold cursor-pointer ${capNota ? "bg-emerald-100 border-emerald-300 text-emerald-900" : "bg-white border-slate-300 text-slate-700"}" data-capkey="${encodeURIComponent(capKey)}" title="Adjuntar comprobante">
                         ${capNota ? "✓ Cap" : "📎"}
                       </button>
-                      <button type="button" class="btn-abonar px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+                      ${capNota ? `<button type="button" class="btn-rm-cap-abono text-[10px] font-bold text-rose-600 hover:underline cursor-pointer" data-capkey="${encodeURIComponent(capKey)}">Quitar</button>` : ""}
+                      <button type="button" class="btn-abonar px-3 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
                         Registrar Abono
                       </button>
-                      <button type="button" class="btn-saldar px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+                      <button type="button" class="btn-saldar px-2.5 h-8 rounded-lg bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
                         Saldar
                       </button>
                       ${g.saldoFavorUsd > 0.01 ? `
-                        <button type="button" class="btn-usar-favor px-2.5 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-extrabold cursor-pointer">
+                        <button type="button" class="btn-usar-favor px-2.5 h-8 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-extrabold cursor-pointer">
                           Usar saldo a favor
                         </button>
                       ` : ""}
                     </div>
                     <div class="flex items-center gap-1.5">
-                      <button type="button" class="btn-hist-abonos px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer">
+                      <button type="button" class="btn-hist-abonos px-2.5 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer">
                         Abonos (${abonos.length})
                       </button>
-                      <button type="button" class="btn-ver-nota px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer">
+                      <button type="button" class="btn-ver-nota px-2.5 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer">
                         PDF Nota
                       </button>
                     </div>
@@ -842,15 +943,16 @@ export async function mount(root, state) {
                         const eqTxt = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
                           ? ` • ~${formatearMilesComa(ab.montoUsdEquivalente)} USDT`
                           : "";
-                        const tasaTxt = Number(ab.tasaUsdtUsada || 0) > 0
-                          ? ` • Tasa USDT: ${formatearMilesComa(ab.tasaUsdtUsada)}`
+                        const tasaTxt = Number(ab.tasaUsdtAlCobro || ab.tasaUsdtUsada || 0) > 0
+                          ? ` • Tasa USDT: ${formatearMilesComa(ab.tasaUsdtAlCobro || ab.tasaUsdtUsada)}`
                           : (Number(ab.tasaBcvUsada || 0) > 0 ? ` • Tasa BCV: ${formatearMilesComa(ab.tasaBcvUsada)}` : "");
                         return `
                           <div class="flex items-center justify-between gap-2 text-[11px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-200/80">
-                            <span class="font-mono-ve text-slate-600">
-                              ${escaparHtml(ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso))} • <strong class="text-slate-800">${escaparHtml(ab.metodo || "Efectivo USD")}</strong>${ab.referencia ? ` (Ref: ${escaparHtml(ab.referencia)})` : ""}${ab.montoBs > 0 && esMetodoBs(ab.metodo) ? ` • Bs. ${formatearMilesComa(ab.montoBs)}` : ""}${eqTxt}${tasaTxt} • ${escaparHtml(ab.usuario || "Admin")}
-                            </span>
-                            <span class="font-mono-ve font-extrabold text-emerald-700">+${simboloMon}${formatearMilesComa(ab.montoUsd)}</span>
+                            <div class="min-w-0 flex-1 font-mono-ve text-slate-600 flex items-center gap-1.5 flex-wrap">
+                              <span>${escaparHtml(ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso))} • <strong class="text-slate-800">${escaparHtml(ab.metodo || "Efectivo USD")}</strong>${ab.referencia ? ` (Ref: ${escaparHtml(ab.referencia)})` : ""}${ab.montoBs > 0 && esMetodoBs(ab.metodo) ? ` • Bs. ${formatearMilesComa(ab.montoBs)}` : ""}${eqTxt}${tasaTxt} • ${escaparHtml(ab.usuario || "Admin")}</span>
+                              ${ab.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(ab.comprobanteId)}" data-title="${encodeURIComponent(`Abono #${folioStr} • ${g.nombre}`)}" class="btn-ver-cap-deud px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer">👁 Ver</button>` : ""}
+                            </div>
+                            <span class="font-mono-ve font-extrabold text-emerald-700 shrink-0">+${simboloMon}${formatearMilesComa(ab.montoUsd)}</span>
                           </div>
                         `;
                       }).join("")
@@ -869,7 +971,7 @@ export async function mount(root, state) {
     });
   }
 
-  async function aplicarAbono(docId, folio, montoIngresado, metodo = "Efectivo USD", referencia = "", usandoSaldoFavor = false, captureDraft = null) {
+  async function aplicarAbono(docId, folio, montoIngresado, metodo = "Efectivo USD", referencia = "", usandoSaldoFavor = false, captureDraft = null, btnTrigger = null) {
     if (procesandoAbono) return;
     const grupo = gruposDeudores.find((g) => g.documento === docId);
     const nota = grupo?.notas.find((n) => (n.folio || n.id) === folio);
@@ -888,7 +990,13 @@ export async function mount(root, state) {
       return alert(err.message);
     }
 
+    const txtOrigBtn = btnTrigger ? btnTrigger.textContent : "";
     procesandoAbono = true;
+    if (btnTrigger) {
+      btnTrigger.disabled = true;
+      btnTrigger.textContent = "Guardando...";
+    }
+
     try {
       const now = Date.now();
       const fechaHoyIso = obtenerFechaLocalIso(now);
@@ -907,39 +1015,10 @@ export async function mount(root, state) {
         throw new Error("No se pudo calcular la conversión del abono. Verifica las tasas activas.");
       }
 
-      let comprobanteId = "";
-      if (captureDraft?.dataUrl) {
-        comprobanteId = `COMP-ABO-${folio}-${now}`;
-        await setDoc(doc(refs.comprobantes(), comprobanteId), {
-          id: comprobanteId,
-          origenTipo: "abono",
-          notaId: nota.id,
-          folio,
-          metodo,
-          montoUsd: conv.equivalenteUsd,
-          montoEnMonedaDeuda: conv.descuentoDeuda,
-          monedaDeuda: monCred,
-          montoBs: conv.montoBsReal,
-          tasaBcvUsada: Number(tasas.bcvActiva || 0),
-          tasaUsdtUsada: Number(tasas.usdtActiva || 0),
-          tasaEurUsada: Number(tasas.eurActiva || 0),
-          referencia: String(referencia || "").trim(),
-          tipoArchivo: captureDraft.tipo,
-          nombreArchivo: captureDraft.nombreArchivo,
-          kb: captureDraft.kb,
-          dataUrl: captureDraft.dataUrl,
-          clienteNombre: grupo.nombre,
-          clienteDoc: docId,
-          creadoTs: now,
-          fechaIso: fechaHoyIso,
-          usuario: state.sesion?.usuario || "Administrador",
-          creadoEn: serverTimestamp()
-        });
-      }
-
+      const comprobanteId = captureDraft?.dataUrl ? `COMP-ABO-${folio}-${now}` : "";
       const notaRef = doc(refs.notasEntrega(), nota.id);
-      const esClienteReal = Boolean(docId && docId !== "V-00000000");
-      const cliRef = esClienteReal ? doc(refs.clientes(), docId) : null;
+      const esClienteReal = esDocumentoReal(docId);
+      const cliRef = esClienteReal ? doc(refs.clientes(), grupo.clienteId || docId) : null;
       const tasaModoSobrepago = esMetodoBs(metodo)
         ? (Number(tasas.bcvActiva || 0) > 0 ? "BCV" : "USDT")
         : (esMetodoEur(metodo) ? "EUR" : "USDT");
@@ -959,7 +1038,7 @@ export async function mount(root, state) {
         if (cliRef) {
           const cliSnap = await tx.get(cliRef);
           const cliData = cliSnap.data() || {};
-          actualFavor = Number(cliData.saldoAFavorUsd || 0);
+          actualFavor = leerSaldoFavorCliente(cliData);
           origenFavorReal = obtenerOrigenFavorModo(cliData);
           metodoFavorReal = cliData.saldoFavorMetodo || "";
         }
@@ -1002,10 +1081,51 @@ export async function mount(root, state) {
         }
         const nuevoSaldo = Math.max(0, redondear2(saldoActual - abonoAplicadoANota));
 
+        // Valoración exacta en USDT al momento del cobro para Cierre de Caja
+        const tUsdtMomento = Number(tasas.usdtActiva || 0);
+        let usdtAlCobro = 0;
+        if (!usandoSaldoFavor) {
+          if ((esMetodoBs(metodo) || esMetodoEur(metodo)) && conv.montoBsReal > 0 && tUsdtMomento > 0) {
+            usdtAlCobro = redondear2(conv.montoBsReal / tUsdtMomento);
+          } else {
+            usdtAlCobro = redondear2(conv.equivalenteUsd);
+          }
+        }
+
+        if (comprobanteId && captureDraft?.dataUrl) {
+          tx.set(doc(refs.comprobantes(), comprobanteId), {
+            id: comprobanteId,
+            origenTipo: "abono",
+            notaId: nota.id,
+            folio,
+            metodo,
+            montoUsd: usdtAlCobro || conv.equivalenteUsd,
+            montoEnMonedaDeuda: conv.descuentoDeuda,
+            monedaDeuda: monCred,
+            montoBs: conv.montoBsReal,
+            tasaBcvUsada: Number(tasas.bcvActiva || 0),
+            tasaUsdtUsada: tUsdtMomento,
+            tasaEurUsada: Number(tasas.eurActiva || 0),
+            referencia: String(referencia || "").trim(),
+            tipoArchivo: captureDraft.tipo,
+            nombreArchivo: captureDraft.nombreArchivo,
+            kb: captureDraft.kb,
+            dataUrl: captureDraft.dataUrl,
+            clienteNombre: grupo.nombre,
+            clienteDoc: docId,
+            creadoTs: now,
+            fechaIso: fechaHoyIso,
+            usuario: state.sesion?.usuario || "Administrador",
+            creadoEn: serverTimestamp()
+          });
+        }
+
         const historialAbonos = Array.isArray(nData.abonos) ? [...nData.abonos] : [];
         historialAbonos.push({
           montoUsd: abonoAplicadoANota,
           montoUsdEquivalente: abonoUsdEquivAplicado,
+          usdtAlCobro,
+          tasaUsdtAlCobro: tUsdtMomento,
           sobrepagoUsd: sobrepagoUsdRef,
           sobrepagoEnFavor,
           sobrepagoTasaModo: sobrepagoEnFavor > 0.01 ? tasaModoSobrepago : "",
@@ -1013,7 +1133,7 @@ export async function mount(root, state) {
           montoOriginal: conv.montoOriginal,
           monedaDeuda: monCred,
           tasaBcvUsada: Number(tasas.bcvActiva || 0),
-          tasaUsdtUsada: Number(tasas.usdtActiva || 0),
+          tasaUsdtUsada: tUsdtMomento,
           tasaEurUsada: Number(tasas.eurActiva || 0),
           metodo: usandoSaldoFavor ? "Saldo a Favor" : metodo,
           referencia: String(referencia || "").trim(),
@@ -1038,6 +1158,7 @@ export async function mount(root, state) {
           notaRef,
           {
             saldoPendienteUsd: nuevoSaldo,
+            saldoPendienteCanal: nuevoSaldo,
             totalAbonadoUsd,
             esCredito: nuevoSaldo > 0.01,
             tieneAbonosSinCerrar,
@@ -1069,6 +1190,7 @@ export async function mount(root, state) {
             documento: docId,
             nombre: grupo.nombre,
             saldoAFavorUsd: nuevoFavor,
+            saldoFavorUsd: nuevoFavor,
             actualizadoEn: serverTimestamp()
           };
           if (nuevoFavor > 0.01) {
@@ -1103,10 +1225,14 @@ export async function mount(root, state) {
       alert("Error al registrar abono: " + err.message);
     } finally {
       procesandoAbono = false;
+      if (btnTrigger && root.isConnected) {
+        btnTrigger.disabled = false;
+        btnTrigger.textContent = txtOrigBtn;
+      }
     }
   }
 
-  async function aplicarAbonoGlobalFIFO(docId, montoIngresado, metodo = "Efectivo USD", referencia = "", captureDraft = null) {
+  async function aplicarAbonoGlobalFIFO(docId, montoIngresado, metodo = "Efectivo USD", referencia = "", captureDraft = null, btnTrigger = null) {
     if (procesandoAbono) return;
     const grupo = gruposDeudores.find((g) => g.documento === docId);
     if (!grupo || !grupo.notas.length) return;
@@ -1123,7 +1249,18 @@ export async function mount(root, state) {
       return alert(err.message);
     }
 
+    const uniTxt = esMetodoBs(metodo) ? `Bs. ${formatearMilesComa(montoVal)}` : (esMetodoEur(metodo) ? `€${formatearMilesComa(montoVal)}` : `$${formatearMilesComa(montoVal)}`);
+    if (!confirm(`¿Aplicar Abono Global FIFO de ${uniTxt} (${metodo}) a las notas pendientes de ${grupo.nombre}?`)) {
+      return;
+    }
+
+    const txtOrigBtn = btnTrigger ? btnTrigger.textContent : "";
     procesandoAbono = true;
+    if (btnTrigger) {
+      btnTrigger.disabled = true;
+      btnTrigger.textContent = "Aplicando...";
+    }
+
     try {
       const now = Date.now();
       const fechaHoyIso = obtenerFechaLocalIso(now);
@@ -1134,39 +1271,15 @@ export async function mount(root, state) {
         throw new Error("No hay tasas activas suficientes para distribuir el abono global. Presiona \"↻ Tasas\".");
       }
 
-      let comprobanteId = "";
-      if (captureDraft?.dataUrl) {
-        comprobanteId = `COMP-FIFO-${docId}-${now}`;
-        await setDoc(doc(refs.comprobantes(), comprobanteId), {
-          id: comprobanteId,
-          origenTipo: "abono_fifo",
-          metodo,
-          montoUsd: convInicial.equivalenteUsd,
-          montoBs: bsTotalEntregado,
-          tasaBcvUsada: Number(tasas.bcvActiva || 0),
-          tasaUsdtUsada: Number(tasas.usdtActiva || 0),
-          tasaEurUsada: Number(tasas.eurActiva || 0),
-          referencia: String(referencia || "").trim(),
-          tipoArchivo: captureDraft.tipo,
-          nombreArchivo: captureDraft.nombreArchivo,
-          kb: captureDraft.kb,
-          dataUrl: captureDraft.dataUrl,
-          clienteNombre: grupo.nombre,
-          clienteDoc: docId,
-          creadoTs: now,
-          fechaIso: fechaHoyIso,
-          usuario: state.sesion?.usuario || "Administrador",
-          creadoEn: serverTimestamp()
-        });
-      }
-
-      const esClienteReal = Boolean(docId && docId !== "V-00000000");
-      const cliRef = esClienteReal ? doc(refs.clientes(), docId) : null;
+      const comprobanteId = captureDraft?.dataUrl ? `COMP-FIFO-${docId}-${now}` : "";
+      const esClienteReal = esDocumentoReal(docId);
+      const cliRef = esClienteReal ? doc(refs.clientes(), grupo.clienteId || docId) : null;
       const notasIds = grupo.notas.map((n) => n.id);
       const tasaModoSobrepago = esMetodoBs(metodo)
         ? (Number(tasas.bcvActiva || 0) > 0 ? "BCV" : "USDT")
         : (esMetodoEur(metodo) ? "EUR" : "USDT");
       const esDivisaUsd = !esMetodoBs(metodo) && !esMetodoEur(metodo);
+      const tUsdtMomento = Number(tasas.usdtActiva || 0);
 
       const { notasAfectadas, sobrepagoEnFavorFinal } = await runTransaction(db, async (tx) => {
         const notaSnaps = [];
@@ -1185,8 +1298,32 @@ export async function mount(root, state) {
         if (cliRef) {
           const cliSnap = await tx.get(cliRef);
           const cliData = cliSnap.data() || {};
-          actualFavor = Number(cliData.saldoAFavorUsd || 0);
+          actualFavor = leerSaldoFavorCliente(cliData);
           origenFavorReal = obtenerOrigenFavorModo(cliData);
+        }
+
+        if (comprobanteId && captureDraft?.dataUrl) {
+          tx.set(doc(refs.comprobantes(), comprobanteId), {
+            id: comprobanteId,
+            origenTipo: "abono_fifo",
+            metodo,
+            montoUsd: convInicial.equivalenteUsd,
+            montoBs: bsTotalEntregado,
+            tasaBcvUsada: Number(tasas.bcvActiva || 0),
+            tasaUsdtUsada: tUsdtMomento,
+            tasaEurUsada: Number(tasas.eurActiva || 0),
+            referencia: String(referencia || "").trim(),
+            tipoArchivo: captureDraft.tipo,
+            nombreArchivo: captureDraft.nombreArchivo,
+            kb: captureDraft.kb,
+            dataUrl: captureDraft.dataUrl,
+            clienteNombre: grupo.nombre,
+            clienteDoc: docId,
+            creadoTs: now,
+            fechaIso: fechaHoyIso,
+            usuario: state.sesion?.usuario || "Administrador",
+            creadoEn: serverTimestamp()
+          });
         }
 
         let bsRestante = bsTotalEntregado;
@@ -1223,18 +1360,24 @@ export async function mount(root, state) {
             bsRestante = 0;
           }
 
+          const usdtAlCobroNota = (esMetodoBs(metodo) || esMetodoEur(metodo)) && tUsdtMomento > 0
+            ? redondear2(bsTotalRegistroNota / tUsdtMomento)
+            : redondear2(aplicadoUsdEquiv + (esUltima ? sobrepagoUsdRef : 0));
+
           const nuevoSaldo = Math.max(0, redondear2(saldoActual - aplicadoEnMonedaNota));
           const historialAbonos = Array.isArray(nData.abonos) ? [...nData.abonos] : [];
           historialAbonos.push({
             montoUsd: aplicadoEnMonedaNota,
             montoUsdEquivalente: aplicadoUsdEquiv,
+            usdtAlCobro: usdtAlCobroNota,
+            tasaUsdtAlCobro: tUsdtMomento,
             sobrepagoUsd: esUltima ? sobrepagoUsdRef : 0,
             sobrepagoEnFavor: esUltima ? sobrepagoEnFavor : 0,
             sobrepagoTasaModo: esUltima && sobrepagoEnFavor > 0.01 ? tasaModoSobrepago : "",
             montoBs: redondear2(bsTotalRegistroNota),
             monedaDeuda: nMon,
             tasaBcvUsada: Number(tasas.bcvActiva || 0),
-            tasaUsdtUsada: Number(tasas.usdtActiva || 0),
+            tasaUsdtUsada: tUsdtMomento,
             tasaEurUsada: Number(tasas.eurActiva || 0),
             metodo,
             referencia: String(referencia || "").trim(),
@@ -1258,6 +1401,7 @@ export async function mount(root, state) {
             doc(refs.notasEntrega(), nid),
             {
               saldoPendienteUsd: nuevoSaldo,
+              saldoPendienteCanal: nuevoSaldo,
               totalAbonadoUsd,
               esCredito: nuevoSaldo > 0.01,
               tieneAbonosSinCerrar,
@@ -1275,12 +1419,14 @@ export async function mount(root, state) {
           const previoHomologado = actualFavor > 0.01
             ? convertirEntreModosTasa(actualFavor, origenFavorReal, tasaModoSobrepago, tasas)
             : 0;
+          const nuevoFav = redondear2(previoHomologado + sobrepagoEnFavor);
           tx.set(
             cliRef,
             {
               documento: docId,
               nombre: grupo.nombre,
-              saldoAFavorUsd: redondear2(previoHomologado + sobrepagoEnFavor),
+              saldoAFavorUsd: nuevoFav,
+              saldoFavorUsd: nuevoFav,
               saldoFavorMetodo: metodo,
               saldoFavorTasaModo: tasaModoSobrepago,
               actualizadoEn: serverTimestamp()
@@ -1307,6 +1453,10 @@ export async function mount(root, state) {
       alert("Error al aplicar Abono Global: " + err.message);
     } finally {
       procesandoAbono = false;
+      if (btnTrigger && root.isConnected) {
+        btnTrigger.disabled = false;
+        btnTrigger.textContent = txtOrigBtn;
+      }
     }
   }
 
@@ -1345,6 +1495,7 @@ export async function mount(root, state) {
   contEl.addEventListener("change", async (e) => {
     if (e.target.classList.contains("inp-cap-abono")) {
       const file = e.target.files?.[0];
+      e.target.value = "";
       if (!file) return;
       const capKey = decodeURIComponent(e.target.dataset.capkey || "");
       try {
@@ -1352,13 +1503,23 @@ export async function mount(root, state) {
         capturesPendientes.set(capKey, res);
         render();
       } catch (err) {
-        e.target.value = "";
         alert(err.message);
       }
     }
   });
 
   contEl.addEventListener("click", async (e) => {
+    if (e.target.closest(".link-wa-deud")) return;
+
+    const btnVerCap = e.target.closest(".btn-ver-cap-deud");
+    if (btnVerCap) {
+      abrirVisorCaptureDeud(
+        decodeURIComponent(btnVerCap.dataset.compid || ""),
+        decodeURIComponent(btnVerCap.dataset.title || "Comprobante de Abono")
+      );
+      return;
+    }
+
     if (
       e.target.classList.contains("inp-abono") ||
       e.target.classList.contains("inp-monto-fifo") ||
@@ -1393,6 +1554,14 @@ export async function mount(root, state) {
       return;
     }
 
+    const btnRmCap = e.target.closest(".btn-rm-cap-abono");
+    if (btnRmCap) {
+      const capKey = decodeURIComponent(btnRmCap.dataset.capkey || "");
+      capturesPendientes.delete(capKey);
+      render();
+      return;
+    }
+
     const btnCap = e.target.closest(".btn-adj-cap-abono");
     if (btnCap) {
       const key = btnCap.dataset.capkey;
@@ -1412,26 +1581,71 @@ export async function mount(root, state) {
       return;
     }
 
-    if (e.target.closest(".btn-save-lim")) {
+    const btnSaveLim = e.target.closest(".btn-save-lim");
+    if (btnSaveLim) {
+      if (!esDocumentoReal(docId)) return alert("No se puede asignar límite de crédito a Consumidor Final.");
       const val = Math.max(0, parsearNumeroConComa(card.querySelector(".inp-lim-cli")?.value));
       const grupo = gruposDeudores.find((g) => g.documento === docId);
-      await setDoc(doc(refs.clientes(), docId), {
-        documento: docId,
-        nombre: grupo?.nombre || docId,
-        limiteCreditoUsd: val,
-        actualizadoEn: serverTimestamp()
-      }, { merge: true });
-      alert(val > 0 ? `Límite de crédito actualizado a $${formatearMilesComa(val)}.` : "Límite de crédito eliminado (sin tope).");
+      const limAnterior = Number(grupo?.limiteCreditoUsd || 0);
+      if (Math.abs(val - limAnterior) < 0.01) return;
+
+      const auth = await solicitarAutorizacionPin(state, {
+        modulo: "deudores",
+        accion: `Cambiar límite de crédito: ${grupo?.nombre || docId}`,
+        detalle: `Tope $${formatearMilesComa(limAnterior)} → $${formatearMilesComa(val)}`,
+        permitirLote: true
+      });
+      if (!auth.autorizado) return;
+
+      btnSaveLim.disabled = true;
+      btnSaveLim.textContent = "...";
+      try {
+        await setDoc(doc(refs.clientes(), grupo?.clienteId || docId), {
+          id: grupo?.clienteId || docId,
+          documento: docId,
+          nombre: grupo?.nombre || docId,
+          limiteCreditoUsd: val,
+          actualizadoEn: serverTimestamp()
+        }, { merge: true });
+
+        await registrarEventoAuditoria(state, {
+          modulo: "deudores",
+          categoria: "clientes",
+          accion: `Límite de crédito actualizado (${grupo?.nombre || docId})`,
+          resumen: `Cliente ${grupo?.nombre || docId} (${docId}).`,
+          entidadId: grupo?.clienteId || docId,
+          entidadCodigo: docId,
+          entidadNombre: grupo?.nombre || docId,
+          cambios: [
+            {
+              campo: "Límite de crédito",
+              antes: limAnterior > 0 ? `$${formatearMilesComa(limAnterior)}` : "Sin tope",
+              despues: val > 0 ? `$${formatearMilesComa(val)}` : "Sin tope"
+            }
+          ],
+          firmante: auth.firmante
+        });
+
+        alert(val > 0 ? `Límite de crédito actualizado a $${formatearMilesComa(val)}.` : "Límite de crédito eliminado (sin tope).");
+      } catch (err) {
+        alert("No se pudo actualizar el límite: " + err.message);
+      } finally {
+        if (root.isConnected) {
+          btnSaveLim.disabled = false;
+          btnSaveLim.textContent = "Guardar tope";
+        }
+      }
       return;
     }
 
-    if (e.target.closest(".btn-abono-fifo")) {
+    const btnFifo = e.target.closest(".btn-abono-fifo");
+    if (btnFifo) {
       const capFifoKey = `fifo::${docId}`;
       const monto = parsearNumeroConComa(card.querySelector(".inp-monto-fifo")?.value);
       const met = metodoSeleccionadoRow.get(capFifoKey) || "Efectivo USD";
       const ref = card.querySelector(".inp-ref-fifo")?.value || "";
       const cap = capturesPendientes.get(capFifoKey) || null;
-      await aplicarAbonoGlobalFIFO(docId, monto, met, ref, cap);
+      await aplicarAbonoGlobalFIFO(docId, monto, met, ref, cap, btnFifo);
       return;
     }
 
@@ -1447,14 +1661,22 @@ export async function mount(root, state) {
     const refTxt = rowNota.querySelector(".inp-ref-abono")?.value || "";
     const capNota = capturesPendientes.get(capKey) || null;
 
-    if (e.target.closest(".btn-abonar")) {
+    const btnAbonar = e.target.closest(".btn-abonar");
+    const btnSaldar = e.target.closest(".btn-saldar");
+    const btnUsarFav = e.target.closest(".btn-usar-favor");
+
+    if (btnAbonar) {
       const val = parsearNumeroConComa(rowNota.querySelector(".inp-abono")?.value);
-      await aplicarAbono(docId, folio, val, metodoSel, refTxt, false, capNota);
-    } else if (e.target.closest(".btn-saldar")) {
+      await aplicarAbono(docId, folio, val, metodoSel, refTxt, false, capNota, btnAbonar);
+    } else if (btnSaldar) {
       const tasas = getTasaActiva(state);
       const montoExacto = calcularMontoExactoParaSaldar(nota.saldoPendienteUsd, metodoSel, nota.monedaCredito || "USDT", tasas);
-      await aplicarAbono(docId, folio, montoExacto, metodoSel, refTxt, false, capNota);
-    } else if (e.target.closest(".btn-usar-favor")) {
+      const fmtSaldar = esMetodoBs(metodoSel)
+        ? `Bs. ${formatearMilesComa(montoExacto)}`
+        : (esMetodoEur(metodoSel) ? `€${formatearMilesComa(montoExacto)}` : `$${formatearMilesComa(montoExacto)}`);
+      if (!confirm(`¿Saldar por completo la Nota #${folio} de ${grupo.nombre} con ${fmtSaldar} (${metodoSel})?`)) return;
+      await aplicarAbono(docId, folio, montoExacto, metodoSel, refTxt, false, capNota, btnSaldar);
+    } else if (btnUsarFav) {
       const tasas = getTasaActiva(state);
       const monCred = nota.monedaCredito || "USDT";
       const origModo = grupo.saldoFavorTasaModo || "BCV";
@@ -1471,7 +1693,7 @@ export async function mount(root, state) {
       const lblApl = origModo === "USDT" ? `${formatearMilesComa(aplicarFavor)} USDT` : (origModo === "EUR" ? `€${formatearMilesComa(aplicarFavor)}` : `$${formatearMilesComa(aplicarFavor)} BCV`);
       const extraTxt = monCred === "EUR_BCV" ? ` (~€${formatearMilesComa(equivMon)})` : "";
       if (!confirm(`¿Aplicar ${lblApl}${extraTxt} del saldo a favor de ${grupo.nombre} a la Nota #${folio}?`)) return;
-      await aplicarAbono(docId, folio, aplicarFavor, "Saldo a Favor", "", true, null);
+      await aplicarAbono(docId, folio, aplicarFavor, "Saldo a Favor", "", true, null, btnUsarFav);
     } else if (e.target.closest(".btn-hist-abonos")) {
       const claveNota = `${docId}::${folio}`;
       if (abonosAbiertos.has(claveNota)) abonosAbiertos.delete(claveNota);
@@ -1492,10 +1714,44 @@ export async function mount(root, state) {
     clientesMap = new Map();
     for (const c of clientesLista) {
       const id = normalizarIdVE(c.documento || c.id);
-      if (id) clientesMap.set(id, { id, ...c });
+      if (id) clientesMap.set(id, { id: c.id || id, ...c });
     }
     gruposDeudores = construirGrupos(ultimaListaNotas);
     render();
+  }
+
+  async function cargarDeudores(forzar = false) {
+    if (cargando) return;
+    cargando = true;
+    const btnRec = root.querySelector("#btnRecargarDeudores");
+    if (btnRec) {
+      btnRec.disabled = true;
+      btnRec.textContent = "...";
+    }
+    try {
+      const [notasInit, clientesInit] = await Promise.all([
+        typeof state.obtenerNotas === "function"
+          ? state.obtenerNotas({ forzar })
+          : getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))).then((s) =>
+              s.docs.map((d) => ({ id: d.id, ...d.data() }))
+            ),
+        typeof state.obtenerClientes === "function"
+          ? state.obtenerClientes({ forzar })
+          : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
+      ]);
+      if (!wrapEl.isConnected) return;
+      reconstruirDesdeListas(notasInit, clientesInit);
+    } catch (err) {
+      if (wrapEl.isConnected) {
+        alert("No se pudo sincronizar Cuentas por Cobrar: " + (err?.message || err));
+      }
+    } finally {
+      cargando = false;
+      if (btnRec && root.isConnected) {
+        btnRec.disabled = false;
+        btnRec.textContent = "↻";
+      }
+    }
   }
 
   const onTasaChanged = () => {
@@ -1515,29 +1771,14 @@ export async function mount(root, state) {
       })
     : null;
 
-  const [notasInit, clientesInit] = await Promise.all([
-    typeof state.obtenerNotas === "function"
-      ? state.obtenerNotas()
-      : getDocs(query(refs.notasEntrega(), where("saldoPendienteUsd", ">", 0))).then((s) =>
-          s.docs.map((d) => ({ id: d.id, ...d.data() }))
-        ),
-    typeof state.obtenerClientes === "function"
-      ? state.obtenerClientes()
-      : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
-  ]);
-
-  if (!wrapEl.isConnected) {
-    if (typeof unsubLive === "function") unsubLive();
-    window.removeEventListener("ve-tasa-changed", onTasaChanged);
-    return;
-  }
-
-  reconstruirDesdeListas(notasInit, clientesInit);
-
   busqEl.addEventListener("input", render);
-  porVencerEl.addEventListener("change", render);
-  vencidasEl.addEventListener("change", render);
-  solo30El.addEventListener("change", render);
+  btnLimpiarBusqEl.addEventListener("click", () => {
+    busqEl.value = "";
+    render();
+  });
+  root.querySelector("#btnRecargarDeudores").addEventListener("click", () => cargarDeudores(true));
+
+  await cargarDeudores(false);
 
   return () => {
     if (typeof unsubLive === "function") unsubLive();
