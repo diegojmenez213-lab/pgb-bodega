@@ -20,6 +20,19 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function esMetodoBs(metodo = "") {
+  return String(metodo || "").toLowerCase().includes("bs");
+}
+
+function esMetodoEur(metodo = "") {
+  return String(metodo || "").toLowerCase().includes("eur");
+}
+
+function esMetodoDirectoUsdt(metodo = "") {
+  const m = String(metodo || "").toLowerCase();
+  return m.includes("binance") || m.includes("usdt");
+}
+
 function formatearSoloFechaVE(fechaInput = "", fallbackTs = 0) {
   const raw = String(fechaInput || "").trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
@@ -98,6 +111,7 @@ function obtenerLogoDocumento(empresa = {}) {
 }
 
 function obtenerMonedaBaseTabla(monedas = ["USD", "BS"], tarifaVentaModo = "USDT") {
+  if (tarifaVentaModo === "BS") return "BS";
   if (tarifaVentaModo === "EUR") return "EUR";
   if (tarifaVentaModo === "USDT") return "USDT";
   const lista = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
@@ -113,7 +127,15 @@ function etiquetaColumnaMoneda(moneda) {
 }
 
 function simboloPorTarifa(tarifaVentaModo = "USDT") {
+  if (tarifaVentaModo === "BS") return "Bs. ";
   return tarifaVentaModo === "EUR" ? "€" : "$";
+}
+
+function formatearMontoCanal(monto, tarifaVentaModo = "USDT") {
+  const val = fmtNum(monto);
+  if (tarifaVentaModo === "BS") return `Bs. ${val}`;
+  if (tarifaVentaModo === "EUR") return `€ ${val}`;
+  return `$${val}`;
 }
 
 function formatearSaldoCreditoObs(saldo, monedaCredito = "USDT") {
@@ -123,11 +145,57 @@ function formatearSaldoCreditoObs(saldo, monedaCredito = "USDT") {
   return `${val} USDT`;
 }
 
+function formatearLineaPagoDocumento(p = {}, tarifaVentaModo = "USDT") {
+  const met = String(p.metodo || "Efectivo USD");
+  const esBs = esMetodoBs(met);
+  const esEur = esMetodoEur(met);
+  const esUsdt = esMetodoDirectoUsdt(met);
+
+  const montoCanal = Number(p.montoCanal ?? p.montoUsd ?? 0);
+  const montoUsd = Number(p.montoUsd ?? p.montoCanal ?? 0);
+  const montoBs = Number(p.montoBs || 0);
+  const montoEur = Number(p.montoEur || 0);
+
+  let montoTexto = "";
+  if (esEur && (montoEur > 0 || tarifaVentaModo === "EUR")) {
+    montoTexto = `€ ${fmtNum(montoEur > 0 ? montoEur : montoCanal)}`;
+  } else if (esUsdt) {
+    montoTexto = `${fmtNum(montoCanal > 0 ? montoCanal : montoUsd)} USDT`;
+  } else if (esBs && tarifaVentaModo === "BS") {
+    montoTexto = `Bs. ${fmtNum(montoBs > 0 ? montoBs : montoCanal)}`;
+  } else if (tarifaVentaModo === "EUR" && esBs) {
+    montoTexto = `€ ${fmtNum(montoCanal > 0 ? montoCanal : montoUsd)}`;
+  } else if (met === "Saldo a Favor") {
+    montoTexto = formatearMontoCanal(montoCanal > 0 ? montoCanal : montoUsd, tarifaVentaModo);
+  } else {
+    montoTexto = `$${fmtNum(montoUsd > 0 ? montoUsd : montoCanal)}`;
+  }
+
+  const mostrarBsExtra = esBs && tarifaVentaModo !== "BS" && montoBs > 0;
+  const bsTxt = mostrarBsExtra ? ` • Bs. ${fmtNum(montoBs)}` : "";
+  const tasaBsTag = esBs && p.tasaBsModo ? ` [${p.tasaBsModo}]` : "";
+  const refTxt = p.referencia ? ` (Ref: ${p.referencia})` : "";
+
+  return {
+    etiqueta: `${met}${tasaBsTag}${refTxt}${bsTxt}`,
+    etiquetaCorta: `${met}${p.referencia ? ` (${p.referencia})` : ""}${mostrarBsExtra ? ` • Bs.${fmtNum(montoBs)}` : ""}`,
+    montoTexto
+  };
+}
+
 function formatearMontoEnMoneda(montoBase, moneda, tasas = {}, tarifaVentaModo = "USDT") {
   const val = Number(montoBase || 0);
   const bcv = Number(tasas.bcvActiva || tasas.bcvHoy || 0);
   const eur = Number(tasas.eur || 0);
   const usdt = Number(tasas.usdt || 0);
+
+  if (tarifaVentaModo === "BS") {
+    if (moneda === "BS") return `Bs. ${fmtNum(val)}`;
+    if (moneda === "USD") return bcv > 0 ? `$${fmtNum(val / bcv)}` : "$ --";
+    if (moneda === "USDT") return usdt > 0 ? `${fmtNum(val / usdt)} USDT` : "-- USDT";
+    if (moneda === "EUR") return eur > 0 ? `€ ${fmtNum(val / eur)}` : "€ --";
+    return `Bs. ${fmtNum(val)}`;
+  }
 
   if (tarifaVentaModo === "USDT") {
     if (moneda === "USDT" || moneda === "USD") return `$${fmtNum(val)}`;
@@ -170,7 +238,7 @@ function construirFilasTotales(
   { subtotalProductosUsd = 0, montoEnvioUsd = 0, envio = null, tarifaVentaModo = "USDT" } = {}
 ) {
   const base = redondear2(totalUsd);
-  const envioVal = Math.max(0, redondear2(montoEnvioUsd || envio?.montoEnvioUsd || 0));
+  const envioVal = Math.max(0, redondear2(montoEnvioUsd || envio?.montoEnvioCanal || envio?.montoEnvioUsd || 0));
   const subProd = Number(subtotalProductosUsd || 0) > 0
     ? redondear2(subtotalProductosUsd)
     : Math.max(0, redondear2(base - envioVal));
@@ -183,6 +251,57 @@ function construirFilasTotales(
   );
   const listaMonedas = Array.isArray(monedas) && monedas.length ? monedas : ["USD", "BS"];
   const filas = [];
+
+  if (tarifaVentaModo === "BS") {
+    filas.push(`
+      <tr class="tot-sub">
+        <td>Subtotal</td>
+        <td class="num">Bs. ${fmtNum(subProd)}</td>
+      </tr>
+    `);
+    if (envioVal > 0.005) {
+      const lblEnvio = envio?.tipo === "delivery"
+        ? "Método de entrega: Delivery"
+        : `Flete ${escaparHtml(envio?.agencia || "Envío")}`;
+      filas.push(`
+        <tr class="tot-sub">
+          <td>${lblEnvio}</td>
+          <td class="num">+Bs. ${fmtNum(envioVal)}</td>
+        </tr>
+      `);
+    }
+    filas.push(`
+      <tr class="tot-row tot-main">
+        <td>TOTAL Bs.</td>
+        <td class="num">Bs. ${fmtNum(base)}</td>
+      </tr>
+    `);
+    if (listaMonedas.includes("USD") && bcv > 0) {
+      filas.push(`
+        <tr class="tot-row">
+          <td>REF. USD (${etiquetaBcv} ${bcv.toFixed(2)})</td>
+          <td class="num">$${fmtNum(base / bcv)}</td>
+        </tr>
+      `);
+    }
+    if (listaMonedas.includes("USDT") && usdt > 0) {
+      filas.push(`
+        <tr class="tot-row">
+          <td>REF. USDT (${usdt.toFixed(2)} Bs)</td>
+          <td class="num">${fmtNum(base / usdt)} USDT</td>
+        </tr>
+      `);
+    }
+    if (listaMonedas.includes("EUR") && eur > 0) {
+      filas.push(`
+        <tr class="tot-row">
+          <td>REF. EUR (BCV ${eur.toFixed(2)})</td>
+          <td class="num">€ ${fmtNum(base / eur)}</td>
+        </tr>
+      `);
+    }
+    return filas.join("");
+  }
 
   if (tarifaVentaModo === "EUR") {
     filas.push(`
@@ -336,8 +455,8 @@ function construirFilasTotales(
 
 function construirTextoVarianteItem(it = {}) {
   const partes = [];
-  if (it.talla) partes.push(`Talla: ${it.talla}`);
-  if (it.colorProducto) partes.push(it.colorProducto);
+  if (it.talla) partes.push(String(it.talla).trim());
+  if (it.colorProducto) partes.push(String(it.colorProducto).trim());
   return partes.join(" • ");
 }
 
@@ -345,9 +464,8 @@ function etiquetaModalidadFlete(envio = {}, tarifaVentaModo = "USDT") {
   const mod = envio.modalidadPagoEnvio || "cod";
   if (mod === "cod") return "Cobro a Destino (COD)";
   if (mod === "prepagado") {
-    const m = Number(envio.montoEnvioUsd || 0);
-    const sim = simboloPorTarifa(tarifaVentaModo);
-    return m > 0 ? `Flete Prepagado (${sim}${fmtNum(m)})` : "Flete Prepagado";
+    const m = Number(envio.montoEnvioCanal ?? envio.montoEnvioUsd ?? 0);
+    return m > 0 ? `Flete Prepagado (${formatearMontoCanal(m, tarifaVentaModo)})` : "Flete Prepagado";
   }
   return "Incluido / Cortesía";
 }
@@ -462,7 +580,6 @@ function abrirVentanaImpresion(html, titulo) {
         img.onerror = check;
       }
     });
-    // Respaldo de seguridad si una imagen externa demora
     setTimeout(lanzarPrint, 1500);
   }
 }
@@ -503,11 +620,10 @@ export function imprimirDocumentoCarta({
 
   const monedaBase = obtenerMonedaBaseTabla(monedas, tarifaVentaModo);
   const simboloCol = etiquetaColumnaMoneda(monedaBase);
-  const simCanal = simboloPorTarifa(tarifaVentaModo);
 
   const filasItems = (items || []).map((it, idx) => {
     const cant = Number(it.cantidad || 1);
-    const pUnit = Number(it.precioUsd || 0);
+    const pUnit = Number(it.precioCanal ?? it.precioUsd ?? 0);
     const sub = cant * pUnit;
     const origenTag = usaDobleInventario && it.origen === "planta"
       ? ` <span class="tag-origen">(Planta)</span>`
@@ -542,18 +658,11 @@ export function imprimirDocumentoCarta({
       <div class="pagos-box">
         <div class="pagos-title">Formas de Pago Registradas</div>
         ${pagos.map((p) => {
-          const metLow = String(p.metodo || "").toLowerCase();
-          const esBs = metLow.includes("bs");
-          const esEur = metLow.includes("eur");
-          const bsTxt = esBs && Number(p.montoBs || 0) > 0 ? ` • Bs. ${fmtNum(p.montoBs)}` : "";
-          const tasaBsTag = esBs && p.tasaBsModo ? ` [${escaparHtml(p.tasaBsModo)}]` : "";
-          const montoLinea = esEur && Number(p.montoEur || 0) > 0
-            ? `€ ${fmtNum(p.montoEur)}`
-            : `${simCanal}${fmtNum(p.montoUsd)}`;
+          const fmt = formatearLineaPagoDocumento(p, tarifaVentaModo);
           return `
             <div class="pago-line">
-              <span>${escaparHtml(p.metodo || "Efectivo USD")}${tasaBsTag}${p.referencia ? ` (Ref: ${escaparHtml(p.referencia)})` : ""}${bsTxt}</span>
-              <strong>${montoLinea}</strong>
+              <span>${escaparHtml(fmt.etiqueta)}</span>
+              <strong>${escaparHtml(fmt.montoTexto)}</strong>
             </div>
           `;
         }).join("")}
@@ -566,6 +675,7 @@ export function imprimirDocumentoCarta({
     <html lang="es">
     <head>
       <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       <title>${escaparHtml(tipo)} #${escaparHtml(folio)}</title>
       <style>
         @page {
@@ -582,13 +692,73 @@ export function imprimirDocumentoCarta({
           line-height: 1.45;
           background: #ffffff;
         }
+        .no-print-bar {
+          position: sticky;
+          top: 0;
+          z-index: 50;
+          background: #0f172a;
+          color: #ffffff;
+          padding: 10px 16px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          font-size: 12px;
+        }
+        .no-print-actions {
+          display: flex;
+          gap: 8px;
+          flex-shrink: 0;
+        }
+        .btn-bar {
+          border: none;
+          border-radius: 8px;
+          padding: 7px 14px;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        .btn-bar-print {
+          background: #10b981;
+          color: #ffffff;
+        }
+        .btn-bar-close {
+          background: rgba(255,255,255,0.14);
+          color: #ffffff;
+        }
+        .preview-shell {
+          padding: 18px 14px 28px;
+          background: #f1f5f9;
+          min-height: calc(100vh - 48px);
+          overflow-x: auto;
+        }
         .sheet {
+          position: relative;
           width: 100%;
-          max-width: 100%;
+          max-width: 820px;
+          min-width: 640px;
+          margin: 0 auto;
+          background: #ffffff;
+          padding: 26px 28px;
+          border-radius: 10px;
+          box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
           min-height: 245mm;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
+        }
+        .watermark-anulada {
+          position: fixed;
+          top: 44%;
+          left: 50%;
+          transform: translate(-50%, -50%) rotate(-28deg);
+          font-size: 72px;
+          font-weight: 900;
+          letter-spacing: 10px;
+          color: rgba(220, 38, 38, 0.11);
+          pointer-events: none;
+          user-select: none;
+          z-index: 10;
         }
         .header {
           display: flex;
@@ -777,6 +947,13 @@ export function imprimirDocumentoCarta({
           width: 100%;
           border-collapse: collapse;
         }
+        table.items thead {
+          display: table-header-group;
+        }
+        table.items tr {
+          page-break-inside: avoid;
+          break-inside: avoid;
+        }
         table.items th {
           background: #0f172a;
           color: #ffffff;
@@ -837,6 +1014,8 @@ export function imprimirDocumentoCarta({
           margin-top: 22px;
           padding-top: 14px;
           border-top: 1.5px solid #cbd5e1;
+          page-break-inside: avoid;
+          break-inside: avoid;
         }
         .obs-col {
           flex: 1;
@@ -918,79 +1097,110 @@ export function imprimirDocumentoCarta({
           color: #64748b;
         }
         @media print {
-          body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          body {
+            background: #ffffff;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .no-print-bar { display: none !important; }
+          .preview-shell {
+            padding: 0;
+            background: #ffffff;
+            min-height: auto;
+            overflow: visible;
+          }
+          .sheet {
+            max-width: 100%;
+            min-width: 0;
+            margin: 0;
+            padding: 0;
+            border-radius: 0;
+            box-shadow: none;
+          }
         }
       </style>
     </head>
     <body>
-      <div class="sheet">
-        <div>
-          <div class="header">
-            <div class="brand-col">
-              <div class="logo-slot">
-                ${logo
-                  ? `<img src="${logo}" alt="Logo" class="logo-img" />`
-                  : `<span class="logo-placeholder">LOGO<br/>EMPRESA</span>`}
-              </div>
-              <div class="emp-info">
-                <h1 class="emp-name">${nombreEmp}</h1>
-                ${rifEmp ? `<p class="emp-meta"><strong>RIF:</strong> ${rifEmp}</p>` : ""}
-                ${dirEmp ? `<p class="emp-meta">${dirEmp}</p>` : ""}
-                ${(telEmp || emailEmp) ? `<p class="emp-meta">${telEmp ? `Telf: ${telEmp}` : ""} ${emailEmp ? `• ${emailEmp}` : ""}</p>` : ""}
-              </div>
-            </div>
-            <div class="doc-col">
-              <div class="doc-type">${escaparHtml(tipo)}</div>
-              <div class="doc-folio">N° ${escaparHtml(folio)}</div>
-              <div class="doc-fecha">Fecha: ${escaparHtml(fechaTxt)}</div>
-              ${anulada ? `<div class="badge-anulada">ANULADA</div>` : ""}
-            </div>
-          </div>
-
-          <div class="meta-grid">
-            <div class="ficha-box">
-              <div class="ficha-label">Datos del Cliente</div>
-              <div class="ficha-valor">${nomCli}</div>
-              <div class="ficha-sub"><strong>Cédula / RIF:</strong> <span class="mono-ref">${docCli}</span></div>
-            </div>
-            ${fichaDerechaHtml}
-          </div>
-
-          <div class="items-section">
-            <table class="items">
-              <thead>
-                <tr>
-                  <th class="col-num-item">#</th>
-                  <th>Código</th>
-                  <th>Descripción</th>
-                  <th class="num">Cant.</th>
-                  <th class="num">P. Unit (${simboloCol})</th>
-                  <th class="num">Subtotal (${simboloCol})</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${filasItems}
-              </tbody>
-            </table>
-          </div>
+      <div class="no-print-bar">
+        <span><strong>${escaparHtml(tipo)} #${escaparHtml(folio)}</strong></span>
+        <div class="no-print-actions">
+          <button type="button" class="btn-bar btn-bar-print" onclick="window.print()">🖨️ Imprimir / Guardar PDF</button>
+          <button type="button" class="btn-bar btn-bar-close" onclick="window.close()">✕ Cerrar</button>
         </div>
+      </div>
 
-        <div>
-          <div class="footer-grid">
-            <div class="obs-col">
-              ${observaciones ? `<div class="obs-box"><strong>Observaciones:</strong> ${escaparHtml(observaciones)}</div>` : ""}
-              ${pagosHtml}
+      ${anulada ? `<div class="watermark-anulada">ANULADA</div>` : ""}
+
+      <div class="preview-shell">
+        <div class="sheet">
+          <div>
+            <div class="header">
+              <div class="brand-col">
+                <div class="logo-slot">
+                  ${logo
+                    ? `<img src="${escaparHtml(logo)}" alt="Logo" class="logo-img" />`
+                    : `<span class="logo-placeholder">LOGO<br/>EMPRESA</span>`}
+                </div>
+                <div class="emp-info">
+                  <h1 class="emp-name">${nombreEmp}</h1>
+                  ${rifEmp ? `<p class="emp-meta"><strong>RIF:</strong> ${rifEmp}</p>` : ""}
+                  ${dirEmp ? `<p class="emp-meta">${dirEmp}</p>` : ""}
+                  ${(telEmp || emailEmp) ? `<p class="emp-meta">${telEmp ? `Telf: ${telEmp}` : ""} ${emailEmp ? `• ${emailEmp}` : ""}</p>` : ""}
+                </div>
+              </div>
+              <div class="doc-col">
+                <div class="doc-type">${escaparHtml(tipo)}</div>
+                <div class="doc-folio">N° ${escaparHtml(folio)}</div>
+                <div class="doc-fecha">Fecha: ${escaparHtml(fechaTxt)}</div>
+                ${anulada ? `<div class="badge-anulada">ANULADA</div>` : ""}
+              </div>
             </div>
-            <div class="totales-col">
-              <table class="totales">
-                ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio, tarifaVentaModo })}
+
+            <div class="meta-grid">
+              <div class="ficha-box">
+                <div class="ficha-label">Datos del Cliente</div>
+                <div class="ficha-valor">${nomCli}</div>
+                <div class="ficha-sub"><strong>Cédula / RIF:</strong> <span class="mono-ref">${docCli}</span></div>
+              </div>
+              ${fichaDerechaHtml}
+            </div>
+
+            <div class="items-section">
+              <table class="items">
+                <thead>
+                  <tr>
+                    <th class="col-num-item">#</th>
+                    <th>Código</th>
+                    <th>Descripción</th>
+                    <th class="num">Cant.</th>
+                    <th class="num">P. Unit (${simboloCol})</th>
+                    <th class="num">Subtotal (${simboloCol})</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${filasItems}
+                </tbody>
               </table>
             </div>
           </div>
 
-          <div class="doc-footer-note">
-            <span>${nombreEmp}${rifEmp ? ` • RIF: ${rifEmp}` : ""}</span>
-            <span>Documento no fiscal • ${escaparHtml(tipo)} #${escaparHtml(folio)}</span>
+          <div>
+            <div class="footer-grid">
+              <div class="obs-col">
+                ${observaciones ? `<div class="obs-box"><strong>Observaciones:</strong> ${escaparHtml(observaciones)}</div>` : ""}
+                ${pagosHtml}
+              </div>
+              <div class="totales-col">
+                <table class="totales">
+                  ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio, tarifaVentaModo })}
+                </table>
+              </div>
+            </div>
+
+            <div class="doc-footer-note">
+              <span>${nombreEmp}${rifEmp ? ` • RIF: ${rifEmp}` : ""}</span>
+              <span>Documento no fiscal • ${escaparHtml(tipo)} #${escaparHtml(folio)}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -1026,7 +1236,6 @@ export function imprimirTicket80mm({
   const logo = obtenerLogoDocumento(empresa);
   const fechaTxt = formatearFechaVE(fecha);
   const monedaBase = obtenerMonedaBaseTabla(monedas, tarifaVentaModo);
-  const simCanal = simboloPorTarifa(tarifaVentaModo);
   const telEmp = empresa.telefonos || empresa.telefono || "";
 
   const extraTicketHtml = esCot
@@ -1051,15 +1260,48 @@ export function imprimirTicket80mm({
     <html lang="es">
     <head>
       <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
       <title>Ticket ${escaparHtml(folio)}</title>
       <style>
         @page { size: 80mm auto; margin: 3mm; }
+        * { box-sizing: border-box; }
         body {
           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           font-size: 11px;
           color: #000;
+          margin: 0;
+          padding: 0;
+          background: #f1f5f9;
+        }
+        .no-print-bar {
+          position: sticky;
+          top: 0;
+          background: #0f172a;
+          color: #ffffff;
+          padding: 10px 14px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+          font-size: 12px;
+        }
+        .btn-bar {
+          border: none;
+          border-radius: 8px;
+          padding: 6px 12px;
+          font-size: 12px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        .btn-bar-print { background: #10b981; color: #fff; }
+        .btn-bar-close { background: rgba(255,255,255,0.14); color: #fff; }
+        .ticket-sheet {
           width: 74mm;
-          margin: 0 auto;
+          margin: 14px auto;
+          background: #ffffff;
+          padding: 10px;
+          box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
         }
         .center { text-align: center; }
         .logo-tkt {
@@ -1078,52 +1320,72 @@ export function imprimirTicket80mm({
         .var-tkt { font-size: 10px; }
         td.num { text-align: right; white-space: nowrap; }
         tr.tot-main td { font-weight: 700; }
+        @media print {
+          body { background: #ffffff; }
+          .no-print-bar { display: none !important; }
+          .ticket-sheet {
+            width: 74mm;
+            margin: 0 auto;
+            padding: 0;
+            box-shadow: none;
+          }
+        }
       </style>
     </head>
     <body>
-      <div class="center">
-        ${logo ? `<img src="${logo}" alt="Logo" class="logo-tkt" />` : ""}
-        <div class="bold">${escaparHtml(empresa.nombre || "MI EMPRESA")}</div>
-        ${empresa.rif ? `<div>RIF: ${escaparHtml(empresa.rif)}</div>` : ""}
-        ${telEmp ? `<div>Telf: ${escaparHtml(telEmp)}</div>` : ""}
+      <div class="no-print-bar">
+        <span><strong>Ticket #${escaparHtml(folio)}</strong></span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn-bar btn-bar-print" onclick="window.print()">🖨️ Imprimir</button>
+          <button type="button" class="btn-bar btn-bar-close" onclick="window.close()">✕</button>
+        </div>
       </div>
-      <hr />
-      <div class="row"><span class="bold">${escaparHtml(tipo)}</span><span class="bold">#${escaparHtml(folio)}</span></div>
-      ${anulada ? `<div class="center bold">*** DOCUMENTO ANULADO ***</div>` : ""}
-      <div>Fecha: ${escaparHtml(fechaTxt)}</div>
-      <div>Cliente: ${escaparHtml(cliente.nombre || "Consumidor Final")}</div>
-      <div>Doc: ${escaparHtml(cliente.documento || "V-00000000")}</div>
-      <hr />
-      ${(items || []).map((it) => {
-        const varTxt = construirTextoVarianteItem(it);
-        return `
-          <div class="item">
-            <div class="bold">${escaparHtml(it.codigo || "")} - ${escaparHtml(it.descripcion || "")}</div>
-            ${varTxt ? `<div class="var-tkt">${escaparHtml(varTxt)}</div>` : ""}
-            <div class="row">
-              <span>${it.cantidad} × ${formatearMontoEnMoneda(it.precioUsd, monedaBase, tasas, tarifaVentaModo)}</span>
-              <span class="bold">${formatearMontoEnMoneda(Number(it.cantidad || 1) * Number(it.precioUsd || 0), monedaBase, tasas, tarifaVentaModo)}</span>
-            </div>
-          </div>
-        `;
-      }).join("")}
-      <hr />
-      <table style="width:100%; border-collapse:collapse;">
-        ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio, tarifaVentaModo })}
-      </table>
-      ${extraTicketHtml}
-      ${!esCot && Array.isArray(pagos) && pagos.length ? `
+
+      <div class="ticket-sheet">
+        <div class="center">
+          ${logo ? `<img src="${escaparHtml(logo)}" alt="Logo" class="logo-tkt" />` : ""}
+          <div class="bold">${escaparHtml(empresa.nombre || "MI EMPRESA")}</div>
+          ${empresa.rif ? `<div>RIF: ${escaparHtml(empresa.rif)}</div>` : ""}
+          ${telEmp ? `<div>Telf: ${escaparHtml(telEmp)}</div>` : ""}
+        </div>
         <hr />
-        <div class="bold">PAGOS:</div>
-        ${pagos.map((p) => {
-          const esEur = String(p.metodo || "").toLowerCase().includes("eur");
-          const mTxt = esEur && Number(p.montoEur || 0) > 0 ? `€ ${fmtNum(p.montoEur)}` : `${simCanal}${fmtNum(p.montoUsd)}`;
-          return `<div class="row"><span>${escaparHtml(p.metodo)}${p.referencia ? ` (${escaparHtml(p.referencia)})` : ""}</span><span>${mTxt}</span></div>`;
+        <div class="row"><span class="bold">${escaparHtml(tipo)}</span><span class="bold">#${escaparHtml(folio)}</span></div>
+        ${anulada ? `<div class="center bold">*** DOCUMENTO ANULADO ***</div>` : ""}
+        <div>Fecha: ${escaparHtml(fechaTxt)}</div>
+        <div>Cliente: ${escaparHtml(cliente.nombre || "Consumidor Final")}</div>
+        <div>Doc: ${escaparHtml(cliente.documento || "V-00000000")}</div>
+        <hr />
+        ${(items || []).map((it) => {
+          const pUnit = Number(it.precioCanal ?? it.precioUsd ?? 0);
+          const varTxt = construirTextoVarianteItem(it);
+          return `
+            <div class="item">
+              <div class="bold">${escaparHtml(it.codigo || "")} - ${escaparHtml(it.descripcion || "")}</div>
+              ${varTxt ? `<div class="var-tkt">${escaparHtml(varTxt)}</div>` : ""}
+              <div class="row">
+                <span>${it.cantidad} × ${formatearMontoEnMoneda(pUnit, monedaBase, tasas, tarifaVentaModo)}</span>
+                <span class="bold">${formatearMontoEnMoneda(Number(it.cantidad || 1) * pUnit, monedaBase, tasas, tarifaVentaModo)}</span>
+              </div>
+            </div>
+          `;
         }).join("")}
-      ` : ""}
-      ${observaciones ? `<hr /><div>${escaparHtml(observaciones)}</div>` : ""}
-      <hr />
-      <div class="center">${esCot ? "¡Esperamos su confirmación!" : "¡Gracias por su compra!"}</div>
+        <hr />
+        <table style="width:100%; border-collapse:collapse;">
+          ${construirFilasTotales(totalUsd, monedas, tasas, { subtotalProductosUsd, montoEnvioUsd, envio, tarifaVentaModo })}
+        </table>
+        ${extraTicketHtml}
+        ${!esCot && Array.isArray(pagos) && pagos.length ? `
+          <hr />
+          <div class="bold">PAGOS:</div>
+          ${pagos.map((p) => {
+            const fmt = formatearLineaPagoDocumento(p, tarifaVentaModo);
+            return `<div class="row"><span>${escaparHtml(fmt.etiquetaCorta)}</span><span>${escaparHtml(fmt.montoTexto)}</span></div>`;
+          }).join("")}
+        ` : ""}
+        ${observaciones ? `<hr /><div>${escaparHtml(observaciones)}</div>` : ""}
+        <hr />
+        <div class="center">${esCot ? "¡Esperamos su confirmación!" : "¡Gracias por su compra!"}</div>
+      </div>
     </body>
     </html>
   `;
@@ -1133,6 +1395,9 @@ export function imprimirTicket80mm({
 
 export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
   const esCotizacion = String(tipoDoc || "").toLowerCase() === "cotizacion";
+  const esModoCalzado = Boolean(
+    state?.empresa?.modoCalzadoAccesorios || state?.empresa?.modulos?.modoCalzadoAccesorios
+  );
   const tasasBase = state?.tasas || {};
   const bcvActual =
     state?.modoTasaBCV === "manana" && Number(tasasBase.bcvManana || 0) > 0
@@ -1142,8 +1407,7 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
   const usdtDoc = Number(registro.tasaUsdtUsada || 0) > 0 ? Number(registro.tasaUsdtUsada) : Number(tasasBase.usdt || 0);
   const eurDoc = Number(registro.tasaEurUsada || 0) > 0 ? Number(registro.tasaEurUsada) : Number(tasasBase.eur || 0);
   const etiquetaBcvDoc = resolverEtiquetaBcvDocumento(registro, state);
-  const tarifaVentaModo = registro.tarifaVentaModo || "USDT";
-  const simCanal = simboloPorTarifa(tarifaVentaModo);
+  const tarifaVentaModo = registro.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV");
 
   const tasasDoc = {
     ...tasasBase,
@@ -1185,14 +1449,20 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
         : `Cotización válida por ${validezDias} días (hasta ${venceFechaTxt}), sujeta a disponibilidad de inventario y tasas vigentes al momento del pago.`
     );
   } else {
-    const descFavor = Number(registro.saldoFavorAplicadoUsd || 0);
-    const vuelto = Number(registro.vueltoEntregadoUsd || 0);
-    const sobrepago = Number(registro.sobrepagoUsd || 0);
+    const descFavor = Number(registro.saldoFavorAplicadoCanal ?? registro.saldoFavorAplicadoUsd ?? 0);
+    const vuelto = Number(registro.vueltoEntregadoCanal ?? registro.vueltoEntregadoUsd ?? 0);
+    const vueltoBs = Number(registro.vueltoEntregadoBs || 0);
+    const metodoVuelto = String(registro.metodoVuelto || "").trim();
+    const sobrepago = Number(registro.sobrepagoCanal ?? registro.sobrepagoUsd ?? 0);
     const saldoPend = Number(registro.saldoPendienteUsd || 0);
 
-    if (descFavor > 0.01) obsPartes.push(`Saldo a favor descontado: -${simCanal}${fmtNum(descFavor)}.`);
-    if (vuelto > 0.01) obsPartes.push(`Vuelto entregado: ${simCanal}${fmtNum(vuelto)}.`);
-    if (sobrepago > 0.01) obsPartes.push(`Acreditado a saldo a favor: +${simCanal}${fmtNum(sobrepago)}.`);
+    if (descFavor > 0.01) obsPartes.push(`Saldo a favor descontado: -${formatearMontoCanal(descFavor, tarifaVentaModo)}.`);
+    if (vuelto > 0.01) {
+      const metTxt = metodoVuelto ? ` en ${metodoVuelto}` : "";
+      const bsExtra = vueltoBs > 0.01 && tarifaVentaModo !== "BS" ? ` (Bs. ${fmtNum(vueltoBs)})` : "";
+      obsPartes.push(`Vuelto entregado: ${formatearMontoCanal(vuelto, tarifaVentaModo)}${metTxt}${bsExtra}.`);
+    }
+    if (sobrepago > 0.01) obsPartes.push(`Acreditado a saldo a favor: +${formatearMontoCanal(sobrepago, tarifaVentaModo)}.`);
 
     if (!registro.anulada && (registro.esCredito || saldoPend > 0.01)) {
       const plazo = Number(registro.diasCredito || 15);
@@ -1202,7 +1472,11 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     }
   }
 
-  imprimirDocumentoCarta({
+  const subtotalDoc = Number(registro.subtotalProductosCanal ?? registro.subtotalProductosUsd ?? 0);
+  const envioDoc = Number(registro.montoEnvioCanal ?? registro.montoEnvioUsd ?? registro.envio?.montoEnvioCanal ?? registro.envio?.montoEnvioUsd ?? 0);
+  const totalDoc = Number(registro.totalCanal ?? registro.totalUsd ?? 0);
+
+  const payloadPrint = {
     tipo: esCotizacion ? "COTIZACIÓN" : "NOTA DE ENTREGA",
     esCotizacion,
     validezDias,
@@ -1211,9 +1485,9 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     empresa: state?.empresa || {},
     cliente: registro.cliente || { documento: "V-00000000", nombre: "Consumidor Final" },
     items: registro.items || [],
-    subtotalProductosUsd: Number(registro.subtotalProductosUsd || 0),
-    montoEnvioUsd: Number(registro.montoEnvioUsd || registro.envio?.montoEnvioUsd || 0),
-    totalUsd: Number(registro.totalUsd || 0),
+    subtotalProductosUsd: subtotalDoc,
+    montoEnvioUsd: envioDoc,
+    totalUsd: totalDoc,
     tarifaVentaModo,
     monedas: monedasDoc,
     tasas: tasasDoc,
@@ -1222,5 +1496,12 @@ export function abrirDocumentoPDF(tipoDoc, registro = {}, state = {}) {
     fecha: fechaDoc,
     observaciones: obsPartes.join(" "),
     anulada: Boolean(registro.anulada)
-  });
+  };
+
+  const esTicket80mm = !esCotizacion && state?.empresa?.impresion?.formato === "80mm";
+  if (esTicket80mm) {
+    imprimirTicket80mm(payloadPrint);
+  } else {
+    imprimirDocumentoCarta(payloadPrint);
+  }
 }
