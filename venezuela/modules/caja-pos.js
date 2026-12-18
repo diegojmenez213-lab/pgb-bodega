@@ -440,7 +440,7 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <div class="ve-card p-4 space-y-3.5 bg-white">
+          <div class="ve-card p-4 space-y-3 bg-white">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">4. Facturación y Cobro</h2>
               <div id="segModoVenta" class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200">
@@ -487,16 +487,19 @@ export async function mount(root, state) {
               <div id="posVueltoInfo" class="hidden p-2 rounded-xl bg-sky-500/15 border border-sky-400/30 text-xs font-mono-ve font-extrabold text-sky-200"></div>
             </div>
 
-            <div id="listaPagos" class="space-y-2.5"></div>
-
-            <div class="flex items-center gap-2">
-              <button type="button" id="btnAgregarPago" class="flex-1 py-2 rounded-xl border border-dashed border-slate-300 text-xs font-extrabold text-slate-700 hover:bg-slate-50 cursor-pointer">
-                + Combinar otro método
-              </button>
-              <button type="button" id="btnIgualarTotalPos" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-800 cursor-pointer shrink-0">
-                Monto exacto
-              </button>
+            <!-- SELECTOR ÚNICO MULTISELECCIÓN (TOCA UNO O VARIOS) -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Métodos de pago (toca uno o varios)</span>
+                <button type="button" id="btnIgualarTotalPos" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-extrabold text-slate-800 cursor-pointer shrink-0">
+                  Monto exacto
+                </button>
+              </div>
+              <div id="selectorMetodosPago" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5"></div>
             </div>
+
+            <!-- CASILLAS COMPACTAS DE LOS MÉTODOS ACTIVOS -->
+            <div id="listaPagos" class="space-y-2"></div>
 
             <div id="bloqueVueltoPos" class="hidden p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
               <div class="flex items-center justify-between gap-2">
@@ -553,6 +556,7 @@ export async function mount(root, state) {
   const busqEl = root.querySelector("#busqProducto");
   const resEl = root.querySelector("#resultadosBusqueda");
   const cartEl = root.querySelector("#listaCarrito");
+  const selectorMetodosEl = root.querySelector("#selectorMetodosPago");
   const pagosEl = root.querySelector("#listaPagos");
   const cliDocEl = root.querySelector("#cliDoc");
   const cliNomEl = root.querySelector("#cliNombre");
@@ -1211,7 +1215,57 @@ export async function mount(root, state) {
     actualizarAvisoPinPos(t);
   }
 
+  function renderSelectorMetodos() {
+    const conteo = new Map();
+    for (const p of pagos) {
+      conteo.set(p.metodo, (conteo.get(p.metodo) || 0) + 1);
+    }
+
+    selectorMetodosEl.innerHTML = METODOS_POS.map((m) => {
+      const cant = conteo.get(m.id) || 0;
+      const activo = cant > 0;
+      return `
+        <button type="button" data-met="${m.id}" class="btn-toggle-met px-2.5 py-2 rounded-xl border text-left text-[11px] font-extrabold flex items-center justify-between gap-1 cursor-pointer transition ${
+          activo
+            ? "bg-slate-950 text-white border-slate-950 shadow-xs"
+            : "bg-white text-slate-700 border-slate-200 hover:border-slate-400"
+        }">
+          <span class="flex items-center gap-1.5 min-w-0">
+            <span class="shrink-0">${m.icono}</span>
+            <span class="truncate">${escaparHtml(m.label)}</span>
+          </span>
+          ${cant > 1 ? `<span class="text-[9px] font-mono-ve px-1.5 py-0.5 rounded-full bg-emerald-500 text-white shrink-0">×${cant}</span>` : ""}
+        </button>
+      `;
+    }).join("");
+  }
+
+  selectorMetodosEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-toggle-met");
+    if (!btn) return;
+    const metId = btn.dataset.met;
+    const yaExiste = pagos.some((p) => p.metodo === metId);
+
+    if (yaExiste) {
+      const restantes = pagos.filter((p) => p.metodo !== metId);
+      if (restantes.length === 0) return; // Siempre debe quedar al menos 1 método activo
+      pagos = restantes;
+    } else {
+      const t = calcularTotalesActuales();
+      const faltante = Math.max(0, redondear2(t.totalNetoCobrarCanal - t.pagadoCanal));
+      pagos.push({
+        metodo: metId,
+        monto: faltante,
+        referencia: "",
+        captureObj: null
+      });
+    }
+    renderPagos();
+  });
+
   function renderPagos() {
+    renderSelectorMetodos();
+
     const t = calcularTotalesActuales();
     const { tasas } = t;
     const sim = simCanalActual();
@@ -1222,18 +1276,28 @@ export async function mount(root, state) {
       ? tasas.bcvActiva
       : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
 
+    const totalPorMetodo = new Map();
+    for (const p of pagos) {
+      totalPorMetodo.set(p.metodo, (totalPorMetodo.get(p.metodo) || 0) + 1);
+    }
+    const vistoPorMetodo = new Map();
+
     pagosEl.innerHTML = pagos.map((p, idx) => {
       const meta = obtenerMetaMetodo(p.metodo);
       const tieneCap = Boolean(p.captureObj?.dataUrl);
       const montoFmt = p.monto > 0 ? formatearMilesComa(p.monto) : "";
       const montoNum = parsearNumeroConComa(p.monto);
 
+      const nRep = (vistoPorMetodo.get(p.metodo) || 0) + 1;
+      vistoPorMetodo.set(p.metodo, nRep);
+      const sufijoRep = (totalPorMetodo.get(p.metodo) || 0) > 1 ? ` #${nRep}` : "";
+
       let detalleMetodoHtml = "";
       if (meta.requiereBs) {
         const bsCalc = esBs ? montoNum : (tasaRefBs > 0 ? montoNum * tasaRefBs : 0);
         const usdtEquiv = tasas.usdtActiva > 0 && bsCalc > 0 ? (bsCalc / tasas.usdtActiva) : 0;
         detalleMetodoHtml = `
-          <div data-det-idx="${idx}" class="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
+          <div data-det-idx="${idx}" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
             <div>
               <span class="text-slate-500">Monto en Bs.:</span>
               <strong class="det-bs-val text-slate-950 text-xs font-extrabold ml-1">${(esBs || tasaRefBs > 0) ? fmtBs(bsCalc) : "Sin tasa"}</strong>
@@ -1244,7 +1308,7 @@ export async function mount(root, state) {
       } else if (esMetodoDirectoUsdt(p.metodo)) {
         const bsEquiv = tasas.usdtActiva > 0 ? montoNum * tasas.usdtActiva : 0;
         detalleMetodoHtml = `
-          <div data-det-idx="${idx}" class="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
+          <div data-det-idx="${idx}" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
             <div>
               <span class="text-slate-500">Tasa USDT:</span>
               <strong class="text-slate-950 font-extrabold ml-1">${tasas.usdtActiva > 0 ? `${tasas.usdtActiva.toFixed(2)} Bs` : "Sin tasa"}</strong>
@@ -1254,20 +1318,37 @@ export async function mount(root, state) {
         `;
       }
 
-      const refInputHtml = meta.requiereRef
+      const camposPrincipalesHtml = meta.requiereRef
         ? `
-          <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-400 block mb-1">Referencia</label>
-            <input type="text" data-idx="${idx}" value="${escaparHtml(p.referencia || "")}" placeholder="N° referencia" class="inp-pago-ref w-full bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-mono-ve font-bold outline-none focus:border-slate-950" />
+          <div class="grid grid-cols-12 gap-2">
+            <div class="col-span-6">
+              <label class="text-[10px] font-extrabold uppercase text-slate-400 block mb-1">Monto (${unitLbl})</label>
+              <div class="relative">
+                <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono-ve font-extrabold text-slate-400">${unitLbl}</span>
+                <input type="text" inputmode="decimal" data-idx="${idx}" value="${escaparHtml(montoFmt)}" placeholder="0,00" class="inp-pago-monto w-full bg-white border border-slate-300 focus:border-slate-950 rounded-xl pl-8 pr-2.5 py-1.5 text-sm font-mono-ve font-extrabold text-right text-slate-950 outline-none" />
+              </div>
+            </div>
+            <div class="col-span-6">
+              <label class="text-[10px] font-extrabold uppercase text-slate-400 block mb-1">Referencia</label>
+              <input type="text" data-idx="${idx}" value="${escaparHtml(p.referencia || "")}" placeholder="N° ref." class="inp-pago-ref w-full bg-white border border-slate-300 focus:border-slate-950 rounded-xl px-2.5 py-1.5 text-xs font-mono-ve font-bold h-[34px] outline-none" />
+            </div>
           </div>
         `
-        : "";
+        : `
+          <div>
+            <label class="text-[10px] font-extrabold uppercase text-slate-400 block mb-1">Monto (${unitLbl})</label>
+            <div class="relative">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono-ve font-extrabold text-slate-400">${unitLbl}</span>
+              <input type="text" inputmode="decimal" data-idx="${idx}" value="${escaparHtml(montoFmt)}" placeholder="0,00" class="inp-pago-monto w-full bg-white border border-slate-300 focus:border-slate-950 rounded-xl pl-9 pr-3 py-1.5 text-sm font-mono-ve font-extrabold text-right text-slate-950 outline-none" />
+            </div>
+          </div>
+        `;
 
       const captureHtml = esCapturesActivos && meta.permiteCapture
         ? `
-          <div class="flex items-center justify-between gap-2 pt-1">
+          <div class="flex items-center justify-between gap-2">
             <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" data-idx="${idx}" class="inp-file-capture hidden" />
-            <button type="button" data-idx="${idx}" class="btn-subir-capture px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer ${
+            <button type="button" data-idx="${idx}" class="btn-subir-capture px-3 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer ${
               tieneCap
                 ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
                 : "bg-white text-slate-800 border border-slate-300 hover:bg-slate-100"
@@ -1280,51 +1361,38 @@ export async function mount(root, state) {
         : "";
 
       return `
-        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Pago #${idx + 1}</span>
-            ${pagos.length > 1 ? `<button type="button" data-idx="${idx}" class="btn-rm-pago text-[11px] font-extrabold text-rose-600 hover:underline cursor-pointer">Quitar pago</button>` : ""}
-          </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            ${METODOS_POS.map((m) => {
-              const sel = p.metodo === m.id;
-              return `
-                <button type="button" data-idx="${idx}" data-met="${m.id}" class="btn-pick-met px-2.5 py-2 rounded-xl border text-left text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition ${
-                  sel
-                    ? "bg-slate-950 text-white border-slate-950 shadow-xs"
-                    : "bg-white text-slate-700 border-slate-200 hover:border-slate-400"
-                }">
-                  <span class="shrink-0">${m.icono}</span>
-                  <span class="truncate">${escaparHtml(m.label)}</span>
-                </button>
-              `;
-            }).join("")}
-          </div>
-
-          <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-400 block mb-1">Monto (${unitLbl})</label>
-            <div class="relative">
-              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono-ve font-extrabold text-slate-400">${unitLbl}</span>
-              <input type="text" inputmode="decimal" data-idx="${idx}" value="${escaparHtml(montoFmt)}" placeholder="0,00" class="inp-pago-monto w-full bg-white border border-slate-300 focus:border-slate-950 rounded-xl pl-9 pr-3 py-2 text-sm font-mono-ve font-extrabold text-right text-slate-950 outline-none" />
+        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+              <span>${meta.icono}</span>
+              <span>${escaparHtml(meta.label)}${sufijoRep}</span>
+            </span>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <button type="button" data-idx="${idx}" class="btn-dup-pago text-[11px] font-extrabold text-sky-700 hover:underline cursor-pointer">+ Otro igual</button>
+              ${pagos.length > 1 ? `<button type="button" data-idx="${idx}" class="btn-rm-pago text-xs font-extrabold text-rose-600 hover:underline cursor-pointer">✕</button>` : ""}
             </div>
           </div>
 
+          ${camposPrincipalesHtml}
           ${detalleMetodoHtml}
-          ${refInputHtml}
           ${captureHtml}
         </div>
       `;
     }).join("");
 
-    pagosEl.querySelectorAll(".btn-pick-met").forEach((btn) => {
+    pagosEl.querySelectorAll(".btn-dup-pago").forEach((btn) => {
       btn.addEventListener("click", () => {
         const idx = Number(btn.dataset.idx);
-        const nuevoMet = btn.dataset.met;
-        pagos[idx].metodo = nuevoMet;
-        if (!obtenerMetaMetodo(nuevoMet).permiteCapture) {
-          pagos[idx].captureObj = null;
-        }
+        const orig = pagos[idx];
+        if (!orig) return;
+        const totAct = calcularTotalesActuales();
+        const faltante = Math.max(0, redondear2(totAct.totalNetoCobrarCanal - totAct.pagadoCanal));
+        pagos.splice(idx + 1, 0, {
+          metodo: orig.metodo,
+          monto: faltante,
+          referencia: "",
+          captureObj: null
+        });
         renderPagos();
       });
     });
@@ -1370,6 +1438,7 @@ export async function mount(root, state) {
 
     pagosEl.querySelectorAll(".btn-rm-pago").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (pagos.length <= 1) return;
         pagos.splice(Number(btn.dataset.idx), 1);
         renderPagos();
       });
@@ -1604,24 +1673,17 @@ export async function mount(root, state) {
     }
   });
 
-  root.querySelector("#btnAgregarPago").addEventListener("click", () => {
-    const t = calcularTotalesActuales();
-    const faltante = Math.max(0, redondear2(t.totalNetoCobrarCanal - t.pagadoCanal));
-    pagos.push({
-      metodo: "Efectivo USD",
-      monto: faltante,
-      referencia: "",
-      captureObj: null
-    });
-    renderPagos();
-  });
-
   root.querySelector("#btnIgualarTotalPos").addEventListener("click", () => {
     const t = calcularTotalesActuales();
     if (!pagos.length) {
       pagos = [{ metodo: "Pago Móvil Bs.", monto: t.totalNetoCobrarCanal, referencia: "", captureObj: null }];
+    } else if (pagos.length === 1) {
+      pagos[0].monto = t.totalNetoCobrarCanal;
     } else {
-      pagos = [{ ...pagos[0], monto: t.totalNetoCobrarCanal }];
+      const sumaPrevios = redondear2(
+        pagos.slice(0, -1).reduce((acc, p) => acc + parsearNumeroConComa(p.monto), 0)
+      );
+      pagos[pagos.length - 1].monto = Math.max(0, redondear2(t.totalNetoCobrarCanal - sumaPrevios));
     }
     renderPagos();
   });
