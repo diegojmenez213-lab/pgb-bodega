@@ -41,6 +41,14 @@ function normalizarUbicacion(raw) {
     .slice(0, 60);
 }
 
+function normalizarBusqueda(txt = "") {
+  return String(txt || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
 function ordenarNatural(a, b) {
   return String(a || "").localeCompare(String(b || ""), "es", {
     numeric: true,
@@ -118,7 +126,7 @@ export async function mount(root, state) {
 
       <div class="ve-card p-3 space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <input id="busqConteo" type="text" placeholder="${usaDobleInventario ? "Buscar por código, medida, descripción, marca o ubicación..." : "Buscar por modelo, talla, color, marca o código..."}" class="${usaDobleInventario ? "sm:col-span-4" : "sm:col-span-9"} bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+          <input id="busqConteo" type="text" placeholder="${usaDobleInventario ? "Buscar por código, descripción, marca, medida o ubicación..." : "Buscar por código, descripción, marca, medida o color..."}" class="${usaDobleInventario ? "sm:col-span-4" : "sm:col-span-9"} bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
           <select id="selProvConteo" class="${usaDobleInventario ? "sm:col-span-3" : "hidden"} bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold">
             <option value="">Todos los Proveedores</option>
           </select>
@@ -516,7 +524,7 @@ export async function mount(root, state) {
   }
 
   function cumpleFiltroProducto(p) {
-    const q = busqEl.value.trim().toLowerCase();
+    const q = normalizarBusqueda(busqEl.value);
 
     if (!usaDobleInventario) {
       const cat = normalizarGrupo(p.categoria, "SIN CATEGORÍA");
@@ -536,8 +544,11 @@ export async function mount(root, state) {
     if (estadoFiltro === "con_stock" && Number(p.stockAlmacen || 0) <= 0) return false;
 
     if (q) {
-      const txt = `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.proveedor || ""} ${p.ubicacion || ""}`.toLowerCase();
-      if (!txt.includes(q)) return false;
+      const terminos = q.split(/\s+/).filter(Boolean);
+      const txt = normalizarBusqueda(
+        `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.categoria || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.proveedor || ""} ${p.ubicacion || ""}`
+      );
+      if (!terminos.every((term) => txt.includes(term))) return false;
     }
     return true;
   }
@@ -570,7 +581,7 @@ export async function mount(root, state) {
       `
       : `
         ${cat && cat !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(cat)}</span>` : ""}
-        ${p.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
+        ${p.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">${escaparHtml(p.talla)}</span>` : ""}
         ${p.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
       `;
 
@@ -655,7 +666,7 @@ export async function mount(root, state) {
 
     const iconoGrupo = (clave) => {
       if (!usaDobleInventario) {
-        if (modoAgrupacion === "modelo") return esModoCalzado ? "👟 " : "📦 ";
+        if (modoAgrupacion === "modelo") return "📦 ";
         if (modoAgrupacion === "marca") return "✦ ";
         return "🏷️ ";
       }
@@ -883,7 +894,13 @@ export async function mount(root, state) {
     });
   }
 
-  async function guardarConteoItem(prodId, nuevaCantidad, rowEl, btnEl = null, { stockEsperadoOverride = null } = {}) {
+  async function guardarConteoItem(
+    prodId,
+    nuevaCantidad,
+    rowEl,
+    btnEl = null,
+    { stockEsperadoOverride = null, firmanteOverride = null } = {}
+  ) {
     if (guardandoIds.has(prodId)) return;
     const prod = productos.find((x) => x.id === prodId);
     if (!prod) return;
@@ -893,12 +910,13 @@ export async function mount(root, state) {
       ? stockEsperadoOverride
       : (stockBasePorId.has(prodId) ? stockBasePorId.get(prodId) : Math.max(0, Number(prod.stockAlmacen || 0)));
 
-    let firmanteAuth = null;
-    if (cant !== stockEsperado) {
+    let firmanteAuth = firmanteOverride;
+    if (!firmanteAuth && cant !== stockEsperado) {
+      const varTxt = [prod.talla || "", prod.colorProducto || ""].filter(Boolean).join(" • ");
       const auth = await solicitarAutorizacionPin(state, {
         modulo: "conteo-bodega",
         accion: `Ajustar stock en auditoría: ${prod.codigo || prod.id}`,
-        detalle: `${prod.descripcion || ""}${prod.talla ? ` • T${prod.talla}` : ""} • Stock ${stockEsperado} → ${cant} und`,
+        detalle: `${prod.descripcion || ""}${varTxt ? ` (${varTxt})` : ""} • Stock ${stockEsperado} → ${cant} und`,
         permitirLote: true
       });
       if (!auth.autorizado) return;
@@ -991,7 +1009,7 @@ export async function mount(root, state) {
         stockBasePorId.set(prodId, resultado.stockNube);
 
         if (forzar) {
-          reintentoConflicto = { cant, stockNube: resultado.stockNube };
+          reintentoConflicto = { cant, stockNube: resultado.stockNube, firmanteAuth };
         } else {
           borradoresStock.set(prodId, String(sugerido));
           if (root.isConnected) {
@@ -1007,7 +1025,10 @@ export async function mount(root, state) {
       if (resultado.diferencia !== 0) {
         const codProd = resultado.dataNube?.codigo || prod.codigo || prod.id;
         const descProd = resultado.dataNube?.descripcion || prod.descripcion || "";
-        const tallaProd = resultado.dataNube?.talla || prod.talla || "";
+        const varProd = [
+          resultado.dataNube?.talla || prod.talla || "",
+          resultado.dataNube?.colorProducto || prod.colorProducto || ""
+        ].filter(Boolean).join(" • ");
         const ubicProd = normalizarUbicacion(resultado.dataNube?.ubicacion || prod.ubicacion || "");
         const diffSigno = resultado.diferencia > 0 ? `+${resultado.diferencia}` : `${resultado.diferencia}`;
 
@@ -1015,7 +1036,7 @@ export async function mount(root, state) {
           modulo: "conteo-bodega",
           categoria: "inventario",
           accion: `Diferencia en conteo físico (${diffSigno} und)`,
-          resumen: `${codProd} — ${descProd}${tallaProd ? ` (T${tallaProd})` : ""}${ubicProd ? ` • ${ubicProd}` : ""}.`,
+          resumen: `${codProd} — ${descProd}${varProd ? ` (${varProd})` : ""}${ubicProd ? ` • ${ubicProd}` : ""}.`,
           entidadId: prod.id,
           entidadCodigo: codProd,
           entidadNombre: descProd,
@@ -1053,7 +1074,8 @@ export async function mount(root, state) {
 
     if (reintentoConflicto) {
       await guardarConteoItem(prodId, reintentoConflicto.cant, rowEl, btnEl, {
-        stockEsperadoOverride: reintentoConflicto.stockNube
+        stockEsperadoOverride: reintentoConflicto.stockNube,
+        firmanteOverride: reintentoConflicto.firmanteAuth
       });
     }
   }
