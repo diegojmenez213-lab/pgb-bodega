@@ -20,6 +20,7 @@ import {
 
 const METODOS_POS = [
   { id: "Pago Móvil Bs.", label: "Pago Móvil", icono: "📱", requiereBs: true, requiereRef: true, permiteCapture: true },
+  { id: "Transferencia Bs.", label: "Transferencia", icono: "🏛️", requiereBs: true, requiereRef: true, permiteCapture: true },
   { id: "Binance USDT", label: "USDT / Binance", icono: "₮", requiereBs: false, requiereRef: true, permiteCapture: true },
   { id: "Efectivo USD", label: "Efectivo $", icono: "💵", requiereBs: false, requiereRef: false, permiteCapture: false },
   { id: "Punto de Venta Bs.", label: "Punto de Venta", icono: "💳", requiereBs: true, requiereRef: true, permiteCapture: false },
@@ -149,8 +150,8 @@ function obtenerMetaMetodo(metodoId = "") {
 
 function construirTextoVarianteItem(it = {}) {
   const partes = [];
-  if (it.talla) partes.push(`Talla ${it.talla}`);
-  if (it.colorProducto) partes.push(it.colorProducto);
+  if (it.talla) partes.push(String(it.talla).trim());
+  if (it.colorProducto) partes.push(String(it.colorProducto).trim());
   return partes.join(" • ");
 }
 
@@ -294,7 +295,6 @@ export async function mount(root, state) {
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <!-- COLUMNA IZQUIERDA (7 cols): BUSCADOR DIRECTO + CARRITO CENTRADO -->
         <div class="lg:col-span-7 space-y-4">
           <div class="ve-card p-4 space-y-2.5 bg-white">
             <div class="flex items-center justify-between gap-2">
@@ -309,7 +309,7 @@ export async function mount(root, state) {
               id="busqProducto"
               type="text"
               autocomplete="off"
-              placeholder="${esModoCalzado ? "Escribe directamente modelo, talla o color (ej: Nike 38, Adidas blanco)..." : "Escribe código, medida o nombre del producto..."}"
+              placeholder="Buscar por código, descripción, marca, medida o color..."
               class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3.5 py-2.5 text-sm font-semibold outline-none"
             />
 
@@ -335,7 +335,7 @@ export async function mount(root, state) {
               <div class="flex items-center justify-between gap-2">
                 <label class="flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer">
                   <input id="chkActivarEnvio" type="checkbox" class="w-4 h-4 rounded cursor-pointer" />
-                  <span>${esModoCalzado ? "Envío / Motorizado" : "Delivery / Envío Nacional"}</span>
+                  <span>Delivery / Envío</span>
                 </label>
                 <span id="lblEnvioResumen" class="text-[11px] font-mono-ve font-bold text-slate-500"></span>
               </div>
@@ -412,19 +412,18 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- COLUMNA DERECHA (5 cols): CLIENTE (NOMBRE PRIMERO) + TOTALES Y COBRO -->
         <div class="lg:col-span-5 space-y-4">
           <div class="ve-card p-4 space-y-3 bg-white">
             <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">3. Cliente</h2>
-            <div class="space-y-2.5">
-              <div>
+            <div class="grid grid-cols-12 gap-2">
+              <div class="col-span-7">
                 <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Nombre del Cliente</label>
-                <input id="cliNombre" list="dlClientesNombre" type="text" autocomplete="off" placeholder="Escribe el nombre del cliente..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2 text-xs font-bold outline-none" />
+                <input id="cliNombre" list="dlClientesNombre" type="text" autocomplete="off" placeholder="Nombre o razón social..." class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-2.5 py-2 text-xs font-bold outline-none" />
                 <datalist id="dlClientesNombre"></datalist>
               </div>
-              <div>
-                <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cédula o RIF</label>
-                <input id="cliDoc" list="dlClientesDoc" type="text" autocomplete="off" placeholder="V-12345678 (opcional si es contado)" class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-3 py-2 text-xs font-mono-ve font-bold uppercase outline-none" />
+              <div class="col-span-5">
+                <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cédula / RIF</label>
+                <input id="cliDoc" list="dlClientesDoc" type="text" autocomplete="off" placeholder="V-12345678" class="w-full bg-slate-50 border border-slate-300 focus:border-slate-950 focus:bg-white rounded-xl px-2.5 py-2 text-xs font-mono-ve font-bold uppercase outline-none" />
                 <datalist id="dlClientesDoc"></datalist>
               </div>
             </div>
@@ -469,7 +468,6 @@ export async function mount(root, state) {
               <div id="txtResumenCreditoPos" class="text-[11px] font-mono-ve font-bold text-amber-900"></div>
             </div>
 
-            <!-- RESUMEN CLARO EN BOLÍVARES Y DÓLARES / USDT -->
             <div class="p-3.5 rounded-2xl bg-slate-950 text-white space-y-2">
               <div id="filaSubProdPos" class="hidden flex justify-between items-center text-xs text-slate-300">
                 <span>Productos</span>
@@ -489,7 +487,6 @@ export async function mount(root, state) {
               <div id="posVueltoInfo" class="hidden p-2 rounded-xl bg-sky-500/15 border border-sky-400/30 text-xs font-mono-ve font-extrabold text-sky-200"></div>
             </div>
 
-            <!-- BOTONES TÁCTILES DE MÉTODO DE PAGO + PANEL DETALLADO DEL MÉTODO ELEGIDO -->
             <div id="listaPagos" class="space-y-2.5"></div>
 
             <div class="flex items-center gap-2">
@@ -501,7 +498,6 @@ export async function mount(root, state) {
               </button>
             </div>
 
-            <!-- DETECTOR AUTOMÁTICO DE EXCEDENTE / VUELTO EN CONTADO -->
             <div id="bloqueVueltoPos" class="hidden p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
               <div class="flex items-center justify-between gap-2">
                 <span id="txtTituloExcedentePos" class="font-extrabold text-sky-950">Excedente detectado:</span>
@@ -877,7 +873,6 @@ export async function mount(root, state) {
       return;
     }
 
-    // Soporta búsqueda por múltiples palabras en cualquier orden (ej: "nike 38" o "38 blanco")
     const terminos = q.split(/\s+/).filter(Boolean);
 
     const matches = catalogo.filter((p) => {
@@ -1137,9 +1132,13 @@ export async function mount(root, state) {
     }
     root.querySelector("#posTotalPrincipal").textContent = fmtC(t.totalCanal);
 
+    const tasaRefBsActiva = tarifaVentaModo === "BCV"
+      ? tasas.bcvActiva
+      : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
+
     const lineasEq = [];
     if (!esBs && monedasVisibles.includes("BS")) {
-      lineasEq.push(`Total en Bs.: ${t.totalBsEquiv > 0 ? fmtBs(t.totalBsEquiv) : "Sin tasa"}`);
+      lineasEq.push(`Total en Bs.: ${tasaRefBsActiva > 0 ? fmtBs(t.totalBsEquiv) : "Sin tasa"}`);
     }
     if (!esModoCalzado) {
       if (monedasVisibles.includes("EUR") && tasas.eurActiva > 0) {
@@ -1219,6 +1218,10 @@ export async function mount(root, state) {
     const esBs = esCanalEnBs();
     const unitLbl = esBs ? "Bs." : sim;
 
+    const tasaRefBs = tarifaVentaModo === "BCV"
+      ? tasas.bcvActiva
+      : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
+
     pagosEl.innerHTML = pagos.map((p, idx) => {
       const meta = obtenerMetaMetodo(p.metodo);
       const tieneCap = Boolean(p.captureObj?.dataUrl);
@@ -1227,32 +1230,26 @@ export async function mount(root, state) {
 
       let detalleMetodoHtml = "";
       if (meta.requiereBs) {
-        const bsCalc = esBs
-          ? montoNum
-          : (tarifaVentaModo === "BCV" && tasas.bcvActiva > 0
-              ? montoNum * tasas.bcvActiva
-              : (tarifaVentaModo === "EUR" && tasas.eurActiva > 0
-                  ? montoNum * tasas.eurActiva
-                  : (tasas.usdtActiva > 0 ? montoNum * tasas.usdtActiva : 0)));
+        const bsCalc = esBs ? montoNum : (tasaRefBs > 0 ? montoNum * tasaRefBs : 0);
         const usdtEquiv = tasas.usdtActiva > 0 && bsCalc > 0 ? (bsCalc / tasas.usdtActiva) : 0;
         detalleMetodoHtml = `
-          <div class="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
+          <div data-det-idx="${idx}" class="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
             <div>
               <span class="text-slate-500">Monto en Bs.:</span>
-              <strong class="text-slate-950 text-xs font-extrabold ml-1">${bsCalc > 0 ? fmtBs(bsCalc) : "Sin tasa"}</strong>
+              <strong class="det-bs-val text-slate-950 text-xs font-extrabold ml-1">${(esBs || tasaRefBs > 0) ? fmtBs(bsCalc) : "Sin tasa"}</strong>
             </div>
-            ${usdtEquiv > 0 ? `<span class="text-emerald-800 font-bold">≈ ${formatearMilesComa(usdtEquiv)} USDT</span>` : ""}
+            <span class="det-usdt-val text-emerald-800 font-bold">${usdtEquiv > 0 ? `≈ ${formatearMilesComa(usdtEquiv)} USDT` : ""}</span>
           </div>
         `;
       } else if (esMetodoDirectoUsdt(p.metodo)) {
         const bsEquiv = tasas.usdtActiva > 0 ? montoNum * tasas.usdtActiva : 0;
         detalleMetodoHtml = `
-          <div class="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
+          <div data-det-idx="${idx}" class="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-ve">
             <div>
               <span class="text-slate-500">Tasa USDT:</span>
               <strong class="text-slate-950 font-extrabold ml-1">${tasas.usdtActiva > 0 ? `${tasas.usdtActiva.toFixed(2)} Bs` : "Sin tasa"}</strong>
             </div>
-            ${bsEquiv > 0 ? `<span class="text-slate-700 font-bold">Equiv.: ${fmtBs(bsEquiv)}</span>` : ""}
+            <span class="det-bs-val text-slate-700 font-bold">${tasas.usdtActiva > 0 ? `Equiv.: ${fmtBs(bsEquiv)}` : ""}</span>
           </div>
         `;
       }
@@ -1289,8 +1286,7 @@ export async function mount(root, state) {
             ${pagos.length > 1 ? `<button type="button" data-idx="${idx}" class="btn-rm-pago text-[11px] font-extrabold text-rose-600 hover:underline cursor-pointer">Quitar pago</button>` : ""}
           </div>
 
-          <!-- Botones táctiles de Método de Pago -->
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             ${METODOS_POS.map((m) => {
               const sel = p.metodo === m.id;
               return `
@@ -1338,7 +1334,30 @@ export async function mount(root, state) {
       inp.addEventListener("click", () => fijarCursorAlFinal(inp));
       inp.addEventListener("input", () => {
         const idx = Number(inp.dataset.idx);
-        pagos[idx].monto = formatearTextoEnInputConComa(inp);
+        const valNum = formatearTextoEnInputConComa(inp);
+        pagos[idx].monto = valNum;
+
+        const detBox = pagosEl.querySelector(`[data-det-idx="${idx}"]`);
+        if (detBox) {
+          const tasasLive = getTasas(state);
+          const metaP = obtenerMetaMetodo(pagos[idx].metodo);
+          const tRef = tarifaVentaModo === "BCV"
+            ? tasasLive.bcvActiva
+            : (tarifaVentaModo === "EUR" ? tasasLive.eurActiva : tasasLive.usdtActiva);
+          if (metaP.requiereBs) {
+            const bsCalc = esCanalEnBs() ? valNum : (tRef > 0 ? valNum * tRef : 0);
+            const uEq = tasasLive.usdtActiva > 0 && bsCalc > 0 ? (bsCalc / tasasLive.usdtActiva) : 0;
+            const elBs = detBox.querySelector(".det-bs-val");
+            const elU = detBox.querySelector(".det-usdt-val");
+            if (elBs) elBs.textContent = (esCanalEnBs() || tRef > 0) ? fmtBs(bsCalc) : "Sin tasa";
+            if (elU) elU.textContent = uEq > 0 ? `≈ ${formatearMilesComa(uEq)} USDT` : "";
+          } else if (esMetodoDirectoUsdt(pagos[idx].metodo)) {
+            const bsEq = tasasLive.usdtActiva > 0 ? valNum * tasasLive.usdtActiva : 0;
+            const elBs = detBox.querySelector(".det-bs-val");
+            if (elBs) elBs.textContent = tasasLive.usdtActiva > 0 ? `Equiv.: ${fmtBs(bsEq)}` : "";
+          }
+        }
+
         actualizarTotales();
       });
     });
@@ -2132,7 +2151,7 @@ export async function mount(root, state) {
         const cambiosAud = [];
         for (const it of resultado.notaDoc.items) {
           if (it.precioModificado) {
-            const varLbl = [it.talla ? `T${it.talla}` : "", it.colorProducto || ""].filter(Boolean).join(" ");
+            const varLbl = [it.talla || "", it.colorProducto || ""].filter(Boolean).join(" • ");
             cambiosAud.push({
               campo: `${it.codigo || it.descripcion}${varLbl ? ` (${varLbl})` : ""}`,
               antes: `${fmtC(it.precioListaCanal)} (lista)`,
