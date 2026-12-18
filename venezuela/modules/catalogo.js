@@ -11,6 +11,10 @@ import {
   serverTimestamp,
   obtenerFechaLocalIso
 } from "../core/db.js";
+import {
+  solicitarAutorizacionPin,
+  registrarEventoAuditoria
+} from "../core/pin-audit.js";
 
 async function cargarSheetJS() {
   if (window.XLSX) return window.XLSX;
@@ -1204,6 +1208,8 @@ export async function mount(root, state) {
       </div>
     </div>
   `;
+
+// === FIN PARTE 1 DE 2 — PEGA LA PARTE 2 JUSTO DEBAJO ===
   let productos = [];
   let proveedores = [];
   let ubicacionesGuardadas = Array.isArray(state.empresa?.ubicacionesAlmacen)
@@ -1698,6 +1704,15 @@ export async function mount(root, state) {
     const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
     const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
 
+    const totalParesPorCargar = modelos.reduce((acc, m) => acc + m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "catalogo",
+      accion: `Cargar Orden de Fábrica (${totalParesPorCargar} pares)`,
+      detalle: `Proveedor: ${provNombre} • Destino: ${esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo}`,
+      permitirLote: true
+    });
+    if (!auth.autorizado) return;
+
     guardandoExcel = true;
     const btn = root.querySelector("#btnConfirmarOrdenFabrica");
     btn.disabled = true;
@@ -1705,6 +1720,7 @@ export async function mount(root, state) {
 
     try {
       const operaciones = [];
+      const cambiosAud = [];
       const colRef = refs.catalogo();
 
       for (const m of modelos) {
@@ -1722,6 +1738,14 @@ export async function mount(root, state) {
 
           const stockPrev = Number(prev?.[campoStock] || 0);
           const nuevoStock = modoStock === "sumar" ? stockPrev + pares : pares;
+
+          if (stockPrev !== nuevoStock && cambiosAud.length < 30) {
+            cambiosAud.push({
+              campo: `${codigoVariante} (${descFinal}${colorFinal ? ` • ${colorFinal}` : ""})`,
+              antes: `${stockPrev} und`,
+              despues: `${nuevoStock} und (+${pares})`
+            });
+          }
 
           const payload = {
             codigo: prev?.codigo || codigoVariante,
@@ -1778,10 +1802,23 @@ export async function mount(root, state) {
         await batch.commit();
       }
 
-      const totalParesGuardados = modelos.reduce((acc, m) => acc + m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
+      await registrarEventoAuditoria(state, {
+        modulo: "catalogo",
+        categoria: "inventario",
+        accion: `Orden de Fábrica cargada (${totalParesPorCargar} pares)`,
+        resumen: `Proveedor: ${provNombre} • ${operaciones.length} variante(s) actualizadas en ${esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo}.`,
+        entidadId: provId,
+        entidadCodigo: provNombre,
+        entidadNombre: `${totalParesPorCargar} pares`,
+        cambios: cambiosAud,
+        loteId: `LOTE-FAB-${Date.now()}`,
+        loteTotal: operaciones.length,
+        firmante: auth.firmante
+      });
+
       cerrarTodosModales();
       panelProv.classList.add("hidden");
-      alert(`✓ Pedido cargado con éxito: ${operaciones.length} variante(s) (${totalParesGuardados} pares).`);
+      alert(`✓ Pedido cargado con éxito: ${operaciones.length} variante(s) (${totalParesPorCargar} pares) • Firmado por ${auth.firmante?.nombre || state.sesion?.usuario || "Admin"}.`);
     } catch (err) {
       alert("Error guardando orden: " + err.message);
     } finally {
@@ -2138,9 +2175,32 @@ export async function mount(root, state) {
       return;
     }
 
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "catalogo",
+      accion: `Eliminar producto ${prod.codigo || prod.id}`,
+      detalle: `${prod.descripcion || ""} • Stock: ${stAlm} und`,
+      permitirLote: true
+    });
+    if (!auth.autorizado) return;
+
     guardandoManual = true;
     try {
       await deleteDoc(doc(refs.catalogo(), prod.id));
+      await registrarEventoAuditoria(state, {
+        modulo: "catalogo",
+        categoria: "inventario",
+        accion: "Producto eliminado del catálogo",
+        resumen: `Se eliminó ${prod.codigo || prod.id} — ${prod.descripcion || ""}.`,
+        entidadId: prod.id,
+        entidadCodigo: prod.codigo || prod.id,
+        entidadNombre: prod.descripcion || "",
+        cambios: [
+          { campo: "Estado", antes: `Activo (${stAlm} und)`, despues: "Eliminado" },
+          { campo: "Costo / Precio", antes: `$${Number(prod.costoUsd || 0).toFixed(2)} / $${Number(prod.precioVentaUsdt || prod.precioVentaFijoUsd || 0).toFixed(2)}`, despues: "—" }
+        ],
+        firmante: auth.firmante
+      });
+
       modalProdManual.classList.add("hidden");
       productoEditandoId = null;
       if (modeloModalClave) renderModalDetalleModelo();
@@ -2174,7 +2234,6 @@ export async function mount(root, state) {
     const stockPlanta = usaDobleInventario ? Math.max(0, parseInt(root.querySelector("#pmStockPla").value || "0", 10) || 0) : 0;
     const targetId = productoEditandoId || limpiarDocId(`${provId}__${limpiarDocId(codigoFinal)}`);
 
-    // Blindaje 1: evitar duplicados exactos de variante (código + talla + color o descripción + talla + color)
     const codNormNuevo = normalizarCodigoClave(codigoFinal);
     const descNormNuevo = normalizarTexto(descripcion);
     const duplicado = productos.find((p) => {
@@ -2198,7 +2257,6 @@ export async function mount(root, state) {
       );
     }
 
-    // Blindaje 2: advertir si el precio de venta está por debajo del costo
     const ventaReferencia = precioVentaFijoUsd > 0 ? precioVentaFijoUsd : (esModoCalzado ? 0 : costoUsd * fDetal);
     if (costoUsd > 0 && ventaReferencia > 0 && ventaReferencia < costoUsd - 0.009) {
       const okPerdida = confirm(
@@ -2209,11 +2267,37 @@ export async function mount(root, state) {
 
     const prevProd = productos.find((x) => x.id === targetId);
     const stockAnterior = Number(prevProd?.stockAlmacen || 0);
+    const stockPlaAnterior = Number(prevProd?.stockPlanta || 0);
+    const costoAnterior = Number(prevProd?.costoUsd || 0);
+    const precioAnterior = Number(prevProd?.precioVentaUsdt || prevProd?.precioVentaFijoUsd || 0);
+    const precioNuevoEfec = precioVentaFijoUsd > 0 ? precioVentaFijoUsd : costoUsd;
+
+    const cambioPrecio = Boolean(prevProd) && (
+      Math.abs(costoAnterior - costoUsd) > 0.005 ||
+      Math.abs(precioAnterior - precioNuevoEfec) > 0.005
+    );
+    const cambioStock = Boolean(prevProd) && (
+      stockAnterior !== stockAlmacen ||
+      (usaDobleInventario && stockPlaAnterior !== stockPlanta)
+    );
+
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "catalogo",
+      accion: !prevProd
+        ? `Crear producto ${codigoFinal}`
+        : (cambioPrecio ? `Ajustar precio/stock: ${codigoFinal}` : `Ajustar stock: ${codigoFinal}`),
+      detalle: !prevProd
+        ? `${descripcion}${talla ? ` • T${talla}` : ""} • Stock: ${stockAlmacen} • Precio: $${precioNuevoEfec.toFixed(2)}`
+        : `${descripcion}${talla ? ` • T${talla}` : ""} • Stock ${stockAnterior} → ${stockAlmacen}${cambioPrecio ? ` • Precio $${precioAnterior.toFixed(2)} → $${precioNuevoEfec.toFixed(2)}` : ""}`,
+      permitirLote: true
+    });
+    if (!auth.autorizado) return;
+
     const baseCiclo = stockAlmacen > stockAnterior
       ? stockAlmacen
       : Math.max(Number(prevProd?.stockInicialCiclo || 0), stockAlmacen);
 
-    const precioVentaUsdt = precioVentaFijoUsd > 0 ? precioVentaFijoUsd : costoUsd;
+    const precioVentaUsdt = precioNuevoEfec;
     const precioVentaBcvUsd = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 10).toFixed(2)) : 0;
     const precioVentaEurBcv = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 5).toFixed(2)) : 0;
 
@@ -2236,6 +2320,41 @@ export async function mount(root, state) {
       if (!productoEditandoId) { payload.plantaSinStock = false; payload.contado = false; }
 
       await setDoc(doc(refs.catalogo(), targetId), payload, { merge: true });
+
+      const cambiosAud = [];
+      if (!prevProd) {
+        cambiosAud.push({ campo: "Stock inicial", antes: "0 und", despues: `${stockAlmacen} und` });
+        cambiosAud.push({ campo: "Precio / Costo", antes: "—", despues: `Venta $${precioVentaUsdt.toFixed(2)} • Costo $${costoUsd.toFixed(2)}` });
+      } else {
+        if (Math.abs(precioAnterior - precioVentaUsdt) > 0.005) {
+          cambiosAud.push({ campo: "Precio Venta", antes: `$${precioAnterior.toFixed(2)}`, despues: `$${precioVentaUsdt.toFixed(2)}` });
+        }
+        if (Math.abs(costoAnterior - costoUsd) > 0.005) {
+          cambiosAud.push({ campo: "Costo Unitario", antes: `$${costoAnterior.toFixed(2)}`, despues: `$${costoUsd.toFixed(2)}` });
+        }
+        if (stockAnterior !== stockAlmacen) {
+          cambiosAud.push({ campo: `Stock ${lblAlmTitulo}`, antes: `${stockAnterior} und`, despues: `${stockAlmacen} und` });
+        }
+        if (usaDobleInventario && stockPlaAnterior !== stockPlanta) {
+          cambiosAud.push({ campo: `Stock ${lblPlaTitulo}`, antes: `${stockPlaAnterior} und`, despues: `${stockPlanta} und` });
+        }
+      }
+
+      const varTxt = [talla ? `Talla ${talla}` : "", colorProducto || ""].filter(Boolean).join(" • ");
+      await registrarEventoAuditoria(state, {
+        modulo: "catalogo",
+        categoria: cambioPrecio ? "precios" : "inventario",
+        accion: !prevProd
+          ? `Producto creado: ${codigoFinal}`
+          : (cambioPrecio ? `Precio actualizado: ${codigoFinal}` : `Stock ajustado: ${codigoFinal}`),
+        resumen: `${descripcion}${varTxt ? ` (${varTxt})` : ""} • ${marca}`,
+        entidadId: targetId,
+        entidadCodigo: codigoFinal,
+        entidadNombre: descripcion,
+        cambios: cambiosAud,
+        firmante: auth.firmante
+      });
+
       modalProdManual.classList.add("hidden");
       productoEditandoId = null;
       if (modeloModalClave) renderModalDetalleModelo();
@@ -2586,7 +2705,7 @@ export async function mount(root, state) {
       : `
         <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Subir foto" class="btn-foto-modelo w-16 h-16 rounded-2xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-50 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition">
           <span class="text-base leading-none">📷</span>
-          <span class="text-[9px] font-extrabold uppercase mt-0.5">Foto</span>
+          <span class="text-[8px] font-extrabold uppercase mt-0.5">Foto</span>
         </button>
       `;
 
@@ -3309,6 +3428,18 @@ export async function mount(root, state) {
     usaColores = false, coloresDisponiblesSet = null, coloresEtiquetasObj = null, destinoStockExcel = "planta"
   }) {
     if (guardandoExcel) return;
+
+    const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
+    const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
+
+    const auth = await solicitarAutorizacionPin(state, {
+      modulo: "catalogo",
+      accion: `Carga Excel (${itemsExcel.length} variantes)`,
+      detalle: `Proveedor: ${provNombre} • Destino: ${esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo} • Archivo: ${textoSeguro(file?.name)}`,
+      permitirLote: true
+    });
+    if (!auth.autorizado) return;
+
     guardandoExcel = true;
     const progWrap = root.querySelector("#progExcelWrap");
     const progBar = root.querySelector("#progExcelBar");
@@ -3318,9 +3449,6 @@ export async function mount(root, state) {
     progBar.style.width = "0%";
     progPct.textContent = "0%";
     progTxt.textContent = `Preparando actualización...`;
-
-    const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
-    const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
 
     try {
       const productosDelProveedor = usaDobleInventario
@@ -3336,7 +3464,7 @@ export async function mount(root, state) {
 
       const indice = crearIndiceExistentes(productosDelProveedor);
       const idsVistosEnExcel = new Set();
-      const operaciones = [], nuevos = [], llegaron = [], agotados = [], subieronPrecio = [];
+      const operaciones = [], nuevos = [], llegaron = [], agotados = [], subieronPrecio = [], cambiosAud = [];
       let crucesInteligentes = 0, totalDisponiblesColor = 0, totalOcultosColor = 0;
 
       for (const it of itemsExcel) {
@@ -3348,6 +3476,9 @@ export async function mount(root, state) {
 
         const prevCosto = Number(prev?.costoUsd || 0);
         const nuevoCosto = Number(it.costoUsd || 0);
+        const prevPrecio = Number(prev?.precioVentaUsdt || prev?.precioVentaFijoUsd || prevCosto || 0);
+        const nuevoPrecio = Number(it.precioVentaUsdt || it.precioVentaFijoUsd || nuevoCosto || 0);
+        const prevStockCampo = Number(prev?.[campoStock] || 0);
         const prevDisponible = esDestinoAlmacen ? Number(prev?.stockAlmacen || 0) > 0 : (Boolean(prev?.plantaSinStock) || Number(prev?.stockPlanta || 0) > 0);
         const etiqColor = usaColores ? (coloresEtiquetasObj?.[it.colorGrupo] || it.colorNombre || "") : "";
 
@@ -3371,6 +3502,11 @@ export async function mount(root, state) {
           } else {
             if (prevCosto > 0 && nuevoCosto > prevCosto + 0.009) {
               subieronPrecio.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar || prev.descripcion, costoAnterior: prevCosto, costoNuevo: nuevoCosto, pctSubida: Number((((nuevoCosto - prevCosto) / prevCosto) * 100).toFixed(1)) });
+            }
+            if (Math.abs(prevPrecio - nuevoPrecio) > 0.009 && cambiosAud.length < 25) {
+              cambiosAud.push({ campo: `Precio ${it.codigo}`, antes: `$${prevPrecio.toFixed(2)}`, despues: `$${nuevoPrecio.toFixed(2)}` });
+            } else if (prevStockCampo !== nuevoStock && cambiosAud.length < 25) {
+              cambiosAud.push({ campo: `Stock ${it.codigo}`, antes: `${prevStockCampo} und`, despues: `${nuevoStock} und` });
             }
             if (!prevDisponible && nuevoDisponible) llegaron.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar || prev.descripcion, costoUsd: nuevoCosto, colorNombre: etiqColor, colorHex: usaColores ? it.colorHex : "" });
             else if (prevDisponible && !nuevoDisponible) agotados.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar || prev.descripcion });
@@ -3468,6 +3604,22 @@ export async function mount(root, state) {
       seccionReporteActiva = null;
       panelProv.classList.add("hidden");
       progWrap.classList.add("hidden");
+
+      await registrarEventoAuditoria(state, {
+        modulo: "catalogo",
+        categoria: subieronPrecio.length > 0 ? "precios" : "inventario",
+        accion: esCargaInicial
+          ? `Carga inicial Excel (${itemsExcel.length} variantes)`
+          : `Actualización Excel (${provNombre})`,
+        resumen: `Archivo: ${textoSeguro(file?.name)} • Nuevos: ${nuevos.length} • Cambios precio: ${subieronPrecio.length} • Agotados: ${agotados.length}.`,
+        entidadId: provId,
+        entidadCodigo: provNombre,
+        entidadNombre: textoSeguro(file?.name),
+        cambios: cambiosAud,
+        loteId: `LOTE-XLS-${Date.now()}`,
+        loteTotal: itemsExcel.length,
+        firmante: auth.firmante
+      });
 
       const destinoNombre = esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo;
       const detalleNuevosTxt = nuevos.length ? resumenItemsAlerta(nuevos, 5) : "";
