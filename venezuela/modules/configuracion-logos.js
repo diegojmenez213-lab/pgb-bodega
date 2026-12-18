@@ -6,6 +6,17 @@ import {
   serverTimestamp,
   obtenerFechaLocalIso
 } from "../core/db.js";
+import {
+  COLORES_FIRMANTE,
+  hashPinSeguro,
+  obtenerEstiloColorFirmante,
+  obtenerColAuditoria,
+  obtenerColComprasUsdt,
+  estaPinActivo,
+  limpiarSesionLotePin,
+  solicitarAutorizacionPin,
+  registrarEventoAuditoria
+} from "../core/pin-audit.js";
 
 const TEMAS_PRO = [
   {
@@ -160,6 +171,14 @@ const TEMAS_PRO = [
   }
 ];
 
+function escaparHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function obtenerTemaPredeterminado(empresa = {}) {
   const esModa = Boolean(empresa?.modoCalzadoAccesorios || empresa?.modulos?.modoCalzadoAccesorios);
   return esModa ? "azul-metalico" : "ejecutivo-oscuro";
@@ -249,10 +268,6 @@ function aplicarTemaVisual(temaId) {
   `;
 }
 
-/**
- * Optimiza un logo PNG/WEBP manteniendo el fondo transparente y garantizando
- * que nunca sature el límite de 1 MB del documento de empresa en Firestore.
- */
 function leerYOptimizarLogoPng(file) {
   return new Promise((resolve, reject) => {
     if (!file) return resolve("");
@@ -290,12 +305,8 @@ function leerYOptimizarLogoPng(file) {
         };
 
         let dataUrl = renderizar(520, 240);
-        if (dataUrl.length > 180000) {
-          dataUrl = renderizar(360, 170);
-        }
-        if (dataUrl.length > 220000) {
-          dataUrl = renderizar(260, 130);
-        }
+        if (dataUrl.length > 180000) dataUrl = renderizar(360, 170);
+        if (dataUrl.length > 220000) dataUrl = renderizar(260, 130);
         URL.revokeObjectURL(urlObj);
 
         if (dataUrl.length > 260000) {
@@ -339,31 +350,61 @@ function tarjetaTemaHtml(t) {
   `;
 }
 
+function leerSeguridadPinEmpresa(empresa = {}) {
+  const cfg = empresa?.seguridadPin && typeof empresa.seguridadPin === "object"
+    ? empresa.seguridadPin
+    : {};
+  const firmantes = Array.isArray(cfg.firmantes)
+    ? cfg.firmantes.map((f) => ({
+        id: String(f.id || ""),
+        nombre: String(f.nombre || ""),
+        rol: String(f.rol || "Dueño"),
+        color: String(f.color || "slate"),
+        pinHash: String(f.pinHash || ""),
+        activo: f.activo !== false,
+        creadoTs: Number(f.creadoTs || Date.now())
+      })).filter((f) => f.id && f.nombre && f.pinHash)
+    : [];
+  return {
+    activo: Boolean(cfg.activo === true && firmantes.some((f) => f.activo)),
+    firmantes
+  };
+}
+
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
+  const tenantId = state.sesion.tenantId;
   const temaDefaultEmpresa = obtenerTemaPredeterminado(state.empresa);
 
-  let temaGuardado = leerTemaActual(state.sesion.tenantId, state.empresa);
+  let temaGuardado = leerTemaActual(tenantId, state.empresa);
   let temaSeleccionado = temaGuardado;
   let logoPlataforma =
     state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
   let logoDocumento = state.empresa?.logoDocumentoBase64 || "";
+  let seguridadPin = leerSeguridadPinEmpresa(state.empresa);
+
   let edicionLocalPendiente = false;
   let guardandoConfig = false;
+  let guardandoPin = false;
   let exportandoBackup = false;
+
+  // Estado del formulario de firmante (crear o editar)
+  let editandoFirmanteId = "";
+  let colorFirmanteDraft = "slate";
 
   aplicarTemaVisual(temaGuardado);
 
   const temasLujo = TEMAS_PRO.filter((t) => t.grupo === "lujo");
   const temasGenerales = TEMAS_PRO.filter((t) => t.grupo === "general");
+  const coloresLista = Object.values(COLORES_FIRMANTE);
 
   root.innerHTML = `
-    <div class="space-y-5 max-w-5xl mx-auto">
+    <div class="space-y-5 max-w-5xl mx-auto pb-8">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-lg font-extrabold text-slate-900">Configuración y Personalización</h1>
+          <h1 class="text-lg font-extrabold text-slate-900">Configuración, Seguridad y Personalización</h1>
           <p class="text-xs text-slate-500">
-            Elige el tema visual de tu tienda, carga los logos PNG optimizados y descarga respaldos completos de tu base de datos.
+            Administra los PINs personales de los dueños, personaliza la imagen de tu tienda y descarga respaldos completos.
           </p>
         </div>
         <button id="btnRestablecerTema" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -371,6 +412,96 @@ export async function mount(root, state) {
         </button>
       </div>
 
+      <!-- BLOQUE 1: SEGURIDAD POR PIN PERSONAL Y FIRMANTES -->
+      <div class="ve-card p-4 sm:p-5 space-y-4 border-slate-300">
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+          <div class="space-y-1 max-w-2xl">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="w-7 h-7 rounded-xl bg-slate-950 text-white text-xs flex items-center justify-center font-extrabold">🔐</span>
+              <h2 class="text-sm font-extrabold text-slate-950">Seguridad por PIN Personal y Firmantes</h2>
+              <span id="badgeEstadoSeguridadPin" class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Desactivado</span>
+            </div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+              Permite compartir una sola sesión entre socios/dueños y saber con precisión quién autorizó cada cambio de precio, ajuste de stock, venta a crédito, anulación o cierre de caja mediante un <strong>PIN personal de 4 dígitos</strong>.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button id="btnProbarTecladoPin" type="button" class="hidden px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
+              🧪 Probar PIN
+            </button>
+            <button id="btnToggleSeguridadPin" type="button" class="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+              Activar Seguridad PIN
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <!-- Lista de Firmantes Registrados -->
+          <div class="lg:col-span-7 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Dueños / Firmantes Autorizados</div>
+              <span id="lblCountFirmantes" class="text-[11px] font-mono-ve font-bold text-slate-500">0 registrados</span>
+            </div>
+            <div id="listaFirmantesPin" class="space-y-2"></div>
+          </div>
+
+          <!-- Formulario Crear / Editar Firmante -->
+          <div class="lg:col-span-5">
+            <form id="formFirmantePin" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div id="titFormFirmante" class="text-xs font-extrabold text-slate-950">+ Nuevo Firmante (Dueño)</div>
+                <button id="btnCancelarEditFirmante" type="button" class="hidden text-[11px] font-extrabold text-rose-600 hover:underline cursor-pointer">
+                  Cancelar edición
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Nombre *</label>
+                  <input id="inpFirmNombre" type="text" required maxlength="36" placeholder="Ej: Carlos" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cargo / Rol</label>
+                  <input id="inpFirmRol" type="text" maxlength="24" placeholder="Ej: Dueño / Socia" value="Dueño" class="w-full bg-white border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+                </div>
+              </div>
+
+              <div>
+                <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Color identificativo en Bitácora</label>
+                <div id="pickerColorFirmante" class="flex flex-wrap items-center gap-1.5">
+                  ${coloresLista.map((c) => `
+                    <button type="button" data-fcolor="${c.id}" class="btn-pick-fcolor px-2.5 py-1 rounded-full border text-[10px] font-extrabold flex items-center gap-1.5 cursor-pointer bg-white border-slate-200 text-slate-700">
+                      <span class="w-2.5 h-2.5 rounded-full ${c.dot}"></span>
+                      <span>${c.nombre}</span>
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label id="lblPin1" class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">PIN (4 dígitos) *</label>
+                  <input id="inpFirmPin1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono-ve font-extrabold text-center tracking-[0.35em] outline-none focus:border-slate-950" />
+                </div>
+                <div>
+                  <label id="lblPin2" class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Confirmar PIN *</label>
+                  <input id="inpFirmPin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" placeholder="••••" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono-ve font-extrabold text-center tracking-[0.35em] outline-none focus:border-slate-950" />
+                </div>
+              </div>
+              <p id="hintPinEdit" class="hidden text-[10px] font-semibold text-slate-500">
+                Si solo quieres editar el nombre o color, deja los campos de PIN vacíos para mantener la clave actual.
+              </p>
+
+              <button id="btnGuardarFirmante" type="submit" class="w-full py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+                ✓ Guardar Firmante
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <!-- BLOQUE 2: TEMAS DE COLOR -->
       <div class="ve-card space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -401,6 +532,7 @@ export async function mount(root, state) {
         </div>
       </div>
 
+      <!-- BLOQUE 3: LOGOS PNG -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="ve-card space-y-3">
           <div class="flex items-center justify-between gap-2">
@@ -443,12 +575,12 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <!-- Respaldo de Seguridad (Backup offline) -->
+      <!-- BLOQUE 4: RESPALDO COMPLETO OFFLINE -->
       <div class="ve-card p-4 border-sky-200 bg-sky-50/40 flex flex-wrap items-center justify-between gap-3">
         <div class="space-y-0.5 max-w-2xl">
           <div class="text-xs font-extrabold text-sky-950">🛡️ Respaldo Completo de Seguridad (Backup)</div>
           <p class="text-[11px] text-sky-900/80">
-            Descarga una copia completa en archivo <span class="font-mono-ve font-bold">.json</span> con todo tu inventario, clientes, proveedores, ventas históricas, gastos, cierres y cotizaciones.
+            Descarga una copia completa en archivo <span class="font-mono-ve font-bold">.json</span> con todo tu inventario, clientes, proveedores, ventas históricas, gastos, cierres, compras USDT y bitácora de auditoría.
           </p>
         </div>
         <button id="btnDescargarBackup" type="button" class="px-4 py-2.5 rounded-xl bg-sky-900 hover:bg-sky-950 text-white text-xs font-extrabold cursor-pointer shrink-0">
@@ -458,6 +590,423 @@ export async function mount(root, state) {
     </div>
   `;
 
+  /* ===== GESTIÓN DE FIRMANTES Y PIN ===== */
+  const inpFirmNombre = root.querySelector("#inpFirmNombre");
+  const inpFirmRol = root.querySelector("#inpFirmRol");
+  const inpFirmPin1 = root.querySelector("#inpFirmPin1");
+  const inpFirmPin2 = root.querySelector("#inpFirmPin2");
+
+  // Solo dígitos en campos PIN
+  [inpFirmPin1, inpFirmPin2].forEach((inp) => {
+    inp.addEventListener("input", () => {
+      inp.value = inp.value.replace(/\D/g, "").slice(0, 4);
+    });
+  });
+
+  function actualizarPickerColorFirmanteUI() {
+    root.querySelectorAll(".btn-pick-fcolor").forEach((btn) => {
+      const act = btn.dataset.fcolor === colorFirmanteDraft;
+      btn.className = act
+        ? "btn-pick-fcolor px-2.5 py-1 rounded-full border-2 text-[10px] font-extrabold flex items-center gap-1.5 cursor-pointer bg-slate-950 border-slate-950 text-white"
+        : "btn-pick-fcolor px-2.5 py-1 rounded-full border text-[10px] font-extrabold flex items-center gap-1.5 cursor-pointer bg-white border-slate-200 text-slate-700 hover:border-slate-400";
+    });
+  }
+
+  function resetFormFirmante() {
+    editandoFirmanteId = "";
+    colorFirmanteDraft = "slate";
+    inpFirmNombre.value = "";
+    inpFirmRol.value = "Dueño";
+    inpFirmPin1.value = "";
+    inpFirmPin2.value = "";
+    root.querySelector("#titFormFirmante").textContent = "+ Nuevo Firmante (Dueño)";
+    root.querySelector("#btnCancelarEditFirmante").classList.add("hidden");
+    root.querySelector("#hintPinEdit").classList.add("hidden");
+    root.querySelector("#lblPin1").textContent = "PIN (4 dígitos) *";
+    root.querySelector("#lblPin2").textContent = "Confirmar PIN *";
+    root.querySelector("#btnGuardarFirmante").textContent = "✓ Guardar Firmante";
+    actualizarPickerColorFirmanteUI();
+  }
+
+  function cargarFirmanteEnForm(f) {
+    editandoFirmanteId = f.id;
+    colorFirmanteDraft = f.color || "slate";
+    inpFirmNombre.value = f.nombre || "";
+    inpFirmRol.value = f.rol || "Dueño";
+    inpFirmPin1.value = "";
+    inpFirmPin2.value = "";
+    root.querySelector("#titFormFirmante").textContent = `✎ Editando a ${f.nombre}`;
+    root.querySelector("#btnCancelarEditFirmante").classList.remove("hidden");
+    root.querySelector("#hintPinEdit").classList.remove("hidden");
+    root.querySelector("#lblPin1").textContent = "Nuevo PIN (opcional)";
+    root.querySelector("#lblPin2").textContent = "Confirmar Nuevo PIN";
+    root.querySelector("#btnGuardarFirmante").textContent = "✓ Actualizar Firmante";
+    actualizarPickerColorFirmanteUI();
+    inpFirmNombre.focus();
+  }
+
+  function renderSeccionPin() {
+    if (!root.isConnected) return;
+    const activos = seguridadPin.firmantes.filter((f) => f.activo);
+    const encendido = Boolean(seguridadPin.activo && activos.length > 0);
+
+    const badge = root.querySelector("#badgeEstadoSeguridadPin");
+    const btnToggle = root.querySelector("#btnToggleSeguridadPin");
+    const btnProbar = root.querySelector("#btnProbarTecladoPin");
+
+    badge.textContent = encendido ? "✓ Protección Activa" : "Desactivado";
+    badge.className = encendido
+      ? "text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900"
+      : "text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900";
+
+    btnToggle.textContent = encendido ? "Pausar Seguridad PIN" : "Activar Seguridad PIN";
+    btnToggle.className = encendido
+      ? "px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-xs font-extrabold cursor-pointer"
+      : "px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer";
+
+    btnProbar.classList.toggle("hidden", activos.length === 0);
+    root.querySelector("#lblCountFirmantes").textContent =
+      `${activos.length} activo(s) / ${seguridadPin.firmantes.length} total`;
+
+    const listaEl = root.querySelector("#listaFirmantesPin");
+    if (!seguridadPin.firmantes.length) {
+      listaEl.innerHTML = `
+        <div class="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-center space-y-1">
+          <div class="text-xs font-extrabold text-slate-700">Aún no hay firmantes registrados</div>
+          <p class="text-[11px] text-slate-500">Agrega el nombre y PIN de 4 dígitos de cada dueño en el formulario de al lado para activar el control automático.</p>
+        </div>
+      `;
+      return;
+    }
+
+    listaEl.innerHTML = seguridadPin.firmantes.map((f) => {
+      const est = obtenerEstiloColorFirmante(f.color);
+      const iniciales = String(f.nombre || "DU").trim().slice(0, 2).toUpperCase();
+      return `
+        <div class="p-3 rounded-2xl border ${f.activo ? "bg-white border-slate-200" : "bg-slate-50 border-slate-200 opacity-65"} flex flex-wrap items-center justify-between gap-2" data-fid="${escaparHtml(f.id)}">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <div class="w-9 h-9 rounded-xl ${est.avatar} font-extrabold text-xs flex items-center justify-center shrink-0">
+              ${escaparHtml(iniciales)}
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-extrabold text-slate-950 truncate">${escaparHtml(f.nombre)}</span>
+                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${est.badge}">${escaparHtml(f.rol || "Dueño")}</span>
+                ${!f.activo ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600">INACTIVO</span>` : ""}
+              </div>
+              <div class="text-[10px] font-mono-ve text-slate-400 mt-0.5">PIN: •••• (SHA-256 protegido)</div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" class="btn-edit-firm px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-extrabold cursor-pointer">
+              ✎ Editar / PIN
+            </button>
+            <button type="button" class="btn-toggle-firm px-2.5 py-1.5 rounded-lg ${f.activo ? "bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200" : "bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200"} text-[11px] font-extrabold cursor-pointer">
+              ${f.activo ? "Pausar" : "Activar"}
+            </button>
+            <button type="button" class="btn-del-firm px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer" title="Eliminar firmante">
+              ✕
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  async function persistirSeguridadPin(nuevoCfg, eventoAuditoria = null) {
+    await setDoc(
+      refs.empresaRef,
+      {
+        seguridadPin: nuevoCfg,
+        actualizadoEn: serverTimestamp()
+      },
+      { merge: true }
+    );
+    seguridadPin = leerSeguridadPinEmpresa({ seguridadPin: nuevoCfg });
+    if (state.empresa) state.empresa.seguridadPin = seguridadPin;
+    limpiarSesionLotePin();
+    renderSeccionPin();
+
+    if (eventoAuditoria) {
+      await registrarEventoAuditoria(state, eventoAuditoria);
+    }
+  }
+
+  root.querySelector("#pickerColorFirmante").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-pick-fcolor");
+    if (!btn) return;
+    colorFirmanteDraft = btn.dataset.fcolor || "slate";
+    actualizarPickerColorFirmanteUI();
+  });
+
+  root.querySelector("#btnCancelarEditFirmante").addEventListener("click", resetFormFirmante);
+
+  root.querySelector("#btnProbarTecladoPin").addEventListener("click", async () => {
+    const res = await solicitarAutorizacionPin(state, {
+      modulo: "configuracion",
+      accion: "Prueba de PIN Personal",
+      detalle: "Marca tu PIN de 4 dígitos para verificar que el sistema te reconoce correctamente.",
+      forzar: true
+    });
+    if (res.autorizado && res.firmante) {
+      alert(`✓ Reconocido correctamente:\n\n• Firmante: ${res.firmante.nombre}\n• Cargo: ${res.firmante.rol || "Dueño"}`);
+    }
+  });
+
+  root.querySelector("#btnToggleSeguridadPin").addEventListener("click", async () => {
+    if (guardandoPin) return;
+    const activos = seguridadPin.firmantes.filter((f) => f.activo);
+    const nuevoEstado = !seguridadPin.activo;
+
+    if (nuevoEstado && !activos.length) {
+      return alert("Primero registra al menos un firmante activo con su PIN de 4 dígitos.");
+    }
+
+    let firmanteAuth = null;
+    if (estaPinActivo(state) || activos.length > 0) {
+      const auth = await solicitarAutorizacionPin(state, {
+        modulo: "configuracion",
+        accion: nuevoEstado ? "Activar Seguridad por PIN" : "Pausar Seguridad por PIN",
+        detalle: nuevoEstado
+          ? "Se exigirá PIN en precios, stock, crédito, anulaciones y cierres."
+          : "Las acciones críticas dejarán de pedir PIN temporalmente.",
+        forzar: true
+      });
+      if (!auth.autorizado) return;
+      firmanteAuth = auth.firmante;
+    }
+
+    guardandoPin = true;
+    try {
+      const nuevoCfg = { ...seguridadPin, activo: nuevoEstado };
+      await persistirSeguridadPin(nuevoCfg, {
+        modulo: "configuracion",
+        categoria: "seguridad",
+        accion: nuevoEstado ? "Seguridad PIN activada" : "Seguridad PIN pausada",
+        resumen: nuevoEstado
+          ? "Se activó la firma por PIN personal en operaciones críticas."
+          : "Se pausó temporalmente la solicitud de PIN personal.",
+        cambios: [{ campo: "Seguridad PIN", antes: nuevoEstado ? "Inactiva" : "Activa", despues: nuevoEstado ? "Activa" : "Inactiva" }],
+        firmante: firmanteAuth
+      });
+    } catch (err) {
+      alert("Error actualizando seguridad PIN: " + err.message);
+    } finally {
+      guardandoPin = false;
+    }
+  });
+
+  root.querySelector("#formFirmantePin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (guardandoPin) return;
+
+    const nombre = inpFirmNombre.value.trim();
+    const rol = inpFirmRol.value.trim() || "Dueño";
+    const pin1 = inpFirmPin1.value.replace(/\D/g, "");
+    const pin2 = inpFirmPin2.value.replace(/\D/g, "");
+
+    if (!nombre) return alert("Ingresa el nombre del firmante.");
+
+    const esEdicion = Boolean(editandoFirmanteId);
+    const existente = esEdicion ? seguridadPin.firmantes.find((f) => f.id === editandoFirmanteId) : null;
+    const cambiaPin = !esEdicion || Boolean(pin1 || pin2);
+
+    if (cambiaPin) {
+      if (!/^\d{4}$/.test(pin1)) {
+        return alert("El PIN debe tener exactamente 4 dígitos numéricos.");
+      }
+      if (pin1 !== pin2) {
+        return alert("Los dos campos del PIN no coinciden.");
+      }
+    }
+
+    let pinHashFinal = existente?.pinHash || "";
+    if (cambiaPin) {
+      pinHashFinal = await hashPinSeguro(pin1, tenantId);
+      const duplicado = seguridadPin.firmantes.find(
+        (f) => f.id !== editandoFirmanteId && f.pinHash === pinHashFinal
+      );
+      if (duplicado) {
+        return alert(`Ese PIN ya está siendo usado por ${duplicado.nombre}. Cada firmante debe tener un PIN personal distinto.`);
+      }
+    }
+
+    // Si ya hay seguridad PIN activa, pedimos autorización de un dueño antes de modificar firmantes
+    let firmanteAuth = null;
+    if (estaPinActivo(state)) {
+      const auth = await solicitarAutorizacionPin(state, {
+        modulo: "configuracion",
+        accion: esEdicion ? `Modificar firmante (${nombre})` : `Registrar nuevo firmante (${nombre})`,
+        detalle: cambiaPin ? "Incluye asignación o cambio de clave PIN." : "Actualización de datos del perfil.",
+        forzar: true
+      });
+      if (!auth.autorizado) return;
+      firmanteAuth = auth.firmante;
+    }
+
+    guardandoPin = true;
+    const btn = root.querySelector("#btnGuardarFirmante");
+    btn.disabled = true;
+    btn.textContent = "Guardando...";
+
+    try {
+      const listaNueva = [...seguridadPin.firmantes];
+      const cambiosAud = [];
+
+      if (esEdicion && existente) {
+        const idx = listaNueva.findIndex((f) => f.id === editandoFirmanteId);
+        if (existente.nombre !== nombre) cambiosAud.push({ campo: "Nombre", antes: existente.nombre, despues: nombre });
+        if (existente.rol !== rol) cambiosAud.push({ campo: "Cargo", antes: existente.rol, despues: rol });
+        if (cambiaPin) cambiosAud.push({ campo: "Clave PIN", antes: "••••", despues: "Actualizada" });
+        listaNueva[idx] = {
+          ...existente,
+          nombre,
+          rol,
+          color: colorFirmanteDraft,
+          pinHash: pinHashFinal,
+          actualizadoTs: Date.now()
+        };
+      } else {
+        const nuevoId = `FIRM-${Date.now()}`;
+        listaNueva.push({
+          id: nuevoId,
+          nombre,
+          rol,
+          color: colorFirmanteDraft,
+          pinHash: pinHashFinal,
+          activo: true,
+          creadoTs: Date.now()
+        });
+        cambiosAud.push({ campo: "Nuevo firmante", antes: "—", despues: `${nombre} (${rol})` });
+      }
+
+      const eraVacio = seguridadPin.firmantes.length === 0;
+      const nuevoCfg = {
+        activo: eraVacio ? true : seguridadPin.activo,
+        firmantes: listaNueva
+      };
+
+      await persistirSeguridadPin(nuevoCfg, {
+        modulo: "configuracion",
+        categoria: "seguridad",
+        accion: esEdicion ? "Firmante actualizado" : "Firmante registrado",
+        resumen: esEdicion
+          ? `Se actualizó el perfil de seguridad de ${nombre}${cambiaPin ? " (con cambio de PIN)" : ""}.`
+          : `Se registró a ${nombre} (${rol}) con PIN personal de 4 dígitos.`,
+        entidadNombre: nombre,
+        cambios: cambiosAud,
+        firmante: firmanteAuth || { id: "config", nombre, rol, color: colorFirmanteDraft }
+      });
+
+      resetFormFirmante();
+      alert(
+        eraVacio
+          ? `✓ ${nombre} registrado y Seguridad por PIN activada automáticamente.`
+          : `✓ Firmante ${nombre} guardado correctamente.`
+      );
+    } catch (err) {
+      alert("Error guardando firmante: " + err.message);
+    } finally {
+      guardandoPin = false;
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = editandoFirmanteId ? "✓ Actualizar Firmante" : "✓ Guardar Firmante";
+      }
+    }
+  });
+
+  root.querySelector("#listaFirmantesPin").addEventListener("click", async (e) => {
+    const card = e.target.closest("[data-fid]");
+    if (!card || guardandoPin) return;
+    const fid = card.dataset.fid;
+    const firmante = seguridadPin.firmantes.find((f) => f.id === fid);
+    if (!firmante) return;
+
+    if (e.target.closest(".btn-edit-firm")) {
+      cargarFirmanteEnForm(firmante);
+      return;
+    }
+
+    if (e.target.closest(".btn-toggle-firm")) {
+      const activosOtros = seguridadPin.firmantes.filter((f) => f.activo && f.id !== fid);
+      if (firmante.activo && seguridadPin.activo && !activosOtros.length) {
+        return alert("No puedes pausar al único firmante activo mientras la Seguridad PIN esté encendida. Pausa primero la Seguridad PIN o agrega otro dueño.");
+      }
+
+      let firmanteAuth = null;
+      if (estaPinActivo(state)) {
+        const auth = await solicitarAutorizacionPin(state, {
+          modulo: "configuracion",
+          accion: `${firmante.activo ? "Pausar" : "Activar"} firmante ${firmante.nombre}`,
+          forzar: true
+        });
+        if (!auth.autorizado) return;
+        firmanteAuth = auth.firmante;
+      }
+
+      guardandoPin = true;
+      try {
+        const listaNueva = seguridadPin.firmantes.map((f) =>
+          f.id === fid ? { ...f, activo: !f.activo } : f
+        );
+        await persistirSeguridadPin({ ...seguridadPin, firmantes: listaNueva }, {
+          modulo: "configuracion",
+          categoria: "seguridad",
+          accion: firmante.activo ? "Firmante pausado" : "Firmante reactivado",
+          resumen: `${firmante.nombre} pasó a estado ${firmante.activo ? "Inactivo" : "Activo"}.`,
+          entidadNombre: firmante.nombre,
+          cambios: [{ campo: "Estado", antes: firmante.activo ? "Activo" : "Inactivo", despues: firmante.activo ? "Inactivo" : "Activo" }],
+          firmante: firmanteAuth
+        });
+      } catch (err) {
+        alert("Error actualizando firmante: " + err.message);
+      } finally {
+        guardandoPin = false;
+      }
+      return;
+    }
+
+    if (e.target.closest(".btn-del-firm")) {
+      const activosOtros = seguridadPin.firmantes.filter((f) => f.activo && f.id !== fid);
+      if (firmante.activo && seguridadPin.activo && !activosOtros.length) {
+        return alert("No puedes eliminar al único firmante activo mientras la Seguridad PIN esté encendida.");
+      }
+      if (!confirm(`¿Eliminar definitivamente al firmante "${firmante.nombre}"? Sus registros previos en la Bitácora se conservarán.`)) return;
+
+      let firmanteAuth = null;
+      if (estaPinActivo(state)) {
+        const auth = await solicitarAutorizacionPin(state, {
+          modulo: "configuracion",
+          accion: `Eliminar firmante ${firmante.nombre}`,
+          forzar: true
+        });
+        if (!auth.autorizado) return;
+        firmanteAuth = auth.firmante;
+      }
+
+      guardandoPin = true;
+      try {
+        const listaNueva = seguridadPin.firmantes.filter((f) => f.id !== fid);
+        const hayActivos = listaNueva.some((f) => f.activo);
+        await persistirSeguridadPin({ activo: hayActivos ? seguridadPin.activo : false, firmantes: listaNueva }, {
+          modulo: "configuracion",
+          categoria: "seguridad",
+          accion: "Firmante eliminado",
+          resumen: `Se eliminó el perfil firmante de ${firmante.nombre} (${firmante.rol || "Dueño"}).`,
+          entidadNombre: firmante.nombre,
+          firmante: firmanteAuth
+        });
+        if (editandoFirmanteId === fid) resetFormFirmante();
+      } catch (err) {
+        alert("Error eliminando firmante: " + err.message);
+      } finally {
+        guardandoPin = false;
+      }
+    }
+  });
+
+  /* ===== TEMAS Y LOGOS ===== */
   function pesoKbTexto(dataUrl = "") {
     if (!dataUrl || !dataUrl.startsWith("data:")) return "";
     const kb = Math.max(1, Math.round((dataUrl.length * 0.75) / 1024));
@@ -509,6 +1058,8 @@ export async function mount(root, state) {
     }
   }
 
+  actualizarPickerColorFirmanteUI();
+  renderSeccionPin();
   marcarTemaUI();
   renderVistasLogos();
 
@@ -586,11 +1137,10 @@ export async function mount(root, state) {
     btn.textContent = "Guardando...";
 
     try {
-      guardarTemaDispositivo(state.sesion.tenantId, temaSeleccionado);
+      guardarTemaDispositivo(tenantId, temaSeleccionado);
       temaGuardado = temaSeleccionado;
       edicionLocalPendiente = false;
 
-      // Solo actualizamos tema y logos (merge:true) y limpiamos logoBase64 duplicado para ahorrar espacio en el doc de empresa
       await setDoc(
         refs.empresaRef,
         {
@@ -636,11 +1186,25 @@ export async function mount(root, state) {
 
     try {
       const leerCol = async (colRef) => {
-        const snap = await getDocs(colRef);
-        return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        try {
+          const snap = await getDocs(colRef);
+          return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        } catch {
+          return [];
+        }
       };
 
-      const [catalogo, clientes, proveedores, cotizaciones, notasEntrega, gastosCaja, cierresCaja] = await Promise.all([
+      const [
+        catalogo,
+        clientes,
+        proveedores,
+        cotizaciones,
+        notasEntrega,
+        gastosCaja,
+        cierresCaja,
+        comprasUsdt,
+        auditoria
+      ] = await Promise.all([
         leerCol(refs.catalogo()),
         leerCol(refs.clientes()),
         leerCol(refs.proveedores()),
@@ -653,14 +1217,16 @@ export async function mount(root, state) {
           : leerCol(refs.gastosCaja()),
         typeof state.buscarHistoricoNube === "function"
           ? state.buscarHistoricoNube("cierresCaja", { desdeTs: 0, hastaTs: 0, forzar: true })
-          : leerCol(refs.cierresCaja())
+          : leerCol(refs.cierresCaja()),
+        leerCol(obtenerColComprasUsdt(refs)),
+        leerCol(obtenerColAuditoria(refs))
       ]);
 
       const fechaIso = obtenerFechaLocalIso();
       const respaldo = {
         generadoEnIso: fechaIso,
         generadoTs: Date.now(),
-        tenantId: state.sesion.tenantId,
+        tenantId,
         empresa: {
           nombre: state.empresa?.nombre || state.sesion?.nombreEmpresa || "",
           rif: state.empresa?.rif || "",
@@ -676,7 +1242,9 @@ export async function mount(root, state) {
           cotizaciones: cotizaciones.length,
           notasEntrega: notasEntrega.length,
           gastosCaja: gastosCaja.length,
-          cierresCaja: cierresCaja.length
+          cierresCaja: cierresCaja.length,
+          comprasUsdt: comprasUsdt.length,
+          auditoria: auditoria.length
         },
         datos: {
           catalogo,
@@ -685,7 +1253,9 @@ export async function mount(root, state) {
           cotizaciones,
           notasEntrega,
           gastosCaja,
-          cierresCaja
+          cierresCaja,
+          comprasUsdt,
+          auditoria
         }
       };
 
@@ -693,7 +1263,7 @@ export async function mount(root, state) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Respaldo_NEXUS_${state.sesion.tenantId}_${fechaIso}.json`;
+      a.download = `Respaldo_NEXUS_${tenantId}_${fechaIso}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -711,15 +1281,20 @@ export async function mount(root, state) {
 
   const unsubLive = typeof state.suscribir === "function"
     ? state.suscribir(["empresa"], () => {
-        if (!root.isConnected || edicionLocalPendiente) return;
-        temaGuardado = leerTemaActual(state.sesion.tenantId, state.empresa);
-        temaSeleccionado = temaGuardado;
-        logoPlataforma =
-          state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
-        logoDocumento = state.empresa?.logoDocumentoBase64 || "";
-        aplicarTemaVisual(temaGuardado);
-        marcarTemaUI();
-        renderVistasLogos();
+        if (!root.isConnected) return;
+        seguridadPin = leerSeguridadPinEmpresa(state.empresa);
+        renderSeccionPin();
+
+        if (!edicionLocalPendiente) {
+          temaGuardado = leerTemaActual(tenantId, state.empresa);
+          temaSeleccionado = temaGuardado;
+          logoPlataforma =
+            state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || state.empresa?.logoUrl || "";
+          logoDocumento = state.empresa?.logoDocumentoBase64 || "";
+          aplicarTemaVisual(temaGuardado);
+          marcarTemaUI();
+          renderVistasLogos();
+        }
       })
     : null;
 
