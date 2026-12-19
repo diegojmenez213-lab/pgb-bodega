@@ -57,7 +57,6 @@ textarea {
   max-width: 100%;
 }
 
-/* Estilización limpia de selectores en móvil y PC */
 select {
   appearance: none;
   -webkit-appearance: none;
@@ -72,7 +71,6 @@ select {
   font-family: 'JetBrains Mono', monospace;
 }
 
-/* Layout principal */
 .ve-shell {
   display: flex;
   width: 100%;
@@ -82,7 +80,6 @@ select {
   overflow-x: clip;
 }
 
-/* Barra lateral oscura estilo escritorio moderno (PC) */
 .ve-sidebar {
   width: var(--sidebar-w);
   background: #090b0e;
@@ -184,7 +181,6 @@ select {
   color: #f8fafc;
 }
 
-/* Pestaña activa en tarjeta clara elevada (referencia ST Autos) */
 .ve-nav-btn.active,
 .ve-nav-btn.active:hover {
   background: #ffffff;
@@ -193,7 +189,6 @@ select {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
 
-/* Área derecha */
 .ve-main-wrap {
   margin-left: var(--sidebar-w);
   flex: 1;
@@ -205,7 +200,6 @@ select {
   overflow-x: clip;
 }
 
-/* Tira superior */
 .ve-topbar {
   position: sticky;
   top: 0;
@@ -341,7 +335,6 @@ button.ve-rate-pill {
   color: rgba(255, 255, 255, 0.85);
 }
 
-/* Contenido dinámico */
 .ve-content {
   padding: 22px;
   flex: 1;
@@ -375,8 +368,8 @@ button.ve-rate-pill {
   display: none;
 }
 
-/* Responsive Móvil */
-@media (max-width: 900px) {
+/* Responsive Móvil y Tablet (< 1024px) */
+@media (max-width: 1023px) {
   .ve-sidebar {
     display: none;
   }
@@ -477,7 +470,6 @@ button.ve-rate-pill {
   }
 }
 
-/* Hoja inferior "Menú" en móvil */
 .ve-drawer-backdrop {
   position: fixed;
   inset: 0;
