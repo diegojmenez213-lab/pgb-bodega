@@ -91,7 +91,7 @@ function formatearTextoEnInputConComa(inputEl) {
   }
 
   const enteraNum = parseInt(raw || "0", 10) || 0;
-  const texto = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const texto = raw ? String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "";
   inputEl.value = texto;
   return { valor: enteraNum, tieneComa: false, texto };
 }
@@ -141,7 +141,6 @@ function calcularDemandaInteligente3Meses(m3, m2, m1, stockAlmacen) {
     };
   }
 
-  // Caso 1: Agotado hoy y sin venta en los últimos 30d, pero vendió en M-2 o M-3 -> Rescate de agotado
   if (m1 === 0 && stockAlmacen <= 0 && (m2 > 0 || m3 > 0)) {
     const baseRescate = mesesActivos.reduce((a, b) => a + b, 0) / mesesActivos.length;
     return {
@@ -153,7 +152,6 @@ function calcularDemandaInteligente3Meses(m3, m2, m1, stockAlmacen) {
     };
   }
 
-  // Caso 2: Crecimiento sostenido o mes actual es el pico máximo (ej. 32 -> 35 -> 37)
   if (m1 > 0 && m1 >= m2 && m1 >= m3) {
     const subio = m1 > Math.max(m2, m3) && (m2 > 0 || m3 > 0);
     return {
@@ -167,7 +165,6 @@ function calcularDemandaInteligente3Meses(m3, m2, m1, stockAlmacen) {
     };
   }
 
-  // Caso 3: Ritmo estable con ligero pico en los últimos 3 meses (ej. 18 -> 20 -> 17)
   if (m1 > 0 && m1 >= max3m * 0.65) {
     return {
       demandaBase30d: max3m,
@@ -178,7 +175,6 @@ function calcularDemandaInteligente3Meses(m3, m2, m1, stockAlmacen) {
     };
   }
 
-  // Caso 4: En baja real (tiene stock disponible o cayó >35% frente a un pico viejo)
   const ponderado = redondear2(m1 * 0.6 + m2 * 0.25 + m3 * 0.15);
   return {
     demandaBase30d: Math.max(0.5, ponderado),
@@ -266,7 +262,7 @@ export async function mount(root, state) {
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
           <div class="lg:col-span-3">
             <label class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 block mb-1">Buscar producto</label>
-            <input id="sugBusq" type="text" placeholder="${usaDobleInventario ? "Código, descripción o proveedor..." : "Modelo, talla, color o marca..."}" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950 focus:bg-white" />
+            <input id="sugBusq" type="text" autocomplete="off" placeholder="Código, descripción, marca, medida o color..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950 focus:bg-white" />
           </div>
 
           <div class="lg:col-span-2">
@@ -386,7 +382,7 @@ export async function mount(root, state) {
 
       <!-- Listado -->
       <div id="listaSugerido" class="space-y-2.5">
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Analizando ventas de los últimos 3 meses...</div>
+        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">Analizando ventas de los últimos 3 meses...</div>
       </div>
     </div>
   `;
@@ -422,7 +418,6 @@ export async function mount(root, state) {
     presupuestoEl.addEventListener("focus", () => fijarCursorAlFinal(presupuestoEl));
     presupuestoEl.addEventListener("click", () => fijarCursorAlFinal(presupuestoEl));
     presupuestoEl.addEventListener("input", () => {
-      if (!presupuestoEl.value.trim()) return;
       formatearTextoEnInputConComa(presupuestoEl);
     });
   }
@@ -489,6 +484,7 @@ export async function mount(root, state) {
     const colchonPct = Math.max(0, parseInt(colchonEl.value, 10) || 0);
     const filtroSel = provEl.value;
     const q = normalizarTexto(busqEl.value);
+    const terminos = q ? q.split(/\s+/).filter(Boolean) : [];
     const soloDispPlanta = usaDobleInventario ? Boolean(soloPlantaEl?.checked) : false;
 
     const corte30d = ahora - 30 * DIA_MS;
@@ -557,7 +553,6 @@ export async function mount(root, state) {
       }
     }
 
-    // Clasificación ABC global por utilidad generada en 90 días (Pareto 80/15/5)
     const rankingAbc = Array.from(ventasPorProd.entries())
       .map(([pid, r]) => ({ pid, val: Math.max(0, r.utilidadUsd90d > 0 ? r.utilidadUsd90d : r.ventasUsd90d) }))
       .sort((a, b) => b.val - a.val);
@@ -583,11 +578,11 @@ export async function mount(root, state) {
           : String(p.categoria || "").trim().toUpperCase();
         if (valCampo !== filtroSel) continue;
       }
-      if (q) {
+      if (terminos.length) {
         const txt = normalizarTexto(
           `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.categoria || ""} ${p.proveedor || ""}`
         );
-        if (!txt.includes(q)) continue;
+        if (!terminos.every((t) => txt.includes(t))) continue;
       }
 
       const v = ventasPorProd.get(p.id) || {
@@ -808,7 +803,8 @@ export async function mount(root, state) {
         );
       }
       if (top1) {
-        const topNom = `${top1.descripcion || top1.codigo}${top1.talla ? ` T${top1.talla}` : ""}`;
+        const varTop = [top1.talla || "", top1.colorProducto || ""].filter(Boolean).join(" • ");
+        const topNom = `${top1.descripcion || top1.codigo}${varTop ? ` (${varTop})` : ""}`;
         partes.push(`Líder de rotación (90d): <strong>${escaparHtml(topNom)}</strong> (${top1.m3} → ${top1.m2} → ${top1.m1} = ${top1.vendidos90d} und).`);
       }
       root.querySelector("#txtExplicacionSug").innerHTML = partes.join(" ");
@@ -863,7 +859,7 @@ export async function mount(root, state) {
         mantener: "No hay productos en estado de stock saludable en este filtro.",
         sin_movimiento: "No hay productos sin movimiento en este filtro."
       };
-      listaEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">${vacios[tabActiva] || "Sin registros."}</div>`;
+      listaEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">${vacios[tabActiva] || "Sin registros."}</div>`;
       return;
     }
 
@@ -963,7 +959,7 @@ export async function mount(root, state) {
                   ${esTabPedir ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${it.urgenciaCls}">${escaparHtml(it.urgenciaLabel)}</span>` : ""}
                   ${it.vendidos90d > 0 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${it.tendenciaCls}">${escaparHtml(it.tendenciaLabel)}</span>` : ""}
                   ${badgeAbc}
-                  ${it.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(it.talla)}</span>` : ""}
+                  ${it.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">${escaparHtml(it.talla)}</span>` : ""}
                   ${it.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(it.colorProducto)}</span>` : ""}
                   ${usaDobleInventario && it.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(it.proveedor)}</span>` : ""}
                   ${!usaDobleInventario && it.categoria && it.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(it.categoria)}</span>` : ""}
@@ -1205,7 +1201,7 @@ export async function mount(root, state) {
     for (const [grp, arr] of grupos.entries()) {
       lineas.push(`*${grp}*`);
       for (const it of arr) {
-        const extras = [it.talla ? `T${it.talla}` : "", it.colorProducto || ""].filter(Boolean).join(" ");
+        const extras = [it.talla || "", it.colorProducto || ""].filter(Boolean).join(" • ");
         const desc = `${it.codigo || ""} ${it.descripcion || ""}${extras ? ` (${extras})` : ""}`.trim();
         lineas.push(`• ${it.pedirFinal} und — ${desc}`);
         totalUnd += Number(it.pedirFinal || 0);
@@ -1252,7 +1248,7 @@ export async function mount(root, state) {
             : { Categoria: it.categoria || "", Marca: it.marca || "" }),
           Codigo: it.codigo || it.id,
           Descripcion: it.descripcion || "",
-          ...(it.talla || !usaDobleInventario ? { Talla: it.talla || "", Color: it.colorProducto || "" } : {}),
+          ...(it.talla || !usaDobleInventario ? { "Medida / Variante": it.talla || "", Color: it.colorProducto || "" } : {}),
           "Mes -3": it.m3,
           "Mes -2": it.m2,
           "Ultimos 30d": it.m1,
@@ -1335,7 +1331,6 @@ export async function mount(root, state) {
 
     try {
       const hace92Dias = Date.now() - DIAS_92_MS;
-      // Las ventas de 90 días ya viven en la ventana live de 4 meses; nunca forzamos descarga histórica de años
       const [listaCat, listaNotasRaw] = await Promise.all([
         typeof state.obtenerCatalogo === "function"
           ? state.obtenerCatalogo({ forzar: forzarCatalogo })
@@ -1360,7 +1355,7 @@ export async function mount(root, state) {
       if (!root.isConnected) return;
       root.querySelector("#txtExplicacionSug").textContent = "Error al cargar ventas e inventario.";
       listaEl.innerHTML = `
-        <div class="ve-card text-center py-10 space-y-3">
+        <div class="ve-card bg-white text-center py-10 space-y-3">
           <div class="text-xs font-extrabold text-rose-700">No se pudo calcular el pedido sugerido.</div>
           <div class="text-[11px] text-slate-500">${escaparHtml(err?.message || "Verifica tu conexión e intenta de nuevo.")}</div>
           <button id="btnReintentarSug" type="button" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
