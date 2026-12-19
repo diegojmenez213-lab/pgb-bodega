@@ -69,7 +69,7 @@
       overflow-x: clip;
     }
 
-    /* ===== DISEÑO ESCRITORIO / PC (lg: >= 1024px) — CERO ESPACIO DESPERDICIADO ===== */
+    /* ===== DISEÑO ESCRITORIO / PC (lg: >= 1024px) ===== */
     @media (min-width: 1024px) {
       .ve-shell {
         display: flex !important;
@@ -162,6 +162,7 @@
         width: 14px;
         height: 14px;
         pointer-events: none;
+        z-index: 1;
       }
       .ve-nav-btn.active::before {
         top: -14px;
@@ -323,7 +324,7 @@
 
       <div class="px-3.5 pt-2.5 pb-1 border-t border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
-          <div class="w-7 h-7 rounded-full bg-white/15 text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">AD</div>
+          <div id="userAvatar" class="w-7 h-7 rounded-full bg-white/15 text-white font-extrabold text-[11px] flex items-center justify-center shrink-0">AD</div>
           <div class="min-w-0">
             <div id="userLabel" class="text-xs font-bold text-white truncate">Administrador</div>
             <div class="text-[10px] font-medium text-emerald-400 flex items-center gap-1">
@@ -331,7 +332,7 @@
             </div>
           </div>
         </div>
-        <button id="btnLogoutPC" class="text-xs font-bold text-rose-400 hover:bg-white/10 px-2.5 py-1 rounded-lg cursor-pointer">
+        <button id="btnLogoutPC" class="text-xs font-bold text-rose-400 hover:bg-white/10 px-2.5 py-1 rounded-lg cursor-pointer shrink-0">
           Salir
         </button>
       </div>
@@ -381,12 +382,12 @@
           </div>
 
           <div class="ve-topbar-actions">
-            <button type="button" id="btnAlertaVencidos" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-extrabold cursor-pointer">
+            <button type="button" id="btnAlertaVencidos" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-extrabold cursor-pointer shrink-0">
               <span>⚠️</span>
               <span id="txtAlertaVencidos">+30d vencidos</span>
             </button>
-            <span id="relojCaracas" class="text-[11px] font-mono-ve font-bold text-slate-500 hidden sm:inline">--:-- VE</span>
-            <button type="button" id="btnRefrescarTasas" class="ve-btn-tasas-pc text-xs font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer">
+            <span id="relojCaracas" class="text-[11px] font-mono-ve font-bold text-slate-500 hidden sm:inline shrink-0">--:-- VE</span>
+            <button type="button" id="btnRefrescarTasas" class="ve-btn-tasas-pc text-xs font-bold px-3 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer shrink-0">
               ↻ Tasas
             </button>
           </div>
@@ -461,150 +462,32 @@
       obtenerFechaLocalIso
     } from "./core/db.js";
 
-    const VENTANA_LIVE_DIAS = 120; // 4 meses en memoria en vivo; > 4 meses queda en la nube bajo demanda
+    const VENTANA_LIVE_DIAS = 120;
     const VENTANA_LIVE_MS = VENTANA_LIVE_DIAS * 24 * 60 * 60 * 1000;
-    const EXPIRACION_COT_MS = 3 * 24 * 60 * 60 * 1000; // 3 días exactos (72 horas)
-    const MODULO_CACHE_VER = "v3";
+    const EXPIRACION_COT_MS = 3 * 24 * 60 * 60 * 1000;
+    const MODULO_CACHE_VER = "v4";
 
     const TEMAS_GUARDADOS = {
-      "azul-metalico": {
-        nombre: "Azul Metálico (Relojería)",
-        grupo: "lujo",
-        p: "#142c4c",
-        ps: "#1f4270",
-        grad: "linear-gradient(135deg, #0d1e36 0%, #1b3d69 52%, #2a5a94 100%)",
-        a: "#1d4ed8",
-        f: "#f2f4f7",
-        s: "#ffffff",
-        b: "#d5dde8"
-      },
-      "zafiro-oro": {
-        nombre: "Zafiro & Oro",
-        grupo: "lujo",
-        p: "#0b1d3a",
-        ps: "#16325f",
-        grad: "linear-gradient(135deg, #08152b 0%, #132d58 55%, #1e427a 100%)",
-        a: "#b48323",
-        f: "#f4f5f8",
-        s: "#ffffff",
-        b: "#d8dfe9"
-      },
-      "titanio-cromo": {
-        nombre: "Titanio & Cromo",
-        grupo: "lujo",
-        p: "#273240",
-        ps: "#3b4a5e",
-        grad: "linear-gradient(135deg, #1b242e 0%, #364557 52%, #50637a 100%)",
-        a: "#0f766e",
-        f: "#f3f5f8",
-        s: "#ffffff",
-        b: "#d2dbe4"
-      },
-      "esmeralda-relojero": {
-        nombre: "Esmeralda & Oro",
-        grupo: "lujo",
-        p: "#0b3b2e",
-        ps: "#125442",
-        grad: "linear-gradient(135deg, #072920 0%, #0f4a3a 52%, #196852 100%)",
-        a: "#b48323",
-        f: "#f2f6f4",
-        s: "#ffffff",
-        b: "#cbe0d7"
-      },
-      "bronce-champana": {
-        nombre: "Bronce & Champaña",
-        grupo: "lujo",
-        p: "#3b2a1e",
-        ps: "#543c2b",
-        grad: "linear-gradient(135deg, #2b1e15 0%, #4d3626 52%, #6e4f38 100%)",
-        a: "#b45309",
-        f: "#f8f6f3",
-        s: "#ffffff",
-        b: "#e4dad0"
-      },
-      "obsidiana-plata": {
-        nombre: "Obsidiana & Plata",
-        grupo: "lujo",
-        p: "#111318",
-        ps: "#242a35",
-        grad: "linear-gradient(135deg, #0a0c10 0%, #1e242e 52%, #353e4d 100%)",
-        a: "#475569",
-        f: "#f4f4f6",
-        s: "#ffffff",
-        b: "#d8dce2"
-      },
-      "ejecutivo-oscuro": {
-        nombre: "Ejecutivo Oscuro",
-        grupo: "general",
-        p: "#0f172a",
-        ps: "#1e293b",
-        a: "#059669",
-        f: "#f5f6f8",
-        s: "#ffffff",
-        b: "#dce1e8"
-      },
-      "azul-industrial": {
-        nombre: "Azul Industrial",
-        grupo: "general",
-        p: "#0c4a6e",
-        ps: "#0369a1",
-        a: "#0284c7",
-        f: "#f2f8fc",
-        s: "#ffffff",
-        b: "#cbe3f5"
-      },
-      "bosque-gerencial": {
-        nombre: "Bosque Gerencial",
-        grupo: "general",
-        p: "#14532d",
-        ps: "#166534",
-        a: "#16a34a",
-        f: "#f5f9f2",
-        s: "#ffffff",
-        b: "#cce8c5"
-      },
-      "carbon-ambar": {
-        nombre: "Carbón & Ámbar",
-        grupo: "general",
-        p: "#18181b",
-        ps: "#27272a",
-        a: "#d97706",
-        f: "#f6f6f7",
-        s: "#ffffff",
-        b: "#e2e2e6"
-      },
-      "rojo-acero": {
-        nombre: "Rojo Acero",
-        grupo: "general",
-        p: "#c81e1e",
-        ps: "#991b1b",
-        a: "#374151",
-        f: "#f4f4f5",
-        s: "#ffffff",
-        b: "#dcdce0"
-      },
-      "grafito-rojo": {
-        nombre: "Grafito & Rojo",
-        grupo: "general",
-        p: "#27272a",
-        ps: "#18181b",
-        a: "#dc2626",
-        f: "#f4f4f5",
-        s: "#ffffff",
-        b: "#dcdce0"
-      }
+      "azul-metalico": { nombre: "Azul Metálico (Relojería)", grupo: "lujo", p: "#142c4c", ps: "#1f4270", grad: "linear-gradient(135deg, #0d1e36 0%, #1b3d69 52%, #2a5a94 100%)", a: "#1d4ed8", f: "#f2f4f7", s: "#ffffff", b: "#d5dde8" },
+      "zafiro-oro": { nombre: "Zafiro & Oro", grupo: "lujo", p: "#0b1d3a", ps: "#16325f", grad: "linear-gradient(135deg, #08152b 0%, #132d58 55%, #1e427a 100%)", a: "#b48323", f: "#f4f5f8", s: "#ffffff", b: "#d8dfe9" },
+      "titanio-cromo": { nombre: "Titanio & Cromo", grupo: "lujo", p: "#273240", ps: "#3b4a5e", grad: "linear-gradient(135deg, #1b242e 0%, #364557 52%, #50637a 100%)", a: "#0f766e", f: "#f3f5f8", s: "#ffffff", b: "#d2dbe4" },
+      "esmeralda-relojero": { nombre: "Esmeralda & Oro", grupo: "lujo", p: "#0b3b2e", ps: "#125442", grad: "linear-gradient(135deg, #072920 0%, #0f4a3a 52%, #196852 100%)", a: "#b48323", f: "#f2f6f4", s: "#ffffff", b: "#cbe0d7" },
+      "bronce-champana": { nombre: "Bronce & Champaña", grupo: "lujo", p: "#3b2a1e", ps: "#543c2b", grad: "linear-gradient(135deg, #2b1e15 0%, #4d3626 52%, #6e4f38 100%)", a: "#b45309", f: "#f8f6f3", s: "#ffffff", b: "#e4dad0" },
+      "obsidiana-plata": { nombre: "Obsidiana & Plata", grupo: "lujo", p: "#111318", ps: "#242a35", grad: "linear-gradient(135deg, #0a0c10 0%, #1e242e 52%, #353e4d 100%)", a: "#475569", f: "#f4f4f6", s: "#ffffff", b: "#d8dce2" },
+      "ejecutivo-oscuro": { nombre: "Ejecutivo Oscuro", grupo: "general", p: "#0f172a", ps: "#1e293b", a: "#059669", f: "#f5f6f8", s: "#ffffff", b: "#dce1e8" },
+      "azul-industrial": { nombre: "Azul Industrial", grupo: "general", p: "#0c4a6e", ps: "#0369a1", a: "#0284c7", f: "#f2f8fc", s: "#ffffff", b: "#cbe3f5" },
+      "bosque-gerencial": { nombre: "Bosque Gerencial", grupo: "general", p: "#14532d", ps: "#166534", a: "#16a34a", f: "#f5f9f2", s: "#ffffff", b: "#cce8c5" },
+      "carbon-ambar": { nombre: "Carbón & Ámbar", grupo: "general", p: "#18181b", ps: "#27272a", a: "#d97706", f: "#f6f6f7", s: "#ffffff", b: "#e2e2e6" },
+      "rojo-acero": { nombre: "Rojo Acero", grupo: "general", p: "#c81e1e", ps: "#991b1b", a: "#374151", f: "#f4f4f5", s: "#ffffff", b: "#dcdce0" },
+      "grafito-rojo": { nombre: "Grafito & Rojo", grupo: "general", p: "#27272a", ps: "#18181b", a: "#dc2626", f: "#f4f4f5", s: "#ffffff", b: "#dcdce0" }
     };
 
     window.NEXUS_VE_TEMAS = TEMAS_GUARDADOS;
 
-    /* ===== PWA: Service Worker e Instalación Móvil / PC ===== */
     let deferredInstallPrompt = null;
 
     function estaEnModoAppInstalada() {
-      return (
-        window.matchMedia("(display-mode: standalone)").matches ||
-        window.navigator.standalone === true
-      );
+      return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
     }
 
     function esDispositivoIOS() {
@@ -629,12 +512,10 @@
         }
         return;
       }
-
       if (esDispositivoIOS()) {
         alert("Para instalar en iPhone/iPad:\n\n1. Toca Compartir (⬆) abajo en Safari.\n2. Selecciona \"Agregar a pantalla de inicio\".\n3. Abre NEXUS ERP desde tu pantalla de inicio.");
         return;
       }
-
       alert("Abre el menú del navegador (⋮) y selecciona \"Instalar aplicación\".");
     }
 
@@ -655,7 +536,6 @@
       });
     }
 
-    /* ===== MOTOR CENTRAL EN TIEMPO REAL (VENTANA 4 MESES + HISTÓRICO EN LA NUBE) ===== */
     const liveData = {
       catalogo: [],
       proveedores: [],
@@ -745,9 +625,7 @@
         const unsub = liveUnsubs.pop();
         try { unsub(); } catch {}
       }
-      for (const sub of suscriptores) {
-        clearTimeout(sub.timer);
-      }
+      for (const sub of suscriptores) clearTimeout(sub.timer);
       suscriptores.clear();
     }
 
@@ -797,19 +675,14 @@
         const reconstruir = () => {
           const combinado = new Map();
           for (const b of buckets) {
-            for (const [id, item] of b.entries()) {
-              combinado.set(id, item);
-            }
+            for (const [id, item] of b.entries()) combinado.set(id, item);
           }
           const arr = Array.from(combinado.values());
           if (sortFn) arr.sort(sortFn);
           liveData[clave] = arr;
 
-          // Sincronizar con caché histórico en nube si estaba cargado
           if (historicoNubeCache[clave]) {
-            for (const item of arr) {
-              historicoNubeCache[clave].set(item.id, item);
-            }
+            for (const item of arr) historicoNubeCache[clave].set(item.id, item);
           }
 
           if (!liveReady[clave] && listos.every(Boolean)) {
@@ -826,12 +699,9 @@
             (snap) => {
               const prevIds = new Set(buckets[idx].keys());
               const nuevoMapa = new Map();
-              snap.docs.forEach((d) => {
-                nuevoMapa.set(d.id, { id: d.id, ...d.data() });
-              });
+              snap.docs.forEach((d) => nuevoMapa.set(d.id, { id: d.id, ...d.data() }));
               buckets[idx] = nuevoMapa;
 
-              // Si un documento salió de un bucket crítico (ej. deuda saldada > 4 meses), invalidar caché histórico para evitar datos viejos
               if (historicoCompletoCargado[clave]) {
                 for (const pid of prevIds) {
                   if (!nuevoMapa.has(pid)) {
@@ -862,19 +732,15 @@
         arr.sort((a, b) => String(a.nombre || a.id || "").localeCompare(String(b.nombre || b.id || ""), "es"))
       );
 
-      // Cotizaciones con purga automática a los 3 días (72h)
       suscribirColeccionCompleta("cotizaciones", refs.cotizaciones(), (arr) => {
         const ahora = Date.now();
         const vencidas = arr.filter((c) => esCotizacionVencida(c, ahora));
-        if (vencidas.length) {
-          purgarCotizacionesVencidas(vencidas);
-        }
+        if (vencidas.length) purgarCotizacionesVencidas(vencidas);
         return arr
           .filter((c) => !esCotizacionVencida(c, ahora))
           .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
       });
 
-      // Notas de entrega: últimos 4 meses + TODAS las deudas abiertas + TODA caja sin cerrar + abonos sin cerrar
       suscribirMultiBuckets(
         "notasEntrega",
         [
@@ -887,7 +753,6 @@
         () => recalcularAlertasDeudoresDesdeLive()
       );
 
-      // Gastos: últimos 4 meses + todos los gastos sin cerrar
       suscribirMultiBuckets(
         "gastosCaja",
         [
@@ -897,12 +762,9 @@
         (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0)
       );
 
-      // Cierres: últimos 4 meses en vivo
       suscribirMultiBuckets(
         "cierresCaja",
-        [
-          query(refs.cierresCaja(), where("cerradoTs", ">=", limiteVentanaLiveTs))
-        ],
+        [query(refs.cierresCaja(), where("cerradoTs", ">=", limiteVentanaLiveTs))],
         (a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0)
       );
     }
@@ -925,13 +787,10 @@
       if (!["notasEntrega", "gastosCaja", "cierresCaja"].includes(clave)) {
         return obtenerColeccionLive(clave, { forzar });
       }
-
       if (!liveReady[clave]) await livePromises[clave];
 
       const requiereNube = Boolean(forzar || !desdeTs || desdeTs < limiteVentanaLiveTs);
-      if (!requiereNube) {
-        return [...(liveData[clave] || [])];
-      }
+      if (!requiereNube) return [...(liveData[clave] || [])];
 
       const combinarConLive = (docsExtra = []) => {
         const mapa = new Map();
@@ -941,25 +800,17 @@
         return ordenarColeccion(clave, Array.from(mapa.values()));
       };
 
-      if (!forzar && historicoCompletoCargado[clave]) {
-        return combinarConLive();
-      }
+      if (!forzar && historicoCompletoCargado[clave]) return combinarConLive();
 
       const refs = getTenantRefs(state.sesion.tenantId);
-      const colRef = clave === "notasEntrega"
-        ? refs.notasEntrega()
-        : (clave === "gastosCaja" ? refs.gastosCaja() : refs.cierresCaja());
+      const colRef = clave === "notasEntrega" ? refs.notasEntrega() : (clave === "gastosCaja" ? refs.gastosCaja() : refs.cierresCaja());
       const campoTs = clave === "cierresCaja" ? "cerradoTs" : "creadoTs";
 
       let qRef = colRef;
       const esCargaTotal = !desdeTs && !hastaTs;
-      if (desdeTs > 0 && hastaTs > 0) {
-        qRef = query(colRef, where(campoTs, ">=", desdeTs), where(campoTs, "<=", hastaTs));
-      } else if (desdeTs > 0) {
-        qRef = query(colRef, where(campoTs, ">=", desdeTs));
-      } else if (hastaTs > 0) {
-        qRef = query(colRef, where(campoTs, "<=", hastaTs));
-      }
+      if (desdeTs > 0 && hastaTs > 0) qRef = query(colRef, where(campoTs, ">=", desdeTs), where(campoTs, "<=", hastaTs));
+      else if (desdeTs > 0) qRef = query(colRef, where(campoTs, ">=", desdeTs));
+      else if (hastaTs > 0) qRef = query(colRef, where(campoTs, "<=", hastaTs));
 
       const snap = await getDocs(qRef);
       const descargados = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -979,12 +830,10 @@
       if (incluirHistorico && ["notasEntrega", "gastosCaja", "cierresCaja"].includes(clave)) {
         return buscarHistoricoNube(clave, { desdeTs: 0, hastaTs: 0, forzar });
       }
-
       if (forzar && state.sesion?.tenantId) {
         if (["notasEntrega", "gastosCaja", "cierresCaja"].includes(clave)) {
           return buscarHistoricoNube(clave, { desdeTs: 0, hastaTs: 0, forzar: true });
         }
-
         const refs = getTenantRefs(state.sesion.tenantId);
         const mapaRefs = {
           catalogo: refs.catalogo(),
@@ -1018,34 +867,19 @@
       modoTasaBCV: "hoy",
       VENTANA_LIVE_DIAS,
       limiteVentanaLiveTs,
-      tasas: {
-        bcvHoy: 0,
-        bcvManana: 0,
-        eur: 0,
-        usdt: 0,
-        actualizado: "",
-        fechaProxima: "",
-        etiquetaProxima: "BCV Mañana"
-      },
+      tasas: { bcvHoy: 0, bcvManana: 0, eur: 0, usdt: 0, actualizado: "", fechaProxima: "", etiquetaProxima: "BCV Mañana" },
       vencidos30Count: 0,
       live: liveData,
-
       suscribir(colecciones, cb) {
         const arr = Array.isArray(colecciones) ? colecciones : [colecciones];
         const entry = { cols: new Set(arr), cb, timer: null };
         suscriptores.add(entry);
-        return () => {
-          clearTimeout(entry.timer);
-          suscriptores.delete(entry);
-        };
+        return () => { clearTimeout(entry.timer); suscriptores.delete(entry); };
       },
-
       detenerTiempoReal: detenerMotorTiempoReal,
       purgarCotizacionesVencidas,
       buscarHistoricoNube,
-
       invalidarCacheCatalogo() {},
-
       parchearStockCatalogo(cambios = []) {
         if (!Array.isArray(liveData.catalogo) || !cambios.length) return;
         const mapa = new Map(cambios.map((c) => [c.id, c]));
@@ -1056,7 +890,6 @@
           if (patch.stockPlanta !== undefined) p.stockPlanta = patch.stockPlanta;
         }
       },
-
       obtenerCatalogo: (opts) => obtenerColeccionLive("catalogo", opts),
       obtenerProveedores: (opts) => obtenerColeccionLive("proveedores", opts),
       obtenerClientes: (opts) => obtenerColeccionLive("clientes", opts),
@@ -1093,26 +926,18 @@
       const DIAS_ES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
       const hoyIsoVE = obtenerFechaLocalIso();
       const raw = String(fechaValorApi || "").trim();
-
       if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
         const targetIso = raw.slice(0, 10);
         const dHoy = new Date(`${hoyIsoVE}T12:00:00Z`);
         const dTarget = new Date(`${targetIso}T12:00:00Z`);
         const diffDias = Math.round((dTarget.getTime() - dHoy.getTime()) / 86400000);
         if (diffDias === 1) return "BCV Mañana";
-        if (diffDias > 1 && diffDias <= 7) {
-          return `BCV ${DIAS_ES[dTarget.getUTCDay()] || "Próximo"}`;
-        }
+        if (diffDias > 1 && diffDias <= 7) return `BCV ${DIAS_ES[dTarget.getUTCDay()] || "Próximo"}`;
       }
-
       try {
-        const diaVE = new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/Caracas",
-          weekday: "short"
-        }).format(new Date());
+        const diaVE = new Intl.DateTimeFormat("en-US", { timeZone: "America/Caracas", weekday: "short" }).format(new Date());
         if (diaVE === "Fri" || diaVE === "Sat") return "BCV Lunes";
       } catch {}
-
       return "BCV Mañana";
     }
 
@@ -1124,22 +949,14 @@
     function obtenerTemaPreferidoActual() {
       const tenantId = state.sesion?.tenantId || "default";
       const temaLocal = (() => {
-        try {
-          return localStorage.getItem(`nexus_ve_tema_${tenantId}`);
-        } catch {
-          return null;
-        }
+        try { return localStorage.getItem(`nexus_ve_tema_${tenantId}`); } catch { return null; }
       })();
       const candidato = temaLocal || state.empresa?.temaVisual || obtenerTemaPorDefectoEmpresa();
       return TEMAS_GUARDADOS[candidato] ? candidato : obtenerTemaPorDefectoEmpresa();
     }
 
     function escaparHtml(str = "") {
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
     function actualizarEtiquetasMenuTenant() {
@@ -1147,7 +964,6 @@
       const pcCat = document.getElementById("pcNavCatalogo");
       const pcCon = document.getElementById("pcNavConteo");
       const mobCon = document.getElementById("mobDrawerConteo");
-
       if (pcCat) pcCat.innerHTML = usaDoble ? `<span>📦</span> Inventario y Bodega` : `<span>📦</span> Inventario`;
       if (pcCon) pcCon.innerHTML = `<span>✅</span> Auditoría de Stock`;
       if (mobCon) mobCon.innerHTML = `<span>✅</span> Auditoría Stock`;
@@ -1174,7 +990,7 @@
         if (logoPlat) {
           pcHeader.classList.add("has-logo");
           pcLogo.className = "ve-brand-logo-banner";
-          pcLogo.innerHTML = `<img src="${logoPlat}" alt="Logo Plataforma" class="ve-brand-logo-img" />`;
+          pcLogo.innerHTML = `<img src="${escaparHtml(logoPlat)}" alt="Logo Plataforma" class="ve-brand-logo-img" />`;
         } else {
           pcHeader.classList.remove("has-logo");
           pcLogo.className = "ve-brand-badge";
@@ -1187,7 +1003,7 @@
         if (!el) return;
         if (logoPlat) {
           el.className = "ve-mob-logo-slot";
-          el.innerHTML = `<img src="${logoPlat}" alt="Logo Empresa" class="ve-mob-logo-img" />`;
+          el.innerHTML = `<img src="${escaparHtml(logoPlat)}" alt="Logo Empresa" class="ve-mob-logo-img" />`;
         } else {
           el.className = "ve-mob-logo-slot is-fallback";
           el.textContent = iniciales;
@@ -1201,7 +1017,9 @@
       const idValido = TEMAS_GUARDADOS[temaId] ? temaId : obtenerTemaPorDefectoEmpresa();
       temaActivoId = idValido;
       const t = TEMAS_GUARDADOS[idValido];
-      const bgPrimario = t.grad ? `background-color: ${t.p} !important; background-image: ${t.grad} !important;` : `background-color: ${t.p} !important; background-image: none !important;`;
+      const bgPrimario = t.grad
+        ? `background-color: ${t.p} !important; background-image: ${t.grad} !important;`
+        : `background-color: ${t.p} !important; background-image: none !important;`;
       const rootEl = document.documentElement;
       rootEl.style.setProperty("--ve-primario", t.p);
       rootEl.style.setProperty("--ve-acento", t.a);
@@ -1220,48 +1038,18 @@
 
       styleTag.textContent = `
         html, body, .ve-shell, .ve-main-wrap, .ve-content, .ve-mod-host {
-          min-width: 0;
-          max-width: 100%;
-          overflow-x: clip;
+          min-width: 0; max-width: 100%; overflow-x: clip;
         }
-        body, .ve-shell, .ve-main-wrap, .ve-content {
-          background-color: ${t.f};
-        }
-        .ve-sidebar {
-          background-color: #090b0e !important;
-          border-right-color: #090b0e !important;
-        }
-        .ve-nav-btn.active {
-          background-color: ${t.f} !important;
-          color: ${t.p} !important;
-          font-weight: 800 !important;
-        }
-        .ve-nav-btn.active::before {
-          box-shadow: 5px 5px 0 5px ${t.f} !important;
-        }
-        .ve-nav-btn.active::after {
-          box-shadow: 5px -5px 0 5px ${t.f} !important;
-        }
-        .ve-brand-badge, .ve-mob-logo-slot.is-fallback {
-          ${bgPrimario}
-          color: #ffffff !important;
-        }
-        .ve-rate-pill.active-bcv {
-          ${bgPrimario}
-          border-color: ${t.p} !important;
-          color: #ffffff !important;
-        }
-        .ve-mob-btn.active {
-          color: ${t.p} !important;
-          font-weight: 800 !important;
-        }
-        .bg-slate-950 {
-          ${bgPrimario}
-        }
-        .hover\\:bg-slate-800:hover {
-          background-color: ${t.ps} !important;
-          background-image: none !important;
-        }
+        body, .ve-shell, .ve-main-wrap, .ve-content { background-color: ${t.f}; }
+        .ve-sidebar { background-color: #090b0e !important; border-right-color: #090b0e !important; }
+        .ve-nav-btn.active { background-color: ${t.f} !important; color: ${t.p} !important; font-weight: 800 !important; }
+        .ve-nav-btn.active::before { box-shadow: 5px 5px 0 5px ${t.f} !important; }
+        .ve-nav-btn.active::after { box-shadow: 5px -5px 0 5px ${t.f} !important; }
+        .ve-brand-badge, .ve-mob-logo-slot.is-fallback { ${bgPrimario} color: #ffffff !important; }
+        .ve-rate-pill.active-bcv { ${bgPrimario} border-color: ${t.p} !important; color: #ffffff !important; }
+        .ve-mob-btn.active { color: ${t.p} !important; font-weight: 800 !important; }
+        .bg-slate-950 { ${bgPrimario} }
+        .hover\\:bg-slate-800:hover { background-color: ${t.ps} !important; background-image: none !important; }
       `;
       marcarBotonActivo(state.rutaActual);
     }
@@ -1278,9 +1066,7 @@
         if (saldo > 0.01) {
           const baseTs = Number(n.creadoTs || 0);
           const dias = baseTs ? (ahora - baseTs) / 86400000 : 0;
-          if (dias >= 30 || (n.venceTs && ahora > n.venceTs && dias >= 30)) {
-            vencidos++;
-          }
+          if (dias >= 30 || (n.venceTs && ahora > n.venceTs && dias >= 30)) vencidos++;
         }
       }
 
@@ -1328,10 +1114,7 @@
     }
 
     function emitirCambioTasas() {
-      const detail = {
-        ...state.tasas,
-        modoTasaBCV: state.modoTasaBCV
-      };
+      const detail = { ...state.tasas, modoTasaBCV: state.modoTasaBCV };
       window.dispatchEvent(new CustomEvent("ve-tasa-changed", { detail }));
       window.dispatchEvent(new CustomEvent("nexus-ve-tasas-updated", { detail: state.tasas }));
     }
@@ -1394,8 +1177,7 @@
     function marcarBotonActivo(route) {
       const rutaNormalizada = route === "inventario-planta" ? "archivo" : route;
       document.querySelectorAll("[data-route]").forEach((btn) => {
-        const activa = btn.dataset.route === rutaNormalizada;
-        btn.classList.toggle("active", activa);
+        btn.classList.toggle("active", btn.dataset.route === rutaNormalizada);
       });
     }
 
@@ -1414,9 +1196,7 @@
       }
 
       const drawer = document.getElementById("mobDrawer");
-      if (drawer.classList.contains("open")) {
-        drawer.classList.remove("open");
-      }
+      if (drawer.classList.contains("open")) drawer.classList.remove("open");
 
       const rutaAnterior = state.rutaActual;
       if (rutaAnterior === "configuracion-logos" && rutaDestinoReal !== "configuracion-logos") {
@@ -1429,15 +1209,13 @@
       marcarBotonActivo(rutaDestinoReal);
 
       if (pushHistory) {
-        try {
-          history.pushState({ veRoute: rutaDestinoReal }, "", `#${rutaDestinoReal}`);
-        } catch {}
+        try { history.pushState({ veRoute: rutaDestinoReal }, "", `#${rutaDestinoReal}`); } catch {}
       }
 
       const root = document.getElementById("veModuleRoot");
       const host = document.createElement("div");
       host.className = "ve-mod-host";
-      host.innerHTML = `<div class="ve-card text-center py-10 text-slate-500 text-xs font-bold">Cargando ${NOMBRES_RUTAS[rutaDestinoReal] || rutaDestinoReal}...</div>`;
+      host.innerHTML = `<div class="ve-card bg-white text-center py-10 text-slate-500 text-xs font-bold">Cargando ${NOMBRES_RUTAS[rutaDestinoReal] || rutaDestinoReal}...</div>`;
       root.replaceChildren(host);
 
       let mod;
@@ -1447,13 +1225,11 @@
         if (mySeq !== navSeq) return;
         console.error(`Error importando módulo ${rutaDestinoReal}:`, err);
         host.innerHTML = `
-          <div class="ve-card max-w-xl mx-auto text-center space-y-3 py-10">
+          <div class="ve-card bg-white max-w-xl mx-auto text-center space-y-3 py-10">
             <div class="text-xs font-extrabold uppercase tracking-wider text-rose-500">Error de conexión</div>
             <h2 class="text-lg font-extrabold text-slate-900">${NOMBRES_RUTAS[rutaDestinoReal] || rutaDestinoReal}</h2>
             <p class="text-xs text-slate-500">No se pudo descargar el módulo. Verifica tu señal e intenta nuevamente.</p>
-            <button type="button" id="btnReintentarMod" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
-              ↻ Reintentar
-            </button>
+            <button type="button" id="btnReintentarMod" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">↻ Reintentar</button>
           </div>
         `;
         host.querySelector("#btnReintentarMod")?.addEventListener("click", () => abrirModulo(rutaDestinoReal, { pushHistory: false }));
@@ -1463,22 +1239,17 @@
       if (mySeq !== navSeq) return;
 
       try {
-        if (typeof mod.mount === "function") {
-          cleanupModuloActual = await mod.mount(host, state);
-        } else if (typeof mod.default === "function") {
-          cleanupModuloActual = await mod.default(host, state);
-        }
+        if (typeof mod.mount === "function") cleanupModuloActual = await mod.mount(host, state);
+        else if (typeof mod.default === "function") cleanupModuloActual = await mod.default(host, state);
       } catch (err) {
         if (mySeq !== navSeq) return;
         console.error(`Error ejecutando módulo ${rutaDestinoReal}:`, err);
         host.innerHTML = `
-          <div class="ve-card max-w-xl mx-auto text-center space-y-3 py-10">
+          <div class="ve-card bg-white max-w-xl mx-auto text-center space-y-3 py-10">
             <div class="text-xs font-extrabold uppercase tracking-wider text-amber-600">No se pudo sincronizar</div>
             <h2 class="text-lg font-extrabold text-slate-900">${NOMBRES_RUTAS[rutaDestinoReal] || rutaDestinoReal}</h2>
             <p class="text-xs text-slate-500">${escaparHtml(err?.message || "La carga tardó demasiado o hubo un corte de red.")}</p>
-            <button type="button" id="btnReintentarMod" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
-              ↻ Reintentar
-            </button>
+            <button type="button" id="btnReintentarMod" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">↻ Reintentar</button>
           </div>
         `;
         host.querySelector("#btnReintentarMod")?.addEventListener("click", () => abrirModulo(rutaDestinoReal, { pushHistory: false }));
@@ -1503,11 +1274,9 @@
 
       const rutaRaw = e.state?.veRoute;
       const rutaDestino = rutaRaw === "inventario-planta" ? "archivo" : rutaRaw;
-      if (rutaDestino && NOMBRES_RUTAS[rutaDestino]) {
-        abrirModulo(rutaDestino, { pushHistory: false });
-      } else if (state.rutaActual !== "inicio") {
-        abrirModulo("inicio", { pushHistory: false });
-      } else {
+      if (rutaDestino && NOMBRES_RUTAS[rutaDestino]) abrirModulo(rutaDestino, { pushHistory: false });
+      else if (state.rutaActual !== "inicio") abrirModulo("inicio", { pushHistory: false });
+      else {
         try { history.pushState({ veRoute: "inicio" }, "", "#inicio"); } catch {}
       }
     });
@@ -1525,7 +1294,11 @@
       aplicarTemaEmpresa(obtenerTemaPreferidoActual());
       actualizarBotonesInstalarPwa();
 
-      document.getElementById("userLabel").textContent = acceso.sesion.usuario || "Administrador";
+      const nombreUsuario = acceso.sesion.usuario || "Administrador";
+      document.getElementById("userLabel").textContent = nombreUsuario;
+      const avatarEl = document.getElementById("userAvatar");
+      if (avatarEl) avatarEl.textContent = String(nombreUsuario).trim().slice(0, 2).toUpperCase() || "AD";
+
       pintarMarcaEmpresa();
 
       document.querySelectorAll("[data-route]").forEach((btn) => {
@@ -1565,9 +1338,7 @@
       document.getElementById("btnCloseDrawer").addEventListener("click", () => document.getElementById("mobDrawer").classList.remove("open"));
       document.getElementById("mobDrawer").addEventListener("click", (e) => { if (e.target.id === "mobDrawer") e.currentTarget.classList.remove("open"); });
 
-      try {
-        history.replaceState({ veRoute: "inicio" }, "", "#inicio");
-      } catch {}
+      try { history.replaceState({ veRoute: "inicio" }, "", "#inicio"); } catch {}
 
       actualizarRelojCaracas();
       setInterval(actualizarRelojCaracas, 30000);
