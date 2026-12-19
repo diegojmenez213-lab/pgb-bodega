@@ -452,9 +452,8 @@ export async function mount(root, state) {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">4. Facturación y Cobro</h2>
               <div id="segModoVenta" class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
-                <button type="button" data-mv="contado" class="btn-mv px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">Contado</button>
-                ${esModoCalzado ? `<button type="button" data-mv="abono" class="btn-mv px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">Abono</button>` : ""}
-                <button type="button" data-mv="credito" class="btn-mv px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">Crédito</button>
+                <button type="button" data-mv="contado" class="btn-mv px-3 py-1 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">Contado</button>
+                <button type="button" data-mv="credito" class="btn-mv px-3 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">Crédito</button>
               </div>
             </div>
 
@@ -699,8 +698,8 @@ export async function mount(root, state) {
     root.querySelectorAll(".btn-mv").forEach((b) => {
       const act = b.dataset.mv === modoVenta;
       b.className = act
-        ? "btn-mv px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
-        : "btn-mv px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer";
+        ? "btn-mv px-3 py-1 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
+        : "btn-mv px-3 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer";
     });
     root.querySelectorAll(".btn-vtipo").forEach((b) => {
       const act = b.dataset.vtipo === accionExcedente;
@@ -982,12 +981,11 @@ export async function mount(root, state) {
     const descFavor = (cli && saldoFavorDisp > 0.01 && chkSaldoFavorEl.checked) ? Math.min(totalCanal, saldoFavorDisp) : 0;
     const totalNetoCobrarCanal = Math.max(0, redondear2(totalCanal - descFavor));
 
-    const esAbono = esModoCalzado && modoVenta === "abono";
     const esCredito = modoVenta === "credito";
     const pagadoCanal = redondear2(pagos.reduce((acc, p) => acc + parsearNumeroConComa(p.monto), 0));
-    const vueltoCanal = (!esCredito && !esAbono && totalNetoCobrarCanal > 0) ? Math.max(0, redondear2(pagadoCanal - totalNetoCobrarCanal)) : 0;
-    const saldoPendienteCanal = (esCredito || esAbono) ? Math.max(0, redondear2(totalNetoCobrarCanal - pagadoCanal)) : 0;
-    const sobrepagoCanal = (esCredito || esAbono) ? Math.max(0, redondear2(pagadoCanal - totalNetoCobrarCanal)) : 0;
+    const vueltoCanal = (!esCredito && totalNetoCobrarCanal > 0) ? Math.max(0, redondear2(pagadoCanal - totalNetoCobrarCanal)) : 0;
+    const saldoPendienteCanal = esCredito ? Math.max(0, redondear2(totalNetoCobrarCanal - pagadoCanal)) : 0;
+    const sobrepagoCanal = esCredito ? Math.max(0, redondear2(pagadoCanal - totalNetoCobrarCanal)) : 0;
 
     return {
       tasas, subtotalProdCanal, montoEnvioCanal, totalCanal, subtotalProdUsd, montoEnvioUsd, totalUsd, totalBsEquiv,
@@ -1003,10 +1001,9 @@ export async function mount(root, state) {
 
     const mods = carrito.filter((it) => esPrecioModificadoItem(it));
     const esCredito = modoVenta === "credito";
-    const esAbonoPend = esModoCalzado && modoVenta === "abono" && t.saldoPendienteCanal > 0.01;
     const motivos = [];
     if (mods.length > 0) motivos.push(`precio modificado en ${mods.length} ítem(s)`);
-    if (esCredito || esAbonoPend) motivos.push("venta a crédito / saldo pendiente");
+    if (esCredito) motivos.push("venta a crédito");
 
     if (motivos.length) {
       avisoTxt.textContent = `Al emitir pedirá PIN de dueño (${motivos.join(" y ")}).`;
@@ -1024,9 +1021,8 @@ export async function mount(root, state) {
     const fmtC = (val) => (esBs ? fmtBs(val) : `${sim}${formatearMilesComa(val)}`);
 
     const esCredito = modoVenta === "credito";
-    const esAbono = esModoCalzado && modoVenta === "abono";
     root.querySelector("#bloqueCreditoPos").classList.toggle("hidden", !esCredito);
-    root.querySelector("#bloqueVueltoPos").classList.toggle("hidden", esCredito || esAbono || t.vueltoCanal <= 0.01);
+    root.querySelector("#bloqueVueltoPos").classList.toggle("hidden", esCredito || t.vueltoCanal <= 0.01);
 
     const hayEnvio = envioActivo && modalidadEnvio === "prepagado" && t.montoEnvioCanal > 0;
     root.querySelector("#filaSubProdPos").classList.toggle("hidden", !hayEnvio);
@@ -1082,9 +1078,6 @@ export async function mount(root, state) {
       const etqMon = monedaCredito === "EUR_BCV" ? "EUR BCV" : (monedaCredito === "USD_BCV" ? "USD BCV" : "USDT");
       restEl.textContent = `Saldo pendiente a crédito (${diasCredito}d): ${formatearMilesComa(saldoEnMonCred)} ${etqMon}`;
       root.querySelector("#txtResumenCreditoPos").textContent = `Abono inicial: ${fmtC(t.pagadoCanal)} • Pendiente: ${formatearMilesComa(saldoEnMonCred)} ${etqMon}`;
-      vueltoEl.classList.add("hidden");
-    } else if (esAbono) {
-      restEl.textContent = t.saldoPendienteCanal > 0.01 ? `Saldo pendiente por abonar: ${fmtC(t.saldoPendienteCanal)}` : "Nota cubierta al 100%";
       vueltoEl.classList.add("hidden");
     } else {
       const faltante = Math.max(0, redondear2(t.totalNetoCobrarCanal - t.pagadoCanal));
@@ -1322,7 +1315,8 @@ export async function mount(root, state) {
     } else {
       carrito.push({ prod, cantidad: 1, precioManual: null });
     }
-    // No se limpia busqEl ni se retrae #resultadosBusqueda para seguir agregando tallas/ítems
+    busqEl.value = "";
+    renderResultados();
     renderCarrito();
   }
 
@@ -1401,7 +1395,7 @@ export async function mount(root, state) {
   root.querySelector("#segModoVenta").addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-mv");
     if (!btn) return;
-    modoVenta = btn.dataset.mv || "contado";
+    modoVenta = btn.dataset.mv === "credito" ? "credito" : "contado";
     sincronizarBotonesModoYVuelto();
     actualizarTotales();
   });
@@ -1504,7 +1498,6 @@ export async function mount(root, state) {
     const sim = simCanalActual();
     const fmtC = (val) => (esBs ? fmtBs(val) : `${sim}${formatearMilesComa(val)}`);
     const esCredito = modoVenta === "credito";
-    const esAbono = esModoCalzado && modoVenta === "abono";
     const envioObj = construirObjetoEnvio(tasas);
     const ahoraTs = Date.now();
 
@@ -1565,25 +1558,24 @@ export async function mount(root, state) {
       });
     }
 
-    const hayVueltoEnBs = !esCredito && !esAbono && t.vueltoCanal > 0.01 && accionExcedente !== "Saldo a favor" && esMetodoBs(metodoVuelto);
+    const hayVueltoEnBs = !esCredito && t.vueltoCanal > 0.01 && accionExcedente !== "Saldo a favor" && esMetodoBs(metodoVuelto);
     const errTasa = validarTasasDisponiblesParaOperacion(tasas, pagosConstruidos, envioObj, hayVueltoEnBs);
     if (errTasa) return alert(errTasa);
 
-    if (!esCredito && !esAbono && t.pagadoCanal + 0.009 < t.totalNetoCobrarCanal) {
+    if (!esCredito && t.pagadoCanal + 0.009 < t.totalNetoCobrarCanal) {
       return alert(`El monto pagado (${fmtC(t.pagadoCanal)}) es menor al total a cobrar (${fmtC(t.totalNetoCobrarCanal)}).`);
     }
-    if (esAbono && t.pagadoCanal <= 0.009) return alert("Ingresa el monto del abono inicial.");
 
     const cliDoc = normalizarDocumentoCliente(cliDocEl.value);
     const cliNombre = cliNomEl.value.trim() || "Consumidor Final";
     const esCliReal = Boolean(cliDoc && cliDoc !== "V-00000000");
 
-    if ((esCredito || esAbono) && t.saldoPendienteCanal > 0.01 && !esCliReal) return alert("Para emitir una venta a Crédito o con saldo pendiente debes ingresar la Cédula o RIF del cliente.");
-    if (!esCredito && !esAbono && t.vueltoCanal > 0.01 && accionExcedente === "Saldo a favor" && !esCliReal) return alert("Para dejar el excedente como Saldo a Favor debes ingresar la Cédula o RIF del cliente.");
+    if (esCredito && t.saldoPendienteCanal > 0.01 && !esCliReal) return alert("Para emitir una venta a Crédito debes ingresar la Cédula o RIF del cliente.");
+    if (!esCredito && t.vueltoCanal > 0.01 && accionExcedente === "Saldo a favor" && !esCliReal) return alert("Para dejar el excedente como Saldo a Favor debes ingresar la Cédula o RIF del cliente.");
 
     const itemsPrecioMod = carrito.filter((it) => esPrecioModificadoItem(it));
     const requierePinPrecio = itemsPrecioMod.length > 0;
-    const requierePinCredito = Boolean(esCredito || (esAbono && t.saldoPendienteCanal > 0.01));
+    const requierePinCredito = Boolean(esCredito);
     let firmanteAuth = null;
 
     if (requierePinPrecio || requierePinCredito) {
@@ -1651,7 +1643,7 @@ export async function mount(root, state) {
         let saldoFavorFinal = descFavorUsd > 0.01 ? Math.max(0, redondear2(saldoFavorPrev - descFavorUsd)) : saldoFavorPrev;
 
         let vueltoEntregadoCanal = 0, vueltoEntregadoUsd = 0, vueltoEntregadoBs = 0, sobrepagoCanal = 0, sobrepagoUsd = 0;
-        if (!esCredito && !esAbono && t.vueltoCanal > 0.01) {
+        if (!esCredito && t.vueltoCanal > 0.01) {
           if (accionExcedente === "Saldo a favor" && esCliReal) {
             sobrepagoCanal = t.vueltoCanal; sobrepagoUsd = convertirCanalAUsdBase(t.vueltoCanal, tasas);
             saldoFavorFinal = redondear2(saldoFavorFinal + sobrepagoUsd);
@@ -1660,7 +1652,7 @@ export async function mount(root, state) {
             vueltoEntregadoBs = esMetodoBs(metodoVuelto) ? convertirCanalABs(t.vueltoCanal, tasas) : 0;
           }
         }
-        if ((esCredito || esAbono) && t.sobrepagoCanal > 0.01) {
+        if (esCredito && t.sobrepagoCanal > 0.01) {
           sobrepagoCanal = t.sobrepagoCanal; sobrepagoUsd = convertirCanalAUsdBase(t.sobrepagoCanal, tasas);
           if (esCliReal) saldoFavorFinal = redondear2(saldoFavorFinal + sobrepagoUsd);
         }
@@ -1669,7 +1661,7 @@ export async function mount(root, state) {
 
         const diasCred = esCredito ? diasCredito : 0;
         const monCred = esCredito ? monedaCredito : "USDT";
-        const saldoPendCanal = (esCredito || esAbono) ? t.saldoPendienteCanal : 0;
+        const saldoPendCanal = esCredito ? t.saldoPendienteCanal : 0;
         const saldoPendEnMonCred = saldoPendCanal > 0.01 ? convertirSaldoAUsdt(saldoPendCanal, monCred, tasas) : 0;
 
         const notaId = `NE-${folioStr}`;
@@ -1710,9 +1702,9 @@ export async function mount(root, state) {
           vueltoEntregadoCanal: redondear2(vueltoEntregadoCanal), vueltoEntregadoUsd: redondear2(vueltoEntregadoUsd), vueltoEntregadoBs: redondear2(vueltoEntregadoBs),
           metodoVuelto: vueltoEntregadoCanal > 0.01 ? metodoVuelto : "",
           sobrepagoCanal: redondear2(sobrepagoCanal), sobrepagoUsd: redondear2(sobrepagoUsd),
-          esCredito: Boolean(esCredito || (esAbono && saldoPendCanal > 0.01)), diasCredito: diasCred, monedaCredito: monCred,
+          esCredito: Boolean(esCredito), diasCredito: diasCred, monedaCredito: monCred,
           saldoPendienteCanal: redondear2(saldoPendCanal), saldoPendienteUsd: redondear2(saldoPendEnMonCred),
-          venceTs: (esCredito || esAbono) && saldoPendCanal > 0.01 ? ahoraTs + Math.max(1, diasCred || 15) * 86400000 : null,
+          venceTs: esCredito && saldoPendCanal > 0.01 ? ahoraTs + Math.max(1, diasCred || 15) * 86400000 : null,
           abonos: [], envio: envioObj, anulada: false, tuvoPrecioModificado: requierePinPrecio,
           autorizadoPorPin: Boolean(firmanteAuth && !firmanteAuth.sinPinConfigurado),
           firmanteId: firmanteAuth?.id || "", firmanteNombre: firmanteAuth?.nombre || "", firmanteRol: firmanteAuth?.rol || "", firmanteColor: firmanteAuth?.color || "",
