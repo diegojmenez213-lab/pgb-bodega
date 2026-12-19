@@ -50,6 +50,7 @@ const CATEGORIAS_AUDITORIA = [
   { id: "inventario", label: "📦 Inventario" },
   { id: "ventas", label: "🧾 Ventas / Anulaciones" },
   { id: "caja", label: "🔒 Caja / USDT" },
+  { id: "clientes", label: "👤 Clientes" },
   { id: "seguridad", label: "🔐 Seguridad" }
 ];
 
@@ -106,6 +107,12 @@ function normalizarTextoComparacion(str = "") {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s+/g, " ");
+}
+
+function coincideBusqueda(texto = "", terminos = []) {
+  if (!terminos.length) return true;
+  const norm = normalizarTextoComparacion(texto);
+  return terminos.every((t) => norm.includes(t));
 }
 
 function construirClaveVariantePrecio(item = {}) {
@@ -170,6 +177,7 @@ function simboloMonedaDeuda(mon = "USDT") {
 }
 
 function simboloCanalNota(n) {
+  if (n?.tarifaVentaModo === "BS") return "Bs. ";
   return n?.tarifaVentaModo === "EUR" ? "€" : "$";
 }
 
@@ -236,7 +244,7 @@ function formatearTextoEnInputConComa(inputEl) {
   }
 
   const enteraNum = parseInt(raw || "0", 10) || 0;
-  const texto = String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const texto = raw ? String(enteraNum).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "";
   inputEl.value = texto;
   return { valor: enteraNum, tieneComa: false, texto };
 }
@@ -328,6 +336,7 @@ function badgeCategoriaAuditoria(cat = "") {
   if (c === "inventario") return `<span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-950">INVENTARIO</span>`;
   if (c === "ventas") return `<span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-900">VENTAS</span>`;
   if (c === "caja") return `<span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-950">CAJA / USDT</span>`;
+  if (c === "clientes") return `<span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">CLIENTES</span>`;
   if (c === "seguridad") return `<span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-900">SEGURIDAD</span>`;
   return `<span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${escaparHtml((cat || "GENERAL").toUpperCase())}</span>`;
 }
@@ -359,7 +368,7 @@ export async function mount(root, state) {
           <h1 class="text-lg font-extrabold text-slate-900">Archivo Histórico y Bitácora</h1>
           <p class="text-xs text-slate-500">Ventas, cotizaciones vigentes (3 días), cierres con compras USDT, gastos y auditoría firmada por PIN.</p>
         </div>
-        <button id="btnRecargarArchivo" type="button" class="px-3 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">
+        <button id="btnRecargarArchivo" type="button" class="px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
           ↻ Sincronizar
         </button>
       </div>
@@ -384,9 +393,12 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <div class="ve-card p-3 space-y-2.5">
+      <div class="ve-card p-3 bg-white space-y-2.5">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-          <input id="busqArchivo" type="text" placeholder="Buscar folio, cliente, producto, firmante, ref., guía o concepto..." class="sm:col-span-4 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+          <div class="sm:col-span-4 flex items-center gap-1.5">
+            <input id="busqArchivo" type="text" autocomplete="off" placeholder="Buscar folio, cliente, producto, firmante, ref., guía..." class="flex-1 min-w-0 bg-slate-50 border border-slate-300 focus:bg-white rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+            <button type="button" id="btnLimpiarBusqArchivo" class="hidden px-2 py-2 rounded-xl text-[11px] font-extrabold text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0">✕</button>
+          </div>
 
           <div id="wrapRangoDesde" class="sm:col-span-3 relative">
             <button type="button" id="btnToggleDesde" class="w-full bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl px-3 py-2 text-xs font-extrabold text-slate-900 flex items-center justify-between gap-1.5 cursor-pointer">
@@ -490,14 +502,14 @@ export async function mount(root, state) {
           </button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-white border border-sky-200">
-          <div>
-            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cédula / RIF del Cliente</label>
-            <input id="editCliDoc" type="text" placeholder="V-12345678" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
-          </div>
-          <div>
+        <div class="grid grid-cols-12 gap-2 p-2.5 rounded-xl bg-white border border-sky-200">
+          <div class="col-span-7">
             <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Nombre / Razón Social</label>
             <input id="editCliNom" type="text" placeholder="Nombre del cliente" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold outline-none focus:border-slate-950" />
+          </div>
+          <div class="col-span-5">
+            <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cédula / RIF</label>
+            <input id="editCliDoc" type="text" placeholder="V-12345678" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
           </div>
         </div>
 
@@ -562,11 +574,11 @@ export async function mount(root, state) {
       </div>
 
       <div id="contenidoArchivo" class="space-y-3">
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando archivo histórico...</div>
+        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">Cargando archivo histórico...</div>
       </div>
     </div>
 
-    <!-- Modal Cambio de Talla / Producto o Devolución en Notas Cerradas -->
+    <!-- Modal Cambio de Producto / Variante o Devolución en Notas Cerradas -->
     <div id="modalCambioDevolucion" class="hidden fixed inset-0 z-[76] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -580,7 +592,7 @@ export async function mount(root, state) {
         <div class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
           <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
             <button type="button" id="btnModoCambioProd" class="py-2 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer">
-              ⇄ Cambio de Talla / Producto
+              ⇄ Cambio de Producto / Variante
             </button>
             <button type="button" id="btnModoDevolucionProd" class="py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer">
               ↩ Devolución
@@ -600,10 +612,10 @@ export async function mount(root, state) {
 
           <div id="bloqueProdReemplazo" class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <label class="text-[10px] font-extrabold uppercase text-slate-600">2. Nuevo producto / talla que se lleva el cliente</label>
+              <label class="text-[10px] font-extrabold uppercase text-slate-600">2. Nuevo producto / variante que se lleva el cliente</label>
               <span id="lblStockReemplazoHint" class="text-[10px] font-bold text-slate-400">Solo con stock &gt; 0</span>
             </div>
-            <input id="busqProdReemplazo" type="text" placeholder="Buscar modelo, talla, color o código..." class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
+            <input id="busqProdReemplazo" type="text" placeholder="Buscar por código, descripción, marca, medida o color..." class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:border-slate-950" />
             <div id="listaProdReemplazo" class="space-y-1 max-h-40 overflow-y-auto"></div>
             <div id="prodReemplazoSeleccionado" class="hidden p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-2">
               <div id="txtProdReemplazoSel" class="min-w-0 flex-1 font-bold text-emerald-950"></div>
@@ -655,7 +667,7 @@ export async function mount(root, state) {
 
           <div>
             <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Motivo / Nota interna</label>
-            <input id="inpMotivoCambioDev" type="text" placeholder="Ej: Cambio de talla 38 por 39" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
+            <input id="inpMotivoCambioDev" type="text" placeholder="Ej: Cambio de variante o devolución por defecto" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
           </div>
 
           <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -848,6 +860,7 @@ export async function mount(root, state) {
   let auditoria = [];
   const nubeCargada = { notasEntrega: false, gastosCaja: false, cierresCaja: false };
   let cargandoNube = false;
+  let cargandoDatos = false;
 
   let notaEnEdicion = null;
   let itemsEdicion = [];
@@ -861,8 +874,8 @@ export async function mount(root, state) {
   let envEstadoDraft = "por_despachar";
   let notaCapturesActiva = null;
   const cacheComprobantes = new Map();
+  const procesandoIds = new Set();
 
-  // Estado del Modal Cambio / Devolución
   let notaCambioActiva = null;
   let modoCambioDev = "cambio";
   let prodReemplazoSel = null;
@@ -870,6 +883,7 @@ export async function mount(root, state) {
 
   const contEl = root.querySelector("#contenidoArchivo");
   const busqEl = root.querySelector("#busqArchivo");
+  const btnLimpiarBusqEl = root.querySelector("#btnLimpiarBusqArchivo");
   const popoverDesde = root.querySelector("#popoverRangoDesde");
   const popoverHasta = root.querySelector("#popoverRangoHasta");
   const modalCambioDev = root.querySelector("#modalCambioDevolucion");
@@ -1184,7 +1198,7 @@ export async function mount(root, state) {
     if (!e.target.closest("#wrapModalEnvAgencia")) root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
   });
 
-  /* ===== MODAL CAMBIO DE TALLA / PRODUCTO O DEVOLUCIÓN ===== */
+  /* ===== MODAL CAMBIO DE PRODUCTO / VARIANTE O DEVOLUCIÓN ===== */
   const selItemDevEl = root.querySelector("#selItemDevolver");
   const inpCantDevEl = root.querySelector("#inpCantDevolver");
   const busqReempEl = root.querySelector("#busqProdReemplazo");
@@ -1237,27 +1251,28 @@ export async function mount(root, state) {
     const selInfo = obtenerItemDevueltoActual();
     const pidActual = selInfo?.it?.prodId || selInfo?.it?.id || "";
     const q = normalizarTextoComparacion(busqReempEl.value);
+    const terminos = q ? q.split(/\s+/).filter(Boolean) : [];
     const modeloOrig = normalizarTextoComparacion(selInfo?.it?.descripcion || "");
 
     const candidatos = catalogo
       .filter((p) => {
         if (p.id === pidActual) return false;
         if (Number(p.stockAlmacen || 0) <= 0) return false;
-        if (!q) {
+        if (!terminos.length) {
           if (modeloOrig) {
             return normalizarTextoComparacion(p.descripcion || "").includes(modeloOrig);
           }
           return true;
         }
-        const txt = normalizarTextoComparacion(
-          `${p.codigo || ""} ${p.descripcion || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.marca || ""}`
+        return coincideBusqueda(
+          `${p.codigo || ""} ${p.descripcion || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.marca || ""}`,
+          terminos
         );
-        return txt.includes(q);
       })
       .slice(0, 15);
 
     if (!candidatos.length) {
-      listaReempEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2">${q ? "Sin productos disponibles con esa búsqueda." : "Escribe arriba para buscar otro modelo o talla con stock."}</div>`;
+      listaReempEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2">${q ? "Sin productos disponibles con esa búsqueda." : "Escribe arriba para buscar otro modelo o variante con stock."}</div>`;
       return;
     }
 
@@ -1272,7 +1287,7 @@ export async function mount(root, state) {
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-[11px] font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
-              ${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
+              ${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">${escaparHtml(p.talla)}</span>` : ""}
               ${p.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
               <span class="text-[10px] font-bold text-emerald-700">Stock: ${Number(p.stockAlmacen || 0)}</span>
             </div>
@@ -1308,7 +1323,7 @@ export async function mount(root, state) {
 
     inpCantDevEl.max = String(selInfo.disp);
     const cant = Math.max(1, Math.min(selInfo.disp, parseInt(inpCantDevEl.value, 10) || 1));
-    const valorDevuelto = redondear2(cant * Number(selInfo.it.precioUsd || 0));
+    const valorDevuelto = redondear2(cant * Number(selInfo.it.precioCanal ?? selInfo.it.precioUsd ?? 0));
 
     let valorNuevo = 0;
     let diff = redondear2(-valorDevuelto);
@@ -1321,7 +1336,7 @@ export async function mount(root, state) {
             <span>Devuelve (${cant} und):</span>
             <span class="font-mono-ve font-bold">${sim}${formatearMilesComa(valorDevuelto)}</span>
           </div>
-          <div class="text-[11px] font-bold text-amber-300">Selecciona arriba la nueva talla o producto de reemplazo.</div>
+          <div class="text-[11px] font-bold text-amber-300">Selecciona arriba el nuevo producto o variante de reemplazo.</div>
         `;
         bloqueCobro.classList.add("hidden");
         bloqueReemb.classList.add("hidden");
@@ -1330,7 +1345,7 @@ export async function mount(root, state) {
       }
 
       boxReempSelEl.classList.remove("hidden");
-      const varTxt = [prodReemplazoSel.talla ? `T${prodReemplazoSel.talla}` : "", prodReemplazoSel.colorProducto || ""].filter(Boolean).join(" • ");
+      const varTxt = [prodReemplazoSel.talla || "", prodReemplazoSel.colorProducto || ""].filter(Boolean).join(" • ");
       root.querySelector("#txtProdReemplazoSel").textContent =
         `${prodReemplazoSel.codigo || prodReemplazoSel.id} — ${prodReemplazoSel.descripcion || ""}${varTxt ? ` (${varTxt})` : ""}`;
 
@@ -1417,11 +1432,12 @@ export async function mount(root, state) {
     const opciones = items
       .map((it, idx) => {
         const disp = Math.max(0, Number(it.cantidad || 0) - (yaDevMap.get(idx) || 0));
-        const varTxt = [it.talla ? `T${it.talla}` : "", it.colorProducto || ""].filter(Boolean).join(" ");
+        const varTxt = [it.talla || "", it.colorProducto || ""].filter(Boolean).join(" • ");
+        const pShow = Number(it.precioCanal ?? it.precioUsd ?? 0);
         return {
           idx,
           disp,
-          label: `${it.codigo || it.id} — ${it.descripcion || ""}${varTxt ? ` (${varTxt})` : ""} [Disp: ${disp}/${it.cantidad} • ${simboloCanalNota(nota)}${formatearMilesComa(it.precioUsd)}]`
+          label: `${it.codigo || it.id} — ${it.descripcion || ""}${varTxt ? ` (${varTxt})` : ""} [Disp: ${disp}/${it.cantidad} • ${simboloCanalNota(nota)}${formatearMilesComa(pShow)}]`
         };
       })
       .filter((x) => x.disp > 0);
@@ -1495,7 +1511,8 @@ export async function mount(root, state) {
     const selInfo = obtenerItemDevueltoActual();
     const pSug = precioSugeridoReemplazo(p, notaCambioActiva);
     const mismoModelo = selInfo && normalizarTextoComparacion(p.descripcion || "") === normalizarTextoComparacion(selInfo.it.descripcion || "");
-    const precioInit = mismoModelo && Number(selInfo.it.precioUsd || 0) > 0 ? Number(selInfo.it.precioUsd) : pSug;
+    const pOrig = Number(selInfo?.it?.precioCanal ?? selInfo?.it?.precioUsd ?? 0);
+    const precioInit = mismoModelo && pOrig > 0 ? pOrig : pSug;
     inpPrecioReempEl.value = formatearMilesComa(precioInit);
     renderListaReemplazos();
     actualizarResumenCambioDev();
@@ -1508,7 +1525,7 @@ export async function mount(root, state) {
 
     const cant = Math.max(1, Math.min(selInfo.disp, parseInt(inpCantDevEl.value, 10) || 1));
     if (modoCambioDev === "cambio") {
-      if (!prodReemplazoSel) return alert("Selecciona la nueva talla o producto de reemplazo.");
+      if (!prodReemplazoSel) return alert("Selecciona el nuevo producto o variante de reemplazo.");
       if (Number(prodReemplazoSel.stockAlmacen || 0) < cant) {
         return alert(`Stock insuficiente para el reemplazo (disponible: ${Number(prodReemplazoSel.stockAlmacen || 0)}).`);
       }
@@ -1517,7 +1534,7 @@ export async function mount(root, state) {
     const tasas = obtenerTasasActivasArchivo(state);
     const canal = notaCambioActiva.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV");
     const sim = simboloCanalNota(notaCambioActiva);
-    const valorDevuelto = redondear2(cant * Number(selInfo.it.precioUsd || 0));
+    const valorDevuelto = redondear2(cant * Number(selInfo.it.precioCanal ?? selInfo.it.precioUsd ?? 0));
     const precioNuevoUnit = modoCambioDev === "cambio" ? Math.max(0, parsearNumeroConComa(inpPrecioReempEl.value)) : 0;
     const valorNuevo = modoCambioDev === "cambio" ? redondear2(cant * precioNuevoUnit) : 0;
     const diff = redondear2(valorNuevo - valorDevuelto);
@@ -1545,7 +1562,7 @@ export async function mount(root, state) {
     }
 
     const motivo = root.querySelector("#inpMotivoCambioDev").value.trim() ||
-      (modoCambioDev === "cambio" ? "Cambio de talla / producto" : "Devolución de producto");
+      (modoCambioDev === "cambio" ? "Cambio de producto / variante" : "Devolución de producto");
 
     const auth = await solicitarAutorizacionPin(state, {
       modulo: "archivo",
@@ -1729,7 +1746,7 @@ export async function mount(root, state) {
             descripcion: itTx.descripcion || "",
             talla: itTx.talla || "",
             colorProducto: itTx.colorProducto || "",
-            precioUnit: Number(itTx.precioUsd || 0),
+            precioUnit: Number(itTx.precioCanal ?? itTx.precioUsd ?? 0),
             subtotal: valorDevuelto
           },
           reemplazo: prodReemplazoSel ? {
@@ -1754,9 +1771,9 @@ export async function mount(root, state) {
         });
       });
 
-      const varDevTxt = [selInfo.it.talla ? `T${selInfo.it.talla}` : "", selInfo.it.colorProducto || ""].filter(Boolean).join(" ");
+      const varDevTxt = [selInfo.it.talla || "", selInfo.it.colorProducto || ""].filter(Boolean).join(" • ");
       const varNewTxt = prodReemplazoSel
-        ? [prodReemplazoSel.talla ? `T${prodReemplazoSel.talla}` : "", prodReemplazoSel.colorProducto || ""].filter(Boolean).join(" ")
+        ? [prodReemplazoSel.talla || "", prodReemplazoSel.colorProducto || ""].filter(Boolean).join(" • ")
         : "";
       const cambiosAud = [
         {
@@ -1815,10 +1832,12 @@ export async function mount(root, state) {
     const pagos = Array.isArray(n.pagos) ? n.pagos : [];
     const cambios = Array.isArray(n.cambiosDevoluciones) ? n.cambiosDevoluciones : [];
     const env = n.envio || null;
-    const montoEnvio = Number(env?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0);
-    const descFavor = Number(n.saldoFavorAplicadoUsd || 0);
-    const vuelto = Number(n.vueltoEntregadoUsd || 0);
-    const sobrepago = Number(n.sobrepagoUsd || 0);
+    const montoEnvio = Number(env?.montoEnvioCanal ?? env?.montoEnvioUsd ?? n.montoEnvioCanal ?? n.montoEnvioUsd ?? 0);
+    const descFavor = Number(n.saldoFavorAplicadoCanal ?? n.saldoFavorAplicadoUsd ?? 0);
+    const vuelto = Number(n.vueltoEntregadoCanal ?? n.vueltoEntregadoUsd ?? 0);
+    const vueltoBs = Number(n.vueltoEntregadoBs || 0);
+    const sobrepago = Number(n.sobrepagoCanal ?? n.sobrepagoUsd ?? 0);
+    const totalNota = Number(n.totalCanal ?? n.totalUsd ?? 0);
     const sim = simboloCanalNota(n);
     const estFirm = obtenerEstiloColorFirmante(n.firmanteColor || "slate");
 
@@ -1827,7 +1846,7 @@ export async function mount(root, state) {
     const itemsHtml = items.length
       ? items.map((it) => {
           const cant = Number(it.cantidad || 1);
-          const prec = Number(it.precioUsd || 0);
+          const prec = Number(it.precioCanal ?? it.precioUsd ?? 0);
           const pLista = Number(it.precioListaCanal || 0);
           const modPrecio = Boolean(it.precioModificado && pLista > 0 && Math.abs(pLista - prec) > 0.005);
           return `
@@ -1835,7 +1854,7 @@ export async function mount(root, state) {
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="font-mono-ve font-extrabold text-slate-900">${escaparHtml(it.codigo || it.id || "")}</span>
-                  ${it.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(it.talla)}</span>` : ""}
+                  ${it.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">${escaparHtml(it.talla)}</span>` : ""}
                   ${it.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(it.colorProducto)}</span>` : ""}
                   ${modPrecio ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-950">Lista ${sim}${formatearMilesComa(pLista)} → ${sim}${formatearMilesComa(prec)}</span>` : ""}
                 </div>
@@ -1852,7 +1871,7 @@ export async function mount(root, state) {
 
     const pagosHtml = pagos.length
       ? pagos.map((p) => {
-          const mUsd = Number(p.montoUsd || 0);
+          const mUsd = Number(p.montoCanal ?? p.montoUsd ?? 0);
           const mBs = Number(p.montoBs || 0);
           const usdtCob = Number(p.usdtAlCobro || 0);
           const esBs = esMetodoBs(p.metodo);
@@ -1876,19 +1895,23 @@ export async function mount(root, state) {
         <div class="space-y-1.5">
           <div class="text-[10px] font-extrabold uppercase tracking-wider text-violet-700">Cambios y Devoluciones (${cambios.length})</div>
           <div class="space-y-1.5">
-            ${cambios.map((c) => `
-              <div class="p-2.5 rounded-xl bg-violet-50/80 border border-violet-200 space-y-1 text-[11px]">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-extrabold text-violet-950">${c.tipo === "cambio" ? "⇄ CAMBIO" : "↩ DEVOLUCIÓN"} (${c.cantidad} und)${c.usuario ? ` • ${escaparHtml(c.usuario)}` : ""}</span>
-                  <span class="font-mono-ve text-[10px] text-slate-500">${escaparHtml(c.fechaHoraTxt || c.fechaIso || "")}</span>
+            ${cambios.map((c) => {
+              const varDev = [c.devuelto?.talla || "", c.devuelto?.colorProducto || ""].filter(Boolean).join(" • ");
+              const varNew = [c.reemplazo?.talla || "", c.reemplazo?.colorProducto || ""].filter(Boolean).join(" • ");
+              return `
+                <div class="p-2.5 rounded-xl bg-violet-50/80 border border-violet-200 space-y-1 text-[11px]">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-extrabold text-violet-950">${c.tipo === "cambio" ? "⇄ CAMBIO" : "↩ DEVOLUCIÓN"} (${c.cantidad} und)${c.usuario ? ` • ${escaparHtml(c.usuario)}` : ""}</span>
+                    <span class="font-mono-ve text-[10px] text-slate-500">${escaparHtml(c.fechaHoraTxt || c.fechaIso || "")}</span>
+                  </div>
+                  <div class="text-slate-700">
+                    <strong>Devuelto:</strong> ${escaparHtml(c.devuelto?.codigo || "")} ${escaparHtml(c.devuelto?.descripcion || "")}${varDev ? ` (${escaparHtml(varDev)})` : ""}
+                    ${c.reemplazo ? `<br/><strong>Reemplazo:</strong> ${escaparHtml(c.reemplazo.codigo || "")} ${escaparHtml(c.reemplazo.descripcion || "")}${varNew ? ` (${escaparHtml(varNew)})` : ""}` : ""}
+                  </div>
+                  <div class="font-mono-ve font-bold text-violet-900">${escaparHtml(c.resolucionFinanciera || "")}${c.motivo ? ` • ${escaparHtml(c.motivo)}` : ""}</div>
                 </div>
-                <div class="text-slate-700">
-                  <strong>Devuelto:</strong> ${escaparHtml(c.devuelto?.codigo || "")} ${escaparHtml(c.devuelto?.descripcion || "")}${c.devuelto?.talla ? ` (T${escaparHtml(c.devuelto.talla)})` : ""}
-                  ${c.reemplazo ? `<br/><strong>Reemplazo:</strong> ${escaparHtml(c.reemplazo.codigo || "")} ${escaparHtml(c.reemplazo.descripcion || "")}${c.reemplazo.talla ? ` (T${escaparHtml(c.reemplazo.talla)})` : ""}` : ""}
-                </div>
-                <div class="font-mono-ve font-bold text-violet-900">${escaparHtml(c.resolucionFinanciera || "")}${c.motivo ? ` • ${escaparHtml(c.motivo)}` : ""}</div>
-              </div>
-            `).join("")}
+              `;
+            }).join("")}
           </div>
         </div>
       `
@@ -1906,7 +1929,7 @@ export async function mount(root, state) {
         </div>
         <div class="text-right">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Nota</div>
-          <div class="font-mono-ve text-base font-extrabold text-slate-950">${sim}${formatearMilesComa(n.totalUsd)}</div>
+          <div class="font-mono-ve text-base font-extrabold text-slate-950">${sim}${formatearMilesComa(totalNota)}</div>
         </div>
       </div>
 
@@ -1926,7 +1949,7 @@ export async function mount(root, state) {
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-[11px] font-mono-ve font-bold">
           ${montoEnvio > 0 ? `<div class="flex justify-between text-sky-900"><span>Envío / Delivery (${escaparHtml(env?.agencia || "Envío")}):</span><span>+${sim}${formatearMilesComa(montoEnvio)}</span></div>` : ""}
           ${descFavor > 0 ? `<div class="flex justify-between text-emerald-800"><span>Saldo a favor aplicado:</span><span>-${sim}${formatearMilesComa(descFavor)}</span></div>` : ""}
-          ${vuelto > 0 ? `<div class="flex justify-between text-sky-800"><span>Vuelto entregado:</span><span>${sim}${formatearMilesComa(vuelto)}</span></div>` : ""}
+          ${vuelto > 0 ? `<div class="flex justify-between text-sky-800"><span>Vuelto entregado${n.metodoVuelto ? ` (${escaparHtml(n.metodoVuelto)})` : ""}:</span><span>${sim}${formatearMilesComa(vuelto)}${vueltoBs > 0 ? ` (Bs. ${formatearMilesComa(vueltoBs)})` : ""}</span></div>` : ""}
           ${sobrepago > 0 ? `<div class="flex justify-between text-emerald-800"><span>Sobrepago a favor${n.sobrepagoMetodo ? ` (${escaparHtml(n.sobrepagoMetodo)})` : ""}:</span><span>+${sim}${formatearMilesComa(sobrepago)}</span></div>` : ""}
           ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01 ? `<div class="flex justify-between text-amber-900"><span>Pendiente a crédito (${escaparHtml(labelMonedaDeuda(n.monedaCredito))}):</span><span>${simboloMonedaDeuda(n.monedaCredito)}${formatearMilesComa(n.saldoPendienteUsd)}</span></div>` : ""}
         </div>
@@ -1990,7 +2013,7 @@ export async function mount(root, state) {
 
   function clasificarEstadoCaptureNota(n) {
     const pagos = Array.isArray(n?.pagos) ? n.pagos : [];
-    const totalPagado = pagos.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0);
+    const totalPagado = pagos.reduce((acc, p) => acc + Number(p.montoCanal ?? p.montoUsd ?? 0), 0);
     const saldoPend = Number(n?.saldoPendienteUsd || 0);
     const conCap = pagos.filter((p) => Boolean(p.comprobanteId || p.tieneCapture)).length;
 
@@ -2020,13 +2043,13 @@ export async function mount(root, state) {
     const subtotalProdUsd = redondear2(
       itemsEdicion.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.precioUsd || 0), 0)
     );
-    const cargoEnvioFijo = redondear2(Number(notaEnEdicion?.montoEnvioUsd || 0));
+    const cargoEnvioFijo = redondear2(Number(notaEnEdicion?.montoEnvioCanal ?? notaEnEdicion?.montoEnvioUsd ?? 0));
     const totalUsd = redondear2(subtotalProdUsd + cargoEnvioFijo);
     const docAnterior = normalizarIdVE(notaEnEdicion?.cliente?.documento || "");
     const docCli = normalizarIdVE(root.querySelector("#editCliDoc")?.value || notaEnEdicion?.cliente?.documento || "");
     const esClienteReal = Boolean(docCli && docCli !== "V-00000000");
     const mismoCliente = Boolean(esClienteReal && docCli === docAnterior);
-    const descFavorPrevio = redondear2(Number(notaEnEdicion?.saldoFavorAplicadoUsd || 0));
+    const descFavorPrevio = redondear2(Number(notaEnEdicion?.saldoFavorAplicadoCanal ?? notaEnEdicion?.saldoFavorAplicadoUsd ?? 0));
     const descFavorNuevo = mismoCliente ? redondear2(Math.min(descFavorPrevio, totalUsd)) : 0;
     const objetivoHoy = Math.max(0, redondear2(totalUsd - descFavorNuevo));
     const pagadoHoy = redondear2(pagosEdicion.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0));
@@ -2118,14 +2141,14 @@ export async function mount(root, state) {
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(it.codigo || it.id)}</span>
-            ${it.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">Talla: ${escaparHtml(it.talla)}</span>` : ""}
+            ${it.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-900">${escaparHtml(it.talla)}</span>` : ""}
             ${it.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(it.colorProducto)}</span>` : ""}
           </div>
           <div class="text-[11px] font-semibold text-slate-600 truncate">${escaparHtml(it.descripcion || "")}</div>
         </div>
         <div class="flex items-center gap-1.5">
           <label class="text-[10px] font-bold text-slate-500">Cant:</label>
-          <input type="number" min="1" value="${it.cantidad}" class="inp-ecant w-16 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1 text-xs font-mono-ve font-extrabold text-center" />
+          <input type="number" min="1" value="${it.cantidad}" class="inp-ecant w-14 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1 text-xs font-mono-ve font-extrabold text-center" />
           <label class="text-[10px] font-bold text-slate-500">${sim}/u:</label>
           <input type="text" inputmode="decimal" value="${formatearMilesComa(it.precioUsd)}" class="inp-eprec w-24 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1 text-xs font-mono-ve font-bold text-right" />
           <button type="button" class="btn-erm-item text-xs font-bold text-rose-600 px-1.5 cursor-pointer">✕</button>
@@ -2143,7 +2166,7 @@ export async function mount(root, state) {
           ${METODOS_PAGO.map((m) => `<option value="${m}" ${p.metodo === m ? "selected" : ""}>${m}</option>`).join("")}
         </select>
         <input type="text" value="${escaparHtml(p.referencia || "")}" placeholder="Ref." class="inp-epref w-20 bg-white border border-slate-300 rounded-lg px-1.5 py-1.5 text-[11px] font-mono-ve font-bold" />
-        <input type="text" inputmode="decimal" value="${formatearMilesComa(p.montoUsd)}" class="inp-epmonto w-28 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-right" />
+        <input type="text" inputmode="decimal" value="${formatearMilesComa(p.montoUsd)}" class="inp-epmonto w-24 sm:w-28 bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs font-mono-ve font-bold text-right" />
         ${pagosEdicion.length > 1 ? `<button type="button" class="btn-erm-pago text-xs font-bold text-rose-600 px-1 cursor-pointer">✕</button>` : ""}
       </div>
     `).join("");
@@ -2159,12 +2182,12 @@ export async function mount(root, state) {
       const pid = it.prodId || it.id;
       const prodCat = catalogo.find((c) => c.id === pid);
       const costoRef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(prodCat?.costoUsd || 0);
-      return { ...it, costoUsd: costoRef };
+      return { ...it, precioUsd: Number(it.precioCanal ?? it.precioUsd ?? 0), costoUsd: costoRef };
     });
     pagosEdicion = (n.pagos && n.pagos.length)
-      ? n.pagos.map((p) => ({ ...p }))
+      ? n.pagos.map((p) => ({ ...p, montoUsd: Number(p.montoCanal ?? p.montoUsd ?? 0) }))
       : [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
-    modoExcedenteEdit = Number(n.sobrepagoUsd || 0) > 0.01 ? "favor" : "vuelto";
+    modoExcedenteEdit = Number(n.sobrepagoCanal ?? n.sobrepagoUsd ?? 0) > 0.01 ? "favor" : "vuelto";
 
     const docActual = n.cliente?.documento && n.cliente.documento !== "V-00000000" ? n.cliente.documento : "";
     const nomActual = n.cliente?.nombre && n.cliente.nombre !== "Consumidor Final" ? n.cliente.nombre : "";
@@ -2320,9 +2343,8 @@ export async function mount(root, state) {
     }
 
     const folioEdit = notaEnEdicion.folio || notaEnEdicion.id;
-    const totalPrevio = Number(notaEnEdicion.totalUsd || 0);
+    const totalPrevio = Number(notaEnEdicion.totalCanal ?? notaEnEdicion.totalUsd ?? 0);
 
-    // Exigimos firma con PIN personal antes de guardar edición de nota
     const auth = await solicitarAutorizacionPin(state, {
       modulo: "archivo",
       accion: `Autorizar edición de Nota #${folioEdit}`,
@@ -2412,7 +2434,6 @@ export async function mount(root, state) {
       sobrepagoNuevoOrig = convertirEntreModosTasa(sobrepagoNuevo, tarifaNota, sobrepagoTasaModo, tasasNotaObj);
     }
 
-    // Construimos el detalle Antes → Después para la Bitácora
     const cambiosAud = [];
     let huboCambioPrecio = false;
     if (Math.abs(totalPrevio - totalUsd) > 0.005) {
@@ -2435,11 +2456,12 @@ export async function mount(root, state) {
       const key = itNew.prodId || itNew.id || itNew.codigo;
       const itOld = mapaOrig.get(key);
       if (itOld) {
-        if (Math.abs(Number(itOld.precioUsd || 0) - Number(itNew.precioUsd || 0)) > 0.005) {
+        const pOld = Number(itOld.precioCanal ?? itOld.precioUsd ?? 0);
+        if (Math.abs(pOld - Number(itNew.precioUsd || 0)) > 0.005) {
           huboCambioPrecio = true;
           cambiosAud.push({
             campo: `Precio ${itNew.codigo || itNew.descripcion}`,
-            antes: `${sim}${formatearMilesComa(itOld.precioUsd)}`,
+            antes: `${sim}${formatearMilesComa(pOld)}`,
             despues: `${sim}${formatearMilesComa(itNew.precioUsd)}`
           });
         }
@@ -2468,7 +2490,12 @@ export async function mount(root, state) {
     try {
       const notaRef = doc(refs.notasEntrega(), notaEnEdicion.id);
       const notaIdEdit = notaEnEdicion.id;
-      const itemsFinales = itemsEdicion.map((it) => ({ ...it, cantidad: Math.max(1, Number(it.cantidad || 1)) }));
+      const itemsFinales = itemsEdicion.map((it) => ({
+        ...it,
+        cantidad: Math.max(1, Number(it.cantidad || 1)),
+        precioCanal: redondear2(it.precioUsd),
+        precioUsd: redondear2(it.precioUsd)
+      }));
       const nombreEditor = auth.firmante?.nombre || state.sesion.usuario || "Administrador";
 
       await runTransaction(db, async (tx) => {
@@ -2613,7 +2640,7 @@ export async function mount(root, state) {
           for (const it of itemsEnriquecidos) {
             const claveVar = construirClaveVariantePrecio(it);
             if (!claveVar) continue;
-            const precioItem = Number(it.precioUsd || 0);
+            const precioItem = Number(it.precioCanal ?? it.precioUsd ?? 0);
             if (precioItem <= 0) continue;
             const baseUsdtItem = extraerBaseUsdtDesdePrecioYCanal(precioItem, tarifaNota);
             if (baseUsdtItem <= 0) continue;
@@ -2649,14 +2676,20 @@ export async function mount(root, state) {
           pagos: pagosLimpios,
           tieneCapturePago: capCount > 0,
           pagosConCaptureCount: capCount,
-          vueltoEntregadoUsd,
+          vueltoEntregadoUsd: 0,
+          vueltoEntregadoCanal: 0,
+          vueltoEntregadoBs: 0,
           subtotalProductosUsd: subtotalProdUsd,
+          subtotalProductosCanal: subtotalProdUsd,
           totalUsd,
+          totalCanal: totalUsd,
           costoTotalUsd,
           utilidadUsd,
           saldoFavorAplicadoUsd: descFavorNuevo,
+          saldoFavorAplicadoCanal: descFavorNuevo,
           saldoFavorDescontadoOriginal: descFavorNuevoOrig,
           sobrepagoUsd: sobrepagoNuevo,
+          sobrepagoCanal: sobrepagoNuevo,
           sobrepagoAcreditadoOriginal: sobrepagoNuevoOrig,
           sobrepagoMetodo,
           sobrepagoTasaModo,
@@ -2664,6 +2697,7 @@ export async function mount(root, state) {
           diasCredito: esCreditoFinal ? diasCre : 0,
           venceTs,
           saldoPendienteUsd,
+          saldoPendienteCanal: saldoPendienteUsd,
           editadaEn: serverTimestamp(),
           editadaPor: nombreEditor
         });
@@ -2740,12 +2774,13 @@ export async function mount(root, state) {
 
     cont.innerHTML = pagos.map((p, idx) => {
       const tieneCap = Boolean(p.comprobanteId);
+      const montoPago = Number(p.montoCanal ?? p.montoUsd ?? 0);
       return `
         <div class="p-3 rounded-xl border ${tieneCap ? "bg-emerald-50/70 border-emerald-300" : "bg-amber-50/70 border-amber-300"} flex flex-wrap items-center justify-between gap-2" data-cap-pidx="${idx}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-extrabold text-slate-900">${escaparHtml(p.metodo || "Pago")}</span>
-              <span class="font-mono-ve font-extrabold text-emerald-800">${simboloCanalNota(n)}${formatearMilesComa(p.montoUsd)}</span>
+              <span class="font-mono-ve font-extrabold text-emerald-800">${simboloCanalNota(n)}${formatearMilesComa(montoPago)}</span>
               ${p.montoBs > 0 && String(p.metodo || "").includes("Bs") ? `<span class="font-mono-ve text-[10px] font-bold text-slate-600">(Bs. ${formatearMilesComa(p.montoBs)})</span>` : ""}
               ${p.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Ref: ${escaparHtml(p.referencia)}</span>` : ""}
             </div>
@@ -2777,7 +2812,7 @@ export async function mount(root, state) {
 
     const primerCap = (n.pagos || []).find((p) => Boolean(p.comprobanteId));
     if (primerCap?.comprobanteId) {
-      mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo} (${simboloCanalNota(n)}${formatearMilesComa(primerCap.montoUsd)})`);
+      mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo} (${simboloCanalNota(n)}${formatearMilesComa(primerCap.montoCanal ?? primerCap.montoUsd)})`);
     }
   }
 
@@ -2795,7 +2830,7 @@ export async function mount(root, state) {
     const pago = notaCapturesActiva.pagos?.[Number(row.dataset.capPidx)];
     if (!pago) return;
     if (e.target.closest(".btn-ver-cap-modal") && pago.comprobanteId) {
-      mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo} (${simboloCanalNota(notaCapturesActiva)}${formatearMilesComa(pago.montoUsd)})`);
+      mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo} (${simboloCanalNota(notaCapturesActiva)}${formatearMilesComa(pago.montoCanal ?? pago.montoUsd)})`);
     } else if (e.target.closest(".btn-subir-cap-modal")) {
       row.querySelector(".inp-dif-cap")?.click();
     }
@@ -2804,6 +2839,7 @@ export async function mount(root, state) {
   root.querySelector("#listaPagosCaptures").addEventListener("change", async (e) => {
     if (!e.target.classList.contains("inp-dif-cap") || !notaCapturesActiva) return;
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     const row = e.target.closest("[data-cap-pidx]");
     const idx = Number(row.dataset.capPidx);
@@ -2823,7 +2859,7 @@ export async function mount(root, state) {
         folio: n.folio || n.id,
         pagoIndex: idx,
         metodo: pago.metodo || "Pago",
-        montoUsd: Number(pago.montoUsd || 0),
+        montoUsd: Number(pago.montoCanal ?? pago.montoUsd ?? 0),
         referencia: pago.referencia || "",
         tipoArchivo: res.tipo,
         nombreArchivo: res.nombreArchivo,
@@ -2855,9 +2891,8 @@ export async function mount(root, state) {
 
       renderModalCapturesNota();
       render();
-      await mostrarArchivoEnVisor(compId, `${pago.metodo} (${simboloCanalNota(n)}${formatearMilesComa(pago.montoUsd)})`);
+      await mostrarArchivoEnVisor(compId, `${pago.metodo} (${simboloCanalNota(n)}${formatearMilesComa(pago.montoCanal ?? pago.montoUsd)})`);
     } catch (err) {
-      e.target.value = "";
       alert(err.message);
     }
   });
@@ -2898,7 +2933,7 @@ export async function mount(root, state) {
     if (!slot) return;
     if (logo) {
       slot.className = "w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden";
-      slot.innerHTML = `<img src="${logo}" alt="Logo" class="w-full h-full object-contain" />`;
+      slot.innerHTML = `<img src="${escaparHtml(logo)}" alt="Logo" class="w-full h-full object-contain" />`;
     } else {
       slot.className = "w-9 h-9 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0";
       slot.textContent = String(nombre).trim().slice(0, 2).toUpperCase() || "VE";
@@ -2985,7 +3020,7 @@ export async function mount(root, state) {
     const guia = root.querySelector("#envGuia").value.trim().toUpperCase();
     const modTxt = envModalidadDraft === "cod" ? "Cobro a Destino (COD)" : (envModalidadDraft === "prepagado" ? "Flete Prepagado" : "Incluido");
     const estTxt = envEstadoDraft === "entregado" ? "Entregado" : (envEstadoDraft === "enviado" ? "Enviado" : "Por despachar");
-    const montoEnv = Number(notaEnvioActivo?.envio?.montoEnvioUsd ?? notaEnvioActivo?.montoEnvioUsd ?? 0);
+    const montoEnv = Number(notaEnvioActivo?.envio?.montoEnvioCanal ?? notaEnvioActivo?.envio?.montoEnvioUsd ?? notaEnvioActivo?.montoEnvioCanal ?? notaEnvioActivo?.montoEnvioUsd ?? 0);
 
     return {
       empNombre,
@@ -3038,7 +3073,7 @@ export async function mount(root, state) {
         </div>
         <div class="hdr">
           <div class="brand">
-            ${logo ? `<img src="${logo}" alt="Logo" />` : ""}
+            ${logo ? `<img src="${escaparHtml(logo)}" alt="Logo" />` : ""}
             <div>
               <div class="title">${escaparHtml(d.empNombre)}</div>
               <div class="sub">${escaparHtml(d.empRif)}</div>
@@ -3096,6 +3131,7 @@ export async function mount(root, state) {
       telefono: root.querySelector("#envTelefono").value.trim(),
       modalidadPagoEnvio: envModalidadDraft,
       montoEnvioUsd: Number(notaEnvioActivo.envio?.montoEnvioUsd ?? notaEnvioActivo.montoEnvioUsd ?? 0),
+      montoEnvioCanal: Number(notaEnvioActivo.envio?.montoEnvioCanal ?? notaEnvioActivo.montoEnvioCanal ?? 0),
       guia,
       estadoEnvio,
       actualizadoTs: Date.now()
@@ -3112,8 +3148,10 @@ export async function mount(root, state) {
     } catch (err) {
       alert("Error guardando envío: " + err.message);
     } finally {
-      btn.disabled = false;
-      btn.textContent = "✓ Guardar";
+      if (root.isConnected) {
+        btn.disabled = false;
+        btn.textContent = "✓ Guardar";
+      }
     }
   });
 
@@ -3130,8 +3168,14 @@ export async function mount(root, state) {
     `;
   }
 
+  function obtenerTerminosBusqueda() {
+    const qNorm = normalizarTextoComparacion(busqEl.value);
+    btnLimpiarBusqEl?.classList.toggle("hidden", !qNorm);
+    return qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+  }
+
   function renderVentasYAbonos() {
-    const q = busqEl.value.trim().toLowerCase();
+    const terminos = obtenerTerminosBusqueda();
     const porDia = new Map();
 
     const agregarADia = (fechaIso, tipo, item) => {
@@ -3140,7 +3184,7 @@ export async function mount(root, state) {
       const g = porDia.get(f);
       if (tipo === "nota") {
         g.notas.push(item);
-        if (!item.anulada) g.totalNotasUsd = redondear2(g.totalNotasUsd + Number(item.totalUsd || 0));
+        if (!item.anulada) g.totalNotasUsd = redondear2(g.totalNotasUsd + Number(item.totalCanal ?? item.totalUsd ?? 0));
       } else {
         g.abonos.push(item);
         if (!item.usandoSaldoFavor) g.totalAbonosUsd = redondear2(g.totalAbonosUsd + Number(item.totalFisicoUsd || 0));
@@ -3164,10 +3208,11 @@ export async function mount(root, state) {
           incluir = Boolean(n.envio) && !n.anulada && !n.envio.guia && n.envio.estadoEnvio !== "entregado";
         }
 
-        if (incluir && q) {
+        if (incluir && terminos.length) {
           const refsPagos = (n.pagos || []).map((p) => `${p.metodo || ""} ${p.referencia || ""}`).join(" ");
-          const txt = `${n.folio || ""} ${n.cliente?.nombre || ""} ${n.cliente?.documento || ""} ${n.firmanteNombre || ""} ${refsPagos} ${n.envio?.agencia || ""} ${n.envio?.destino || ""} ${n.envio?.guia || ""}`.toLowerCase();
-          if (!txt.includes(q)) incluir = false;
+          const itemsTxt = (n.items || []).map((it) => `${it.codigo || ""} ${it.descripcion || ""}`).join(" ");
+          const txt = `${n.folio || ""} ${n.cliente?.nombre || ""} ${n.cliente?.documento || ""} ${n.firmanteNombre || ""} ${refsPagos} ${itemsTxt} ${n.envio?.agencia || ""} ${n.envio?.destino || ""} ${n.envio?.guia || ""}`;
+          if (!coincideBusqueda(txt, terminos)) incluir = false;
         }
         if (incluir) agregarADia(fechaNota, "nota", n);
       }
@@ -3179,9 +3224,9 @@ export async function mount(root, state) {
           if (filtroRapido === "con_capture" && !ab.comprobanteId) continue;
           if (filtroRapido === "sin_capture" && Boolean(ab.comprobanteId)) continue;
 
-          if (q) {
-            const txtAb = `${n.folio || ""} ${n.cliente?.nombre || ""} ${n.cliente?.documento || ""} ${ab.metodo || ""} ${ab.referencia || ""} abono cambio`.toLowerCase();
-            if (!txtAb.includes(q)) continue;
+          if (terminos.length) {
+            const txtAb = `${n.folio || ""} ${n.cliente?.nombre || ""} ${n.cliente?.documento || ""} ${ab.metodo || ""} ${ab.referencia || ""} abono cambio`;
+            if (!coincideBusqueda(txtAb, terminos)) continue;
           }
 
           const monto = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
@@ -3212,14 +3257,14 @@ export async function mount(root, state) {
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) {
       contEl.innerHTML = `
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay ventas ni abonos registrados en este rango.</div>
+        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay ventas ni abonos registrados en este rango.</div>
         ${botonBuscarNubeHtml()}
       `;
       return;
     }
 
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => {
-      const abierto = dIdx < 2 || Boolean(rangoDesdeIso || rangoHastaIso) || Boolean(q) || filtroRapido === "anuladas";
+      const abierto = dIdx < 2 || Boolean(rangoDesdeIso || rangoHastaIso) || terminos.length > 0 || filtroRapido === "anuladas";
       const notasHtml = dia.notas.map((n) => {
         const editable = esEditableHoy(n);
         const conAbonos = tieneAbonosRegistrados(n);
@@ -3232,13 +3277,14 @@ export async function mount(root, state) {
         const monCred = n.monedaCredito || "USDT";
         const simMon = simboloMonedaDeuda(monCred);
         const simNota = simboloCanalNota(n);
-        const montoEnvioNota = Number(env?.montoEnvioUsd ?? n.montoEnvioUsd ?? 0);
+        const totalNota = Number(n.totalCanal ?? n.totalUsd ?? 0);
+        const montoEnvioNota = Number(env?.montoEnvioCanal ?? env?.montoEnvioUsd ?? n.montoEnvioCanal ?? n.montoEnvioUsd ?? 0);
         const estFirm = obtenerEstiloColorFirmante(n.firmanteColor || "slate");
 
         return `
-          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 ${n.anulada ? "opacity-75" : ""}" data-nid="${n.id}">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 ${n.anulada ? "opacity-75" : ""}" data-nid="${escaparHtml(n.id)}">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
+              <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="font-mono-ve text-xs font-extrabold text-slate-950">#${escaparHtml(n.folio || n.id)}</span>
                   <span class="text-[10px] font-mono-ve text-slate-500">${formatearFechaHora(n.creadoTs, n.fechaIso)}</span>
@@ -3253,12 +3299,12 @@ export async function mount(root, state) {
                     : ""}
                   ${env ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">${env.tipo === "nacional" ? "🚚" : "🛵"} ${escaparHtml(env.agencia || "Entrega")}${env.guia ? ` • Guía ${escaparHtml(env.guia)}` : ""}${montoEnvioNota > 0 ? ` (+${simNota}${formatearMilesComa(montoEnvioNota)})` : ""}</span>` : ""}
                 </div>
-                <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(n.cliente?.nombre || "Consumidor Final")} (${escaparHtml(n.cliente?.documento || "---")})</div>
+                <div class="text-xs font-extrabold text-slate-800 mt-0.5 truncate">${escaparHtml(n.cliente?.nombre || "Consumidor Final")} (${escaparHtml(n.cliente?.documento || "---")})</div>
               </div>
 
               <div class="flex flex-wrap items-center gap-1.5">
                 <div class="text-right mr-1">
-                  <div class="font-mono-ve text-sm font-extrabold text-slate-950">${simNota}${formatearMilesComa(n.totalUsd)}</div>
+                  <div class="font-mono-ve text-sm font-extrabold text-slate-950">${simNota}${formatearMilesComa(totalNota)}</div>
                   <div class="font-mono-ve text-[10px] text-slate-500">${(n.items || []).length} ítem(s)</div>
                 </div>
                 <button type="button" class="btn-desglose-nota px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-[11px] font-extrabold cursor-pointer">🔍 Desglose</button>
@@ -3267,7 +3313,7 @@ export async function mount(root, state) {
                     ${capInfo.estado === "con_capture" ? "📎 Comprobante" : "+ Comprobante"}
                   </button>
                 ` : ""}
-                ${mostrarBtnEnvio ? `<button type="button" class="btn-envio-nota px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold cursor-pointer">🚚 Datos de entrega</button>` : ""}
+                ${mostrarBtnEnvio ? `<button type="button" class="btn-envio-nota px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold cursor-pointer">🚚 Entrega</button>` : ""}
                 ${editable ? `<button type="button" class="btn-editar-nota px-2.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-extrabold cursor-pointer">✎ Editar</button>` : ""}
                 ${mostrarCambioDev ? `<button type="button" class="btn-cambio-dev-nota px-2.5 py-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-extrabold cursor-pointer">⇄ Cambio / Dev.</button>` : ""}
                 <button type="button" class="btn-pdf-nota px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">PDF</button>
@@ -3296,7 +3342,7 @@ export async function mount(root, state) {
       `).join("");
 
       return `
-        <details class="ve-card p-3.5" ${abierto ? "open" : ""}>
+        <details class="ve-card p-3.5 bg-white" ${abierto ? "open" : ""}>
           <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
@@ -3313,12 +3359,12 @@ export async function mount(root, state) {
           </div>
         </details>
       `;
-    }).join("") + (q ? botonBuscarNubeHtml() : "");
+    }).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
   }
 
   function renderCotizacionesTab() {
     const ahora = Date.now();
-    const q = busqEl.value.trim().toLowerCase();
+    const terminos = obtenerTerminosBusqueda();
     const vigentes = cotizaciones.filter((c) => !esCotizacionVencida(c, ahora));
 
     if (vigentes.length < cotizaciones.length) {
@@ -3326,23 +3372,23 @@ export async function mount(root, state) {
     }
 
     const filtradas = vigentes.filter((c) => {
-      if (!q) return true;
-      return `${c.folio || ""} ${c.cliente?.nombre || ""} ${c.cliente?.documento || ""}`.toLowerCase().includes(q);
+      if (!terminos.length) return true;
+      return coincideBusqueda(`${c.folio || ""} ${c.cliente?.nombre || ""} ${c.cliente?.documento || ""}`, terminos);
     });
 
     if (!filtradas.length) {
-      contEl.innerHTML = `<div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes. Las cotizaciones no confirmadas se borran automáticamente a los 3 días.</div>`;
+      contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes. Las cotizaciones no confirmadas se borran automáticamente a los 3 días.</div>`;
       return;
     }
 
     contEl.innerHTML = filtradas.map((c) => {
-      const canalCot = c.tarifaVentaModo || "USDT";
+      const canalCot = c.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV");
       const sim = canalCot === "EUR" ? "€" : "$";
       const vigenciaTxt = textoVigenciaCotizacion(c, ahora);
       const mons = Array.isArray(c.monedas) && c.monedas.length ? c.monedas : ["USD", "BS"];
 
       return `
-        <div class="ve-card p-3.5 flex flex-wrap items-center justify-between gap-2" data-cotid="${escaparHtml(c.id)}">
+        <div class="ve-card p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" data-cotid="${escaparHtml(c.id)}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold text-slate-950">COT #${escaparHtml(c.folio || c.id)}</span>
@@ -3357,20 +3403,22 @@ export async function mount(root, state) {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-            <div class="text-right mr-1">
+          <div class="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
+            <div class="text-left sm:text-right mr-1">
               <div class="font-mono-ve text-sm font-extrabold text-slate-950">${sim}${formatearMilesComa(c.totalUsd)}</div>
               <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
             </div>
-            <button type="button" class="btn-generar-venta-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer">
-              🧾 Generar Venta →
-            </button>
-            <button type="button" class="btn-pdf-cot-archivo px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">
-              PDF
-            </button>
-            <button type="button" class="btn-del-cot-archivo px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">
-              ✕
-            </button>
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="btn-generar-venta-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer whitespace-nowrap">
+                🧾 Generar Venta →
+              </button>
+              <button type="button" class="btn-pdf-cot-archivo px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">
+                PDF
+              </button>
+              <button type="button" class="btn-del-cot-archivo px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">
+                ✕
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -3378,20 +3426,20 @@ export async function mount(root, state) {
   }
 
   function renderCierres() {
-    const q = busqEl.value.trim().toLowerCase();
+    const terminos = obtenerTerminosBusqueda();
     const filtrados = cierres.filter((ci) => {
       const f = ci.fechaIso || (ci.cerradoTs ? obtenerFechaLocalIso(ci.cerradoTs) : "");
       if (!cumpleFiltroFecha(f)) return false;
-      if (q) {
-        const txt = `${ci.id || ""} ${ci.fechaIso || ""} ${ci.usuario || ""} ${ci.firmanteNombre || ""}`.toLowerCase();
-        if (!txt.includes(q)) return false;
+      if (terminos.length) {
+        const txt = `${ci.id || ""} ${ci.fechaIso || ""} ${ci.usuario || ""} ${ci.firmanteNombre || ""}`;
+        if (!coincideBusqueda(txt, terminos)) return false;
       }
       return true;
     });
 
     if (!filtrados.length) {
       contEl.innerHTML = `
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados en este rango.</div>
+        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados en este rango.</div>
         ${botonBuscarNubeHtml()}
       `;
       return;
@@ -3447,7 +3495,7 @@ export async function mount(root, state) {
         : "";
 
       return `
-        <details class="ve-card p-3.5 text-xs">
+        <details class="ve-card p-3.5 bg-white text-xs">
           <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve font-extrabold text-slate-950">${escaparHtml(ci.id)}</span>
@@ -3464,6 +3512,7 @@ export async function mount(root, state) {
               <span>Ventas: ${formatearMilesComa(ci.totalVentasUsd)} ${esNuevoFormato ? "USDT" : "$"}</span>
               <span class="text-sky-700">Abonos: +${formatearMilesComa(ci.totalAbonosUsd)} ${esNuevoFormato ? "USDT" : "$"}</span>
               <span class="text-rose-700">Salidas: -${formatearMilesComa(ci.totalGastosUsd)} ${esNuevoFormato ? "USDT" : "$"}</span>
+              ${Number(ci.totalVueltosAlCobroUsdt || 0) > 0.009 ? `<span class="text-orange-800">Vueltos: −${formatearMilesComa(ci.totalVueltosAlCobroUsdt)} USDT</span>` : ""}
               ${esNuevoFormato ? `<span class="text-slate-900">Al cobro: ${formatearMilesComa(netoAlCobro)} USDT</span>` : ""}
               ${esNuevoFormato && Math.abs(variacion) >= 0.01 ? `<span class="${variacion < 0 ? "text-rose-700" : "text-emerald-700"}">Var. real: ${variacion > 0 ? "+" : ""}${formatearMilesComa(variacion)} USDT</span>` : ""}
               <span class="text-sky-900">Bs. restantes: Bs. ${formatearMilesComa(totalBs)}</span>
@@ -3509,19 +3558,19 @@ export async function mount(root, state) {
           </div>
         </details>
       `;
-    }).join("") + (q ? botonBuscarNubeHtml() : "");
+    }).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
   }
 
   function renderGastos() {
-    const q = busqEl.value.trim().toLowerCase();
+    const terminos = obtenerTerminosBusqueda();
     const porDia = new Map();
 
     for (const g of gastos) {
       const fIso = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "");
       if (!cumpleFiltroFecha(fIso)) continue;
-      if (q) {
-        const txt = `${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""} ${g.montoUsd || ""} ${g.montoUsdt || ""}`.toLowerCase();
-        if (!txt.includes(q)) continue;
+      if (terminos.length) {
+        const txt = `${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""} ${g.montoUsd || ""} ${g.montoUsdt || ""}`;
+        if (!coincideBusqueda(txt, terminos)) continue;
       }
       const fKey = fIso || "Sin fecha";
       if (!porDia.has(fKey)) porDia.set(fKey, { fechaIso: fKey, items: [], totalUsdt: 0 });
@@ -3534,14 +3583,14 @@ export async function mount(root, state) {
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) {
       contEl.innerHTML = `
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>
+        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>
         ${botonBuscarNubeHtml()}
       `;
       return;
     }
 
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => `
-      <details class="ve-card p-3.5" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
+      <details class="ve-card p-3.5 bg-white" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
         <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
           <div>
             <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
@@ -3577,7 +3626,7 @@ export async function mount(root, state) {
           }).join("")}
         </div>
       </details>
-    `).join("") + (q ? botonBuscarNubeHtml() : "");
+    `).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
   }
 
   /* ===== PESTAÑA BITÁCORA GERENCIAL ===== */
@@ -3659,24 +3708,24 @@ export async function mount(root, state) {
 
   function renderBitacora() {
     renderChipsPersonasBitacora();
-    const q = busqEl.value.trim().toLowerCase();
+    const terminos = obtenerTerminosBusqueda();
 
     const filtrados = auditoria.filter((ev) => {
       const fIso = ev.fechaIso || (ev.ts ? obtenerFechaLocalIso(ev.ts) : "");
       if (!cumpleFiltroFecha(fIso)) return false;
       if (filtroAudPersona !== "todas" && String(ev.firmanteNombre || "") !== filtroAudPersona) return false;
       if (filtroAudCategoria !== "todas" && String(ev.categoria || "") !== filtroAudCategoria) return false;
-      if (q) {
+      if (terminos.length) {
         const cambiosTxt = (ev.cambios || []).map((c) => `${c.campo} ${c.antes} ${c.despues}`).join(" ");
-        const txt = `${ev.accion || ""} ${ev.resumen || ""} ${ev.firmanteNombre || ""} ${ev.entidadCodigo || ""} ${ev.entidadNombre || ""} ${ev.modulo || ""} ${cambiosTxt}`.toLowerCase();
-        if (!txt.includes(q)) return false;
+        const txt = `${ev.accion || ""} ${ev.resumen || ""} ${ev.firmanteNombre || ""} ${ev.entidadCodigo || ""} ${ev.entidadNombre || ""} ${ev.modulo || ""} ${cambiosTxt}`;
+        if (!coincideBusqueda(txt, terminos)) return false;
       }
       return true;
     });
 
     if (!filtrados.length) {
       contEl.innerHTML = `
-        <div class="ve-card text-center py-10 space-y-1.5">
+        <div class="ve-card bg-white text-center py-10 space-y-1.5">
           <div class="text-sm font-extrabold text-slate-700">Sin movimientos en Bitácora para este filtro</div>
           <p class="text-xs text-slate-500">Cada cambio de precio, ajuste de stock, venta con precio modificado, crédito, anulación, compra USDT o cierre quedará registrado aquí con el nombre del dueño que lo firmó.</p>
         </div>
@@ -3684,7 +3733,6 @@ export async function mount(root, state) {
       return;
     }
 
-    // Mini resumen por persona y categoría en el rango actual
     const conteoPersonas = new Map();
     let countPrecios = 0;
     let countInv = 0;
@@ -3721,7 +3769,6 @@ export async function mount(root, state) {
       </div>
     `;
 
-    // Agrupar por día
     const porDia = new Map();
     for (const ev of filtrados) {
       const f = ev.fechaIso || (ev.ts ? obtenerFechaLocalIso(ev.ts) : "Sin fecha");
@@ -3732,7 +3779,6 @@ export async function mount(root, state) {
     const diasOrd = Array.from(porDia.entries()).sort((a, b) => b[0].localeCompare(a[0]));
 
     contEl.innerHTML = resumenHtml + diasOrd.map(([fechaIso, eventosDia], dIdx) => {
-      // Agrupar eventos que compartan el mismo loteId (ej. cargas masivas Excel o conteo)
       const bloques = [];
       const lotesMap = new Map();
       for (const ev of eventosDia) {
@@ -3772,7 +3818,7 @@ export async function mount(root, state) {
       }).join("");
 
       return `
-        <details class="ve-card p-3.5" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
+        <details class="ve-card p-3.5 bg-white" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
           <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(fechaIso))}</div>
@@ -3859,6 +3905,10 @@ export async function mount(root, state) {
   });
 
   busqEl.addEventListener("input", render);
+  btnLimpiarBusqEl.addEventListener("click", () => {
+    busqEl.value = "";
+    render();
+  });
 
   contEl.addEventListener("click", async (e) => {
     if (e.target.closest(".btn-buscar-nube-archivo")) {
@@ -3884,13 +3934,52 @@ export async function mount(root, state) {
       const cot = cotizaciones.find((x) => x.id === cotCard.dataset.cotid);
       if (!cot) return;
       if (e.target.closest(".btn-generar-venta-cot")) {
+        if (esCotizacionVencida(cot)) {
+          renderCotizacionesTab();
+          return alert("Esta cotización ya superó su vigencia de 3 días.");
+        }
         state.cotizacionPendiente = cot;
         if (typeof window.NEXUS_VE_NAV === "function") window.NEXUS_VE_NAV("caja-pos");
       } else if (e.target.closest(".btn-pdf-cot-archivo")) {
         abrirDocumentoPDF("cotizacion", cot, state);
       } else if (e.target.closest(".btn-del-cot-archivo")) {
+        const btnDel = e.target.closest(".btn-del-cot-archivo");
+        const keyLock = `cot::${cot.id}`;
+        if (procesandoIds.has(keyLock)) return;
         if (!confirm(`¿Eliminar la cotización #${cot.folio || cot.id}?`)) return;
-        await deleteDoc(doc(refs.cotizaciones(), cot.id));
+
+        const auth = await solicitarAutorizacionPin(state, {
+          modulo: "archivo",
+          accion: `Eliminar cotización #${cot.folio || cot.id}`,
+          detalle: `${cot.cliente?.nombre || "Consumidor Final"} • $${formatearMilesComa(cot.totalUsd)}`,
+          permitirLote: true
+        });
+        if (!auth.autorizado) return;
+
+        procesandoIds.add(keyLock);
+        btnDel.disabled = true;
+        btnDel.textContent = "...";
+        try {
+          await deleteDoc(doc(refs.cotizaciones(), cot.id));
+          await registrarEventoAuditoria(state, {
+            modulo: "archivo",
+            categoria: "ventas",
+            accion: `Cotización #${cot.folio || cot.id} eliminada`,
+            resumen: `Cliente: ${cot.cliente?.nombre || "Consumidor Final"} • Total: $${formatearMilesComa(cot.totalUsd)}.`,
+            entidadId: cot.id,
+            entidadCodigo: `#${cot.folio || cot.id}`,
+            entidadNombre: cot.cliente?.nombre || "Consumidor Final",
+            firmante: auth.firmante
+          });
+        } catch (err) {
+          alert("No se pudo eliminar la cotización: " + err.message);
+          if (root.isConnected) {
+            btnDel.disabled = false;
+            btnDel.textContent = "✕";
+          }
+        } finally {
+          procesandoIds.delete(keyLock);
+        }
       }
       return;
     }
@@ -3907,6 +3996,10 @@ export async function mount(root, state) {
     else if (e.target.closest(".btn-cambio-dev-nota")) abrirModalCambioDevolucion(nota);
     else if (e.target.closest(".btn-pdf-nota")) abrirDocumentoPDF("nota", nota, state);
     else if (e.target.closest(".btn-anular-nota")) {
+      const btnAnul = e.target.closest(".btn-anular-nota");
+      const keyLock = `anul::${nota.id}`;
+      if (procesandoIds.has(keyLock)) return;
+
       if (!puedeAnularNotas) {
         return alert("Tu usuario no tiene permisos para anular notas.");
       }
@@ -3919,13 +4012,18 @@ export async function mount(root, state) {
       if (!confirm(msgAnular)) return;
 
       const simAnul = simboloCanalNota(nota);
+      const totalAnul = Number(nota.totalCanal ?? nota.totalUsd ?? 0);
       const auth = await solicitarAutorizacionPin(state, {
         modulo: "archivo",
         accion: `Anular Nota #${nota.folio || nota.id}`,
-        detalle: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total: ${simAnul}${formatearMilesComa(nota.totalUsd)}`,
+        detalle: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total: ${simAnul}${formatearMilesComa(totalAnul)}`,
         permitirLote: false
       });
       if (!auth.autorizado) return;
+
+      procesandoIds.add(keyLock);
+      btnAnul.disabled = true;
+      btnAnul.textContent = "...";
 
       try {
         const anuladorNombre = auth.firmante?.nombre || state.sesion.usuario || "Administrador";
@@ -3997,6 +4095,7 @@ export async function mount(root, state) {
           tx.update(nRef, {
             anulada: true,
             saldoPendienteUsd: 0,
+            saldoPendienteCanal: 0,
             anuladaEn: serverTimestamp(),
             anuladaPor: anuladorNombre,
             anuladaFirmanteId: auth.firmante?.id || "sesion"
@@ -4007,13 +4106,13 @@ export async function mount(root, state) {
           modulo: "archivo",
           categoria: "ventas",
           accion: `Nota #${nota.folio || nota.id} ANULADA`,
-          resumen: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total anulado: ${simAnul}${formatearMilesComa(nota.totalUsd)} • Stock revertido.`,
+          resumen: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total anulado: ${simAnul}${formatearMilesComa(totalAnul)} • Stock revertido.`,
           entidadId: nota.id,
           entidadCodigo: `#${nota.folio || nota.id}`,
           entidadNombre: nota.cliente?.nombre || "Consumidor Final",
           cambios: [
             { campo: "Estado Nota", antes: "Activa", despues: "ANULADA" },
-            { campo: "Monto revertido", antes: `${simAnul}${formatearMilesComa(nota.totalUsd)}`, despues: `${simAnul}0` },
+            { campo: "Monto revertido", antes: `${simAnul}${formatearMilesComa(totalAnul)}`, despues: `${simAnul}0` },
             ...(nota.items || []).slice(0, 6).map((it) => ({
               campo: `Stock ${it.codigo || it.descripcion}`,
               antes: "Vendido",
@@ -4028,6 +4127,12 @@ export async function mount(root, state) {
         alert(`✓ Nota #${nota.folio || nota.id} anulada y firmada por ${anuladorNombre}.`);
       } catch (err) {
         alert("No se pudo anular la nota: " + err.message);
+        if (root.isConnected) {
+          btnAnul.disabled = false;
+          btnAnul.textContent = "Anular";
+        }
+      } finally {
+        procesandoIds.delete(keyLock);
       }
     }
   });
@@ -4040,38 +4145,57 @@ export async function mount(root, state) {
   }
 
   async function cargarDatos(forzar = false) {
-    const [listaNotas, listaCots, listaCat, listaGastos, listaCierres, listaClientes, snapAud] = await Promise.all([
-      typeof state.obtenerNotas === "function" ? state.obtenerNotas({ forzar }) : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      typeof state.obtenerCotizaciones === "function" ? state.obtenerCotizaciones({ forzar }) : getDocs(refs.cotizaciones()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      typeof state.obtenerCatalogo === "function" ? state.obtenerCatalogo({ forzar }) : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      typeof state.obtenerGastos === "function" ? state.obtenerGastos({ forzar }) : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      typeof state.obtenerCierres === "function" ? state.obtenerCierres({ forzar }) : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      typeof state.obtenerClientes === "function" ? state.obtenerClientes({ forzar }) : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      getDocs(colAuditoria).catch(() => null)
-    ]);
-    if (!root.isConnected) return;
-    notas = [...listaNotas].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-    cotizaciones = [...listaCots].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-    catalogo = listaCat;
-    gastos = [...listaGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-    cierres = [...listaCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
-    clientes = Array.isArray(listaClientes) ? listaClientes : [];
-    if (snapAud) {
-      auditoria = snapAud.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+    if (cargandoDatos) return;
+    cargandoDatos = true;
+    const btnRec = root.querySelector("#btnRecargarArchivo");
+    if (btnRec) {
+      btnRec.disabled = true;
+      btnRec.textContent = "↻ ...";
     }
-    state.purgarCotizacionesVencidas?.(cotizaciones);
-    if (forzar) {
-      nubeCargada.notasEntrega = true;
-      nubeCargada.gastosCaja = true;
-      nubeCargada.cierresCaja = true;
+    try {
+      const [listaNotas, listaCots, listaCat, listaGastos, listaCierres, listaClientes, snapAud] = await Promise.all([
+        typeof state.obtenerNotas === "function" ? state.obtenerNotas({ forzar }) : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        typeof state.obtenerCotizaciones === "function" ? state.obtenerCotizaciones({ forzar }) : getDocs(refs.cotizaciones()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        typeof state.obtenerCatalogo === "function" ? state.obtenerCatalogo({ forzar }) : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        typeof state.obtenerGastos === "function" ? state.obtenerGastos({ forzar }) : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        typeof state.obtenerCierres === "function" ? state.obtenerCierres({ forzar }) : getDocs(refs.cierresCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        typeof state.obtenerClientes === "function" ? state.obtenerClientes({ forzar }) : getDocs(refs.clientes()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        getDocs(colAuditoria).catch(() => null)
+      ]);
+      if (!root.isConnected) return;
+      notas = [...listaNotas].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+      cotizaciones = [...listaCots].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+      catalogo = listaCat;
+      gastos = [...listaGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+      cierres = [...listaCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
+      clientes = Array.isArray(listaClientes) ? listaClientes : [];
+      if (snapAud) {
+        auditoria = snapAud.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+      }
+      state.purgarCotizacionesVencidas?.(cotizaciones);
+      if (forzar) {
+        nubeCargada.notasEntrega = true;
+        nubeCargada.gastosCaja = true;
+        nubeCargada.cierresCaja = true;
+      }
+      if (notaCapturesActiva) {
+        const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
+        if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
+      }
+      render();
+    } catch (err) {
+      if (root.isConnected) {
+        alert("No se pudo sincronizar Archivo: " + (err?.message || err));
+      }
+    } finally {
+      cargandoDatos = false;
+      if (btnRec && root.isConnected) {
+        btnRec.disabled = false;
+        btnRec.textContent = "↻ Sincronizar";
+      }
     }
-    if (notaCapturesActiva) {
-      const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
-      if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
-    }
-    render();
   }
 
   root.querySelector("#btnRecargarArchivo").addEventListener("click", () => cargarDatos(true));
