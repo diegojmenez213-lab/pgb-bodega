@@ -124,7 +124,7 @@ function valorarMovimientoCobro(mov, tasasActuales, fallbackNota = null) {
   } else if (esMetodoDirectoUsdt(met)) {
     usdtAlCobro = redondear2(mov?.montoCanal ?? mov?.montoUsd ?? 0);
   } else if (esMetodoBs(met)) {
-    const tCobro = Number(mov?.tasaUsdtAlCobro || tUsdtActual || 0);
+    const tCobro = Number(mov?.tasaUsdtAlCobro || fallbackNota?.tasaUsdtUsada || tUsdtActual || 0);
     usdtAlCobro = (bs > 0 && tCobro > 0)
       ? redondear2(bs / tCobro)
       : redondear2(mov?.montoCanal ?? mov?.montoUsd ?? 0);
@@ -248,9 +248,10 @@ export async function mount(root, state) {
   let cacheNotas = [];
   let cacheGastos = [];
   let cacheCotizaciones = [];
+  let cargando = false;
 
   root.innerHTML = `
-    <div id="inicioWrap" class="space-y-6 max-w-7xl mx-auto pb-6">
+    <div id="inicioWrap" class="space-y-6 max-w-7xl mx-auto pb-8">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-[11px] font-bold uppercase tracking-widest text-slate-400">Panel Ejecutivo • En vivo</div>
@@ -258,7 +259,7 @@ export async function mount(root, state) {
         </div>
         <div class="flex items-center gap-2">
           <button id="btnRefrescarInicio" type="button" class="ve-pill-action px-3.5 py-2 rounded-full bg-white border border-slate-200/90 text-xs font-bold text-slate-700 hover:border-slate-400 cursor-pointer flex items-center gap-1.5 shadow-2xs transition">
-            <span>↻</span> <span>Sincronizar</span>
+            <span>↻</span> <span id="lblSyncInicio">Sincronizar</span>
           </button>
           <button type="button" data-go="caja-pos" class="px-4 py-2 rounded-full bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer flex items-center gap-1.5 shadow-sm transition">
             <span>+</span> <span>Nueva Venta</span>
@@ -556,7 +557,7 @@ export async function mount(root, state) {
     }
 
     for (const al of alertasStock.slice(0, 12)) {
-      const detalleVar = [al.talla ? `Talla ${al.talla}` : "", al.color].filter(Boolean).join(" • ");
+      const detalleVar = [al.talla || "", al.color || ""].filter(Boolean).join(" • ");
       const etiquetaStock = al.agotado
         ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold">0 und (Agotado)</span>`
         : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold">Quedan ${al.stockActual}${al.baseRef > 0 ? ` de ${al.baseRef} (${al.pctRestante}%)` : " und"}</span>`;
@@ -664,6 +665,32 @@ export async function mount(root, state) {
             }
           }
         }
+
+        // Descuento exacto del vuelto entregado hoy (alineado con Cierre de Caja)
+        const vueltoVal = redondear2(Number(n.vueltoEntregadoUsd ?? n.vueltoEntregadoCanal ?? 0));
+        if (vueltoVal > 0.009) {
+          const metVuelto = n.metodoVuelto || "Efectivo USD";
+          const esNotaEnBs = n.monedaCanal === "BS" || n.tarifaVentaModo === "BS";
+          const vueltoBsExp = Number(n.vueltoEntregadoBs || 0) > 0
+            ? Number(n.vueltoEntregadoBs)
+            : (esNotaEnBs ? vueltoVal : 0);
+          const valVuelto = valorarMovimientoCobro(
+            {
+              metodo: metVuelto,
+              montoUsd: vueltoVal,
+              montoCanal: Number(n.vueltoEntregadoCanal ?? vueltoVal),
+              montoBs: vueltoBsExp,
+              tasaUsdtAlCobro: Number(n.tasaUsdtUsada || 0)
+            },
+            tasas,
+            n
+          );
+          hoyCobradoAlCobroUsdt = redondear2(hoyCobradoAlCobroUsdt - valVuelto.usdtAlCobro);
+          hoyCobradoCierreUsdt = redondear2(hoyCobradoCierreUsdt - valVuelto.usdtCierre);
+          if (esMetodoBancoBs(metVuelto)) {
+            hoyBancoBsNeto = redondear2(hoyBancoBsNeto - valVuelto.bs);
+          }
+        }
       }
 
       if (Array.isArray(n.abonos)) {
@@ -678,7 +705,7 @@ export async function mount(root, state) {
             const valAb = valorarMovimientoCobro({ ...ab, montoUsd: totalAb }, tasas, {
               tarifaVentaModo: "BCV",
               tasaBcvUsada: ab.tasaBcvUsada,
-              tasaUsdtUsada: ab.tasaUsdtUsada,
+              tasaUsdtUsada: ab.tasaUsdtAlCobro || ab.tasaUsdtUsada,
               tasaEurUsada: ab.tasaEurUsada
             });
             hoyCobradoAlCobroUsdt = redondear2(hoyCobradoAlCobroUsdt + valAb.usdtAlCobro);
@@ -692,7 +719,7 @@ export async function mount(root, state) {
 
       if (esCapturesActivos && Array.isArray(n.pagos)) {
         const faltaSoporte = n.pagos.some((p) => {
-          const monto = Number(p.montoUsd || 0);
+          const monto = Number(p.montoCanal ?? p.montoUsd ?? 0);
           return monto > 0.01 && esPagoDigital(p.metodo) && !pagoTieneComprobante(p);
         });
         if (faltaSoporte) sinComprobante += 1;
@@ -771,23 +798,27 @@ export async function mount(root, state) {
     });
   }
 
-  async function cargarDashboard(forzarCatalogo = false) {
+  async function cargarDashboard(forzar = false) {
+    if (cargando) return;
+    cargando = true;
     const btnRef = root.querySelector("#btnRefrescarInicio");
+    const lblSync = root.querySelector("#lblSyncInicio");
     if (btnRef) btnRef.disabled = true;
+    if (lblSync) lblSync.textContent = "Sincronizando...";
 
     try {
       const [catalogo, notas, gastos, cotizaciones] = await Promise.all([
         typeof state.obtenerCatalogo === "function"
-          ? state.obtenerCatalogo({ forzar: forzarCatalogo })
+          ? state.obtenerCatalogo({ forzar })
           : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
         typeof state.obtenerNotas === "function"
-          ? state.obtenerNotas({ forzar: false })
+          ? state.obtenerNotas({ forzar })
           : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
         typeof state.obtenerGastos === "function"
-          ? state.obtenerGastos({ forzar: false })
+          ? state.obtenerGastos({ forzar })
           : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
         typeof state.obtenerCotizaciones === "function"
-          ? state.obtenerCotizaciones({ forzar: forzarCatalogo })
+          ? state.obtenerCotizaciones({ forzar })
           : getDocs(refs.cotizaciones()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() })))
       ]);
 
@@ -795,7 +826,9 @@ export async function mount(root, state) {
     } catch (err) {
       console.warn("Error cargando Inicio:", err);
     } finally {
+      cargando = false;
       if (btnRef && root.isConnected) btnRef.disabled = false;
+      if (lblSync && root.isConnected) lblSync.textContent = "Sincronizar";
     }
   }
 
