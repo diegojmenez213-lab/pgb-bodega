@@ -472,7 +472,6 @@ export async function mount(root, state) {
           ` : ""}
         </div>
 
-        <!-- Filtros exclusivos de la pestaña Bitácora -->
         <div id="barraFiltrosBitacora" class="hidden space-y-2 pt-1.5 border-t border-slate-100">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10px] font-extrabold uppercase text-slate-400 mr-0.5">Persona:</span>
@@ -578,7 +577,6 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <!-- Modal Cambio de Producto / Variante o Devolución en Notas Cerradas -->
     <div id="modalCambioDevolucion" class="hidden fixed inset-0 z-[76] bg-slate-950/60 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-2 sm:p-4">
       <div class="bg-white w-full max-w-xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -1349,7 +1347,7 @@ export async function mount(root, state) {
       root.querySelector("#txtProdReemplazoSel").textContent =
         `${prodReemplazoSel.codigo || prodReemplazoSel.id} — ${prodReemplazoSel.descripcion || ""}${varTxt ? ` (${varTxt})` : ""}`;
 
-      const precioNuevoUnit = Math.max(0, parsearNumeroConComa(inpPrecioReempEl.value));
+      const precioNuevoUnit = Math.max(0, parsearNumeroConComa(inpPrecioReemplazo.value));
       valorNuevo = redondear2(cant * precioNuevoUnit);
       diff = redondear2(valorNuevo - valorDevuelto);
     }
@@ -1818,7 +1816,6 @@ export async function mount(root, state) {
     }
   });
 
-// === FIN PARTE 1 DE 2 — PEGA LA PARTE 2 JUSTO DEBAJO ===
   /* ===== MODAL DESGLOSE DE VENTA ===== */
   root.querySelector("#btnCerrarModalDesglose").addEventListener("click", () => {
     modalDesglose.classList.add("hidden");
@@ -1830,6 +1827,7 @@ export async function mount(root, state) {
   function abrirModalDesglose(n) {
     const items = Array.isArray(n.items) ? n.items : [];
     const pagos = Array.isArray(n.pagos) ? n.pagos : [];
+    const abonos = Array.isArray(n.abonos) ? n.abonos : [];
     const cambios = Array.isArray(n.cambiosDevoluciones) ? n.cambiosDevoluciones : [];
     const env = n.envio || null;
     const montoEnvio = Number(env?.montoEnvioCanal ?? env?.montoEnvioUsd ?? n.montoEnvioCanal ?? n.montoEnvioUsd ?? 0);
@@ -1869,22 +1867,61 @@ export async function mount(root, state) {
         }).join("")
       : `<div class="text-slate-400 text-center py-3">Sin ítems registrados.</div>`;
 
-    const pagosHtml = pagos.length
-      ? pagos.map((p) => {
-          const mUsd = Number(p.montoCanal ?? p.montoUsd ?? 0);
-          const mBs = Number(p.montoBs || 0);
-          const usdtCob = Number(p.usdtAlCobro || 0);
+    const pagosCombinados = [
+      ...pagos.map((p, idx) => ({
+        esAbono: false,
+        orden: Number(p.tsCobro || n.creadoTs || 0) + idx,
+        metodo: p.metodo || "Pago",
+        referencia: p.referencia || "",
+        montoMostrar: Number(p.montoCanal ?? p.montoUsd ?? 0),
+        simMostrar: sim,
+        montoBs: Number(p.montoBs || 0),
+        usdtAlCobro: Number(p.usdtAlCobro || 0),
+        comprobanteId: p.comprobanteId || "",
+        fechaTxt: ""
+      })),
+      ...abonos.map((ab, idx) => {
+        const monAb = ab.monedaDeuda || n.monedaCredito || "USDT";
+        const simAb = simboloMonedaDeuda(monAb);
+        const montoBaseAb = Number(ab.montoUsd || 0);
+        const sobreAb = Number(ab.sobrepagoUsd || 0);
+        const eqUsdt = Number(ab.montoUsdEquivalente || 0);
+        return {
+          esAbono: true,
+          tipoAbono: ab.tipo || "abono",
+          orden: Number(ab.ts || 0) + 1000 + idx,
+          metodo: ab.metodo || "Efectivo USD",
+          referencia: ab.referencia || "",
+          montoMostrar: redondear2(montoBaseAb + sobreAb),
+          simMostrar: simAb,
+          montoBs: Number(ab.montoBs || 0),
+          usdtAlCobro: Number(ab.usdtAlCobro || eqUsdt || 0),
+          comprobanteId: ab.comprobanteId || "",
+          fechaTxt: ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso)
+        };
+      })
+    ].sort((a, b) => a.orden - b.orden);
+
+    const pagosHtml = pagosCombinados.length
+      ? pagosCombinados.map((p) => {
           const esBs = esMetodoBs(p.metodo);
+          const badgeTipo = p.esAbono
+            ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${p.tipoAbono === "diferencia_cambio" ? "bg-violet-700 text-white" : "bg-sky-700 text-white"}">${p.tipoAbono === "diferencia_cambio" ? "DIF. CAMBIO" : "ABONO"}</span>`
+            : `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">INICIAL</span>`;
           return `
-            <div class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
+            <div class="p-2.5 rounded-xl ${p.esAbono ? "bg-sky-50/70 border-sky-200" : "bg-emerald-50/70 border-emerald-200"} border flex items-center justify-between gap-2">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="font-extrabold text-slate-950">${escaparHtml(p.metodo || "Pago")}</span>
+                  ${badgeTipo}
+                  <span class="font-extrabold text-slate-950">${escaparHtml(p.metodo)}</span>
                   ${p.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Ref: ${escaparHtml(p.referencia)}</span>` : ""}
+                  ${p.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(p.comprobanteId)}" data-title="${encodeURIComponent(`${p.metodo} • Nota #${n.folio || n.id}`)}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-sky-300 text-sky-900 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
                 </div>
-                ${esBs && mBs > 0 ? `<div class="text-[11px] font-mono-ve font-bold text-emerald-900 mt-0.5">Bs. ${formatearMilesComa(mBs)}${usdtCob > 0 ? ` • Al cobro: ${formatearMilesComa(usdtCob)} USDT` : ""}</div>` : ""}
+                <div class="text-[11px] font-mono-ve font-bold text-slate-600 mt-0.5">
+                  ${p.fechaTxt ? `${escaparHtml(p.fechaTxt)} • ` : ""}${esBs && p.montoBs > 0 ? `Bs. ${formatearMilesComa(p.montoBs)}` : ""}${p.usdtAlCobro > 0 && (esBs || p.esAbono) ? `${esBs && p.montoBs > 0 ? " • " : ""}Al cobro: ${formatearMilesComa(p.usdtAlCobro)} USDT` : ""}
+                </div>
               </div>
-              <div class="font-mono-ve text-sm font-extrabold text-emerald-800 shrink-0">${sim}${formatearMilesComa(mUsd)}</div>
+              <div class="font-mono-ve text-sm font-extrabold ${p.esAbono ? "text-sky-900" : "text-emerald-800"} shrink-0">${p.simMostrar}${formatearMilesComa(p.montoMostrar)}</div>
             </div>
           `;
         }).join("")
@@ -1939,7 +1976,7 @@ export async function mount(root, state) {
       </div>
 
       <div class="space-y-1.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Desglose de Pago</div>
+        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Desglose de Pago y Abonos (${pagosCombinados.length})</div>
         <div class="space-y-1.5">${pagosHtml}</div>
       </div>
 
@@ -2221,9 +2258,7 @@ export async function mount(root, state) {
   root.querySelector("#editCliDoc").addEventListener("input", (e) => {
     const inpNom = root.querySelector("#editCliNom");
     const cli = buscarClientePorDocumentoFlexible(e.target.value);
-    if (cli && cli.nombre) {
-      inpNom.value = cli.nombre;
-    }
+    if (cli && cli.nombre) inpNom.value = cli.nombre;
     calcularResumenEdicion();
   });
 
@@ -2234,12 +2269,8 @@ export async function mount(root, state) {
     const row = e.target.closest("[data-eidx]");
     if (!row) return;
     const idx = Number(row.dataset.eidx);
-    if (e.target.classList.contains("inp-ecant")) {
-      itemsEdicion[idx].cantidad = Math.max(1, parseInt(e.target.value, 10) || 1);
-    } else if (e.target.classList.contains("inp-eprec")) {
-      const res = formatearTextoEnInputConComa(e.target);
-      itemsEdicion[idx].precioUsd = res.valor;
-    }
+    if (e.target.classList.contains("inp-ecant")) itemsEdicion[idx].cantidad = Math.max(1, parseInt(e.target.value, 10) || 1);
+    else if (e.target.classList.contains("inp-eprec")) itemsEdicion[idx].precioUsd = formatearTextoEnInputConComa(e.target).valor;
     calcularResumenEdicion();
   });
   root.querySelector("#listaItemsEditar").addEventListener("click", (e) => {
@@ -2264,8 +2295,7 @@ export async function mount(root, state) {
     if (!row) return;
     const idx = Number(row.dataset.epidx);
     if (e.target.classList.contains("inp-epmonto")) {
-      const res = formatearTextoEnInputConComa(e.target);
-      pagosEdicion[idx].montoUsd = res.valor;
+      pagosEdicion[idx].montoUsd = formatearTextoEnInputConComa(e.target).valor;
       calcularResumenEdicion();
     } else if (e.target.classList.contains("inp-epref")) {
       pagosEdicion[idx].referencia = e.target.value.trim();
@@ -2289,39 +2319,28 @@ export async function mount(root, state) {
   root.querySelector("#btnGuardarEdicionNota").addEventListener("click", async () => {
     if (guardandoEdicion || !notaEnEdicion) return;
     if (!itemsEdicion.length) return alert("Agrega al menos un producto a la nota.");
-    if (!esEditableHoy(notaEnEdicion)) {
-      return alert("Esta nota ya no pertenece a la jornada activa, está cerrada o ya tiene abonos.");
-    }
+    if (!esEditableHoy(notaEnEdicion)) return alert("Esta nota ya no pertenece a la jornada activa, está cerrada o ya tiene abonos.");
 
     const docEditado = normalizarIdVE(root.querySelector("#editCliDoc").value) || "V-00000000";
     const nomEditado = root.querySelector("#editCliNom").value.trim() || "Consumidor Final";
     const esClienteRealEdit = Boolean(docEditado && docEditado !== "V-00000000");
 
     const cliRegistrado = esClienteRealEdit ? buscarClientePorDocumentoFlexible(docEditado) : null;
-    if (cliRegistrado && cliRegistrado.nombre) {
-      if (normalizarTextoComparacion(nomEditado) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
-        return alert(
-          `El nombre del cliente no corresponde a la cédula registrada.\n\n` +
-          `• Cédula / RIF: ${cliRegistrado.id || docEditado}\n` +
-          `• Nombre registrado: ${cliRegistrado.nombre}`
-        );
-      }
+    if (cliRegistrado && cliRegistrado.nombre && normalizarTextoComparacion(nomEditado) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
+      return alert(`El nombre del cliente no corresponde a la cédula registrada.\n\n• Cédula / RIF: ${cliRegistrado.id || docEditado}\n• Nombre registrado: ${cliRegistrado.nombre}`);
     }
 
     const res = calcularResumenEdicion();
     const { subtotalProdUsd, totalUsd, descFavorPrevio, descFavorNuevo, restante, excedente, esCre } = res;
     const diasCre = esCre ? Math.max(1, parseInt(root.querySelector("#editDiasCredito").value, 10) || 15) : 0;
     const sim = simboloCanalNota(notaEnEdicion);
-
     const tarifaNota = notaEnEdicion.tarifaVentaModo || "USDT";
     const tasasLive = obtenerTasasActivasArchivo(state);
     const tasaBcv = Number(notaEnEdicion.tasaBcvUsada || tasasLive.bcv || 0);
     const tasaUsdt = Number(notaEnEdicion.tasaUsdtUsada || tasasLive.usdt || 0);
     const tasaEur = Number(notaEnEdicion.tasaEurUsada || tasasLive.eur || 0);
     const tasasNotaObj = { bcv: tasaBcv, usdt: tasaUsdt, eur: tasaEur };
-    const tasaCanal = tarifaNota === "EUR"
-      ? (tasaEur > 0 ? tasaEur : tasaBcv)
-      : (tarifaNota === "USDT" ? (tasaUsdt > 0 ? tasaUsdt : tasaBcv) : (tasaBcv > 0 ? tasaBcv : tasaUsdt));
+    const tasaCanal = tarifaNota === "EUR" ? (tasaEur > 0 ? tasaEur : tasaBcv) : (tarifaNota === "USDT" ? (tasaUsdt > 0 ? tasaUsdt : tasaBcv) : (tasaBcv > 0 ? tasaBcv : tasaUsdt));
 
     const tasaParaPagoEdit = (p) => {
       const m = String(p.metodo || "").toLowerCase();
@@ -2335,12 +2354,8 @@ export async function mount(root, state) {
       return tasaCanal;
     };
 
-    if (!esCre && restante > 0.01) {
-      return alert(`Faltan ${sim}${formatearMilesComa(restante)} por cubrir o cambia la condición a Crédito.`);
-    }
-    if (esCre && restante > 0.01 && !esClienteRealEdit) {
-      return alert("Para dejar saldo a Crédito la nota debe tener una Cédula o RIF real.");
-    }
+    if (!esCre && restante > 0.01) return alert(`Faltan ${sim}${formatearMilesComa(restante)} por cubrir o cambia la condición a Crédito.`);
+    if (esCre && restante > 0.01 && !esClienteRealEdit) return alert("Para dejar saldo a Crédito la nota debe tener una Cédula o RIF real.");
 
     const folioEdit = notaEnEdicion.folio || notaEnEdicion.id;
     const totalPrevio = Number(notaEnEdicion.totalCanal ?? notaEnEdicion.totalUsd ?? 0);
@@ -2359,34 +2374,16 @@ export async function mount(root, state) {
       .map((p) => {
         const usd = redondear2(Number(p.montoUsd || 0));
         const tPago = tasaParaPagoEdit(p);
-        const bsCalc = (esMetodoBs(p.metodo) || esMetodoEur(p.metodo))
-          ? (tPago > 0 ? redondear2(usd * tPago) : redondear2(Number(p.montoBs || 0)))
-          : 0;
+        const bsCalc = (esMetodoBs(p.metodo) || esMetodoEur(p.metodo)) ? (tPago > 0 ? redondear2(usd * tPago) : redondear2(Number(p.montoBs || 0))) : 0;
         const tUsdtCobro = Number(p.tasaUsdtAlCobro || tasaUsdt || 0);
-        const usdtAlCobro = calcularUsdtAlCobroPago({
-          metodo: p.metodo,
-          montoUsd: usd,
-          montoBs: bsCalc,
-          tasaUsdt: tUsdtCobro
-        });
-
         const obj = {
-          metodo: p.metodo,
-          montoCanal: usd,
-          montoUsd: usd,
-          montoBs: bsCalc,
-          usdtAlCobro,
-          tasaUsdtAlCobro: tUsdtCobro,
-          tsCobro: Number(p.tsCobro || notaEnEdicion.creadoTs || ahoraEdicion),
-          referencia: String(p.referencia || "").trim(),
-          tieneCapture: Boolean(p.tieneCapture || p.comprobanteId),
-          comprobanteId: p.comprobanteId || "",
-          captureTipo: p.captureTipo || "",
-          captureNombre: p.captureNombre || ""
+          metodo: p.metodo, montoCanal: usd, montoUsd: usd, montoBs: bsCalc,
+          usdtAlCobro: calcularUsdtAlCobroPago({ metodo: p.metodo, montoUsd: usd, montoBs: bsCalc, tasaUsdt: tUsdtCobro }),
+          tasaUsdtAlCobro: tUsdtCobro, tsCobro: Number(p.tsCobro || notaEnEdicion.creadoTs || ahoraEdicion),
+          referencia: String(p.referencia || "").trim(), tieneCapture: Boolean(p.tieneCapture || p.comprobanteId),
+          comprobanteId: p.comprobanteId || "", captureTipo: p.captureTipo || "", captureNombre: p.captureNombre || ""
         };
-        if (esMetodoBs(p.metodo)) {
-          obj.tasaBsModo = p.tasaBsModo || tarifaNota;
-        }
+        if (esMetodoBs(p.metodo)) obj.tasaBsModo = p.tasaBsModo || tarifaNota;
         return obj;
       });
 
@@ -2395,11 +2392,7 @@ export async function mount(root, state) {
 
     if (vueltoEntregadoUsd > 0.01 && pagosLimpios.length) {
       let porRestar = vueltoEntregadoUsd;
-      const ordenIndices = pagosLimpios
-        .map((p, idx) => ({ idx, esEfectivo: p.metodo.toLowerCase().includes("efectivo") }))
-        .sort((a, b) => Number(b.esEfectivo) - Number(a.esEfectivo))
-        .map((x) => x.idx);
-
+      const ordenIndices = pagosLimpios.map((p, idx) => ({ idx, esEfectivo: p.metodo.toLowerCase().includes("efectivo") })).sort((a, b) => Number(b.esEfectivo) - Number(a.esEfectivo)).map((x) => x.idx);
       for (const i of ordenIndices) {
         if (porRestar <= 0.005) break;
         const desc = Math.min(pagosLimpios[i].montoUsd, porRestar);
@@ -2407,95 +2400,45 @@ export async function mount(root, state) {
         pagosLimpios[i].montoUsd = redondear2(pagosLimpios[i].montoUsd - desc);
         pagosLimpios[i].montoCanal = pagosLimpios[i].montoUsd;
         const tPago = tasaParaPagoEdit(pagosLimpios[i]);
-        if ((esMetodoBs(pagosLimpios[i].metodo) || esMetodoEur(pagosLimpios[i].metodo)) && tPago > 0) {
-          pagosLimpios[i].montoBs = redondear2(pagosLimpios[i].montoUsd * tPago);
-        }
-        pagosLimpios[i].usdtAlCobro = calcularUsdtAlCobroPago({
-          metodo: pagosLimpios[i].metodo,
-          montoUsd: pagosLimpios[i].montoUsd,
-          montoBs: pagosLimpios[i].montoBs,
-          tasaUsdt: pagosLimpios[i].tasaUsdtAlCobro
-        });
+        if ((esMetodoBs(pagosLimpios[i].metodo) || esMetodoEur(pagosLimpios[i].metodo)) && tPago > 0) pagosLimpios[i].montoBs = redondear2(pagosLimpios[i].montoUsd * tPago);
+        pagosLimpios[i].usdtAlCobro = calcularUsdtAlCobroPago({ metodo: pagosLimpios[i].metodo, montoUsd: pagosLimpios[i].montoUsd, montoBs: pagosLimpios[i].montoBs, tasaUsdt: pagosLimpios[i].tasaUsdtAlCobro });
         porRestar = redondear2(porRestar - desc);
       }
       pagosLimpios = pagosLimpios.filter((p) => p.montoUsd > 0.005 || Boolean(p.comprobanteId));
     }
 
-    let sobrepagoMetodo = "";
-    let sobrepagoTasaModo = tarifaNota;
-    let sobrepagoNuevoOrig = 0;
+    let sobrepagoMetodo = "", sobrepagoTasaModo = tarifaNota, sobrepagoNuevoOrig = 0;
     if (sobrepagoNuevo > 0.01 && pagosLimpios.length) {
       const pagoOrigen = [...pagosLimpios].reverse().find((p) => Number(p.montoUsd || 0) > 0) || pagosLimpios[0];
       sobrepagoMetodo = pagoOrigen?.metodo || "Efectivo USD";
       const metLow = String(sobrepagoMetodo).toLowerCase();
-      sobrepagoTasaModo = metLow.includes("bs")
-        ? (pagoOrigen?.tasaBsModo || tarifaNota || "BCV")
-        : (metLow.includes("usdt") ? "USDT" : (metLow.includes("eur") ? "EUR" : tarifaNota));
+      sobrepagoTasaModo = metLow.includes("bs") ? (pagoOrigen?.tasaBsModo || tarifaNota || "BCV") : (metLow.includes("usdt") ? "USDT" : (metLow.includes("eur") ? "EUR" : tarifaNota));
       sobrepagoNuevoOrig = convertirEntreModosTasa(sobrepagoNuevo, tarifaNota, sobrepagoTasaModo, tasasNotaObj);
     }
 
     const cambiosAud = [];
     let huboCambioPrecio = false;
-    if (Math.abs(totalPrevio - totalUsd) > 0.005) {
-      cambiosAud.push({
-        campo: "Total Nota",
-        antes: `${sim}${formatearMilesComa(totalPrevio)}`,
-        despues: `${sim}${formatearMilesComa(totalUsd)}`
-      });
-    }
-    if ((notaEnEdicion.cliente?.nombre || "Consumidor Final") !== nomEditado) {
-      cambiosAud.push({
-        campo: "Cliente",
-        antes: notaEnEdicion.cliente?.nombre || "Consumidor Final",
-        despues: `${nomEditado} (${docEditado})`
-      });
-    }
-    const itemsOrig = Array.isArray(notaEnEdicion.items) ? notaEnEdicion.items : [];
-    const mapaOrig = new Map(itemsOrig.map((it) => [it.prodId || it.id || it.codigo, it]));
+    if (Math.abs(totalPrevio - totalUsd) > 0.005) cambiosAud.push({ campo: "Total Nota", antes: `${sim}${formatearMilesComa(totalPrevio)}`, despues: `${sim}${formatearMilesComa(totalUsd)}` });
+    if ((notaEnEdicion.cliente?.nombre || "Consumidor Final") !== nomEditado) cambiosAud.push({ campo: "Cliente", antes: notaEnEdicion.cliente?.nombre || "Consumidor Final", despues: `${nomEditado} (${docEditado})` });
+    const mapaOrig = new Map((notaEnEdicion.items || []).map((it) => [it.prodId || it.id || it.codigo, it]));
     for (const itNew of itemsEdicion) {
-      const key = itNew.prodId || itNew.id || itNew.codigo;
-      const itOld = mapaOrig.get(key);
+      const itOld = mapaOrig.get(itNew.prodId || itNew.id || itNew.codigo);
       if (itOld) {
         const pOld = Number(itOld.precioCanal ?? itOld.precioUsd ?? 0);
-        if (Math.abs(pOld - Number(itNew.precioUsd || 0)) > 0.005) {
-          huboCambioPrecio = true;
-          cambiosAud.push({
-            campo: `Precio ${itNew.codigo || itNew.descripcion}`,
-            antes: `${sim}${formatearMilesComa(pOld)}`,
-            despues: `${sim}${formatearMilesComa(itNew.precioUsd)}`
-          });
-        }
-        if (Number(itOld.cantidad || 0) !== Number(itNew.cantidad || 0)) {
-          cambiosAud.push({
-            campo: `Cant. ${itNew.codigo || itNew.descripcion}`,
-            antes: `${itOld.cantidad} und`,
-            despues: `${itNew.cantidad} und`
-          });
-        }
+        if (Math.abs(pOld - Number(itNew.precioUsd || 0)) > 0.005) { huboCambioPrecio = true; cambiosAud.push({ campo: `Precio ${itNew.codigo || itNew.descripcion}`, antes: `${sim}${formatearMilesComa(pOld)}`, despues: `${sim}${formatearMilesComa(itNew.precioUsd)}` }); }
+        if (Number(itOld.cantidad || 0) !== Number(itNew.cantidad || 0)) cambiosAud.push({ campo: `Cant. ${itNew.codigo || itNew.descripcion}`, antes: `${itOld.cantidad} und`, despues: `${itNew.cantidad} und` });
       }
     }
-    if (Boolean(notaEnEdicion.esCredito) !== Boolean(esCre && restante > 0.01)) {
-      cambiosAud.push({
-        campo: "Condición",
-        antes: notaEnEdicion.esCredito ? "Crédito" : "Contado",
-        despues: (esCre && restante > 0.01) ? `Crédito (${diasCre}d)` : "Contado"
-      });
-    }
+    if (Boolean(notaEnEdicion.esCredito) !== Boolean(esCre && restante > 0.01)) cambiosAud.push({ campo: "Condición", antes: notaEnEdicion.esCredito ? "Crédito" : "Contado", despues: (esCre && restante > 0.01) ? `Crédito (${diasCre}d)` : "Contado" });
 
     guardandoEdicion = true;
     const btn = root.querySelector("#btnGuardarEdicionNota");
-    btn.disabled = true;
-    btn.textContent = "Guardando...";
+    btn.disabled = true; btn.textContent = "Guardando...";
 
     try {
       const notaRef = doc(refs.notasEntrega(), notaEnEdicion.id);
       const notaIdEdit = notaEnEdicion.id;
-      const itemsFinales = itemsEdicion.map((it) => ({
-        ...it,
-        cantidad: Math.max(1, Number(it.cantidad || 1)),
-        precioCanal: redondear2(it.precioUsd),
-        precioUsd: redondear2(it.precioUsd)
-      }));
+      const itemsFinales = itemsEdicion.map((it) => ({ ...it, cantidad: Math.max(1, Number(it.cantidad || 1)), precioCanal: redondear2(it.precioUsd), precioUsd: redondear2(it.precioUsd) }));
       const nombreEditor = auth.firmante?.nombre || state.sesion.usuario || "Administrador";
 
       await runTransaction(db, async (tx) => {
@@ -2508,225 +2451,108 @@ export async function mount(root, state) {
         const resumenProd = new Map();
         const acumular = (lista, campo) => {
           for (const it of lista) {
-            const pid = it.prodId || it.id;
-            const cant = Number(it.cantidad || 0);
+            const pid = it.prodId || it.id, cant = Number(it.cantidad || 0);
             if (!pid || cant <= 0) continue;
             const rec = resumenProd.get(pid) || { oldAlm: 0, newAlm: 0, oldPla: 0, newPla: 0 };
-            if (!usaDobleInventario || it.origen === "almacen") rec[`${campo}Alm`] += cant;
-            else rec[`${campo}Pla`] += cant;
+            if (!usaDobleInventario || it.origen === "almacen") rec[`${campo}Alm`] += cant; else rec[`${campo}Pla`] += cant;
             resumenProd.set(pid, rec);
           }
         };
-        acumular(actualData.items || [], "old");
-        acumular(itemsFinales, "new");
+        acumular(actualData.items || [], "old"); acumular(itemsFinales, "new");
 
         const prodSnaps = new Map();
-        for (const pid of resumenProd.keys()) {
-          prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
-        }
+        for (const pid of resumenProd.keys()) prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
 
         const docAnterior = normalizarIdVE(actualData.cliente?.documento || "");
         const esClienteRealAnterior = Boolean(docAnterior && docAnterior !== "V-00000000");
-
-        let cliAnteriorRef = null;
-        let cliAnteriorData = {};
-        if (esClienteRealAnterior) {
-          cliAnteriorRef = doc(refs.clientes(), docAnterior);
-          const cliSnap = await tx.get(cliAnteriorRef);
-          cliAnteriorData = cliSnap.data() || {};
-        }
-
-        let cliNuevoRef = null;
-        let cliNuevoData = {};
+        let cliAnteriorRef = null, cliAnteriorData = {};
+        if (esClienteRealAnterior) { cliAnteriorRef = doc(refs.clientes(), docAnterior); cliAnteriorData = (await tx.get(cliAnteriorRef)).data() || {}; }
+        let cliNuevoRef = null, cliNuevoData = {};
         if (esClienteRealEdit) {
-          if (docEditado === docAnterior && cliAnteriorRef) {
-            cliNuevoRef = cliAnteriorRef;
-            cliNuevoData = cliAnteriorData;
-          } else {
-            cliNuevoRef = doc(refs.clientes(), docEditado);
-            const cliNuevoSnap = await tx.get(cliNuevoRef);
-            cliNuevoData = cliNuevoSnap.data() || {};
-          }
+          if (docEditado === docAnterior && cliAnteriorRef) { cliNuevoRef = cliAnteriorRef; cliNuevoData = cliAnteriorData; }
+          else { cliNuevoRef = doc(refs.clientes(), docEditado); cliNuevoData = (await tx.get(cliNuevoRef)).data() || {}; }
         }
 
         const favorAnteriorCli = Number(cliAnteriorData.saldoAFavorUsd ?? cliAnteriorData.saldoFavorUsd ?? 0);
         const favorNuevoCli = Number(cliNuevoData.saldoAFavorUsd ?? cliNuevoData.saldoFavorUsd ?? 0);
-        const preciosNuevoCli = (cliNuevoData.preciosPorVariante && typeof cliNuevoData.preciosPorVariante === "object")
-          ? { ...cliNuevoData.preciosPorVariante }
-          : {};
+        const preciosNuevoCli = (cliNuevoData.preciosPorVariante && typeof cliNuevoData.preciosPorVariante === "object") ? { ...cliNuevoData.preciosPorVariante } : {};
 
         for (const [pid, r] of resumenProd.entries()) {
           const pData = prodSnaps.get(pid)?.data() || {};
-          const curAlm = Number(pData.stockAlmacen || 0);
-          const curPed = Number(pData.pedidosPlantaCount || 0);
           const payloadProd = {};
-          if (r.oldAlm !== r.newAlm) payloadProd.stockAlmacen = Math.max(0, curAlm + r.oldAlm - r.newAlm);
-          if (usaDobleInventario && r.oldPla !== r.newPla) {
-            payloadProd.pedidosPlantaCount = Math.max(0, curPed - r.oldPla + r.newPla);
-          }
+          if (r.oldAlm !== r.newAlm) payloadProd.stockAlmacen = Math.max(0, Number(pData.stockAlmacen || 0) + r.oldAlm - r.newAlm);
+          if (usaDobleInventario && r.oldPla !== r.newPla) payloadProd.pedidosPlantaCount = Math.max(0, Number(pData.pedidosPlantaCount || 0) - r.oldPla + r.newPla);
           if (Object.keys(payloadProd).length) tx.set(doc(refs.catalogo(), pid), payloadProd, { merge: true });
         }
 
         const descPrevOrig = Number(actualData.saldoFavorDescontadoOriginal ?? actualData.saldoFavorAplicadoUsd ?? 0);
         const sobrePrevOrig = Number(actualData.sobrepagoAcreditadoOriginal ?? actualData.sobrepagoUsd ?? 0);
-        const descFavorNuevoOrig = (descFavorPrevio > 0.01 && descFavorNuevo > 0.01)
-          ? redondear2(descPrevOrig * Math.min(1, descFavorNuevo / descFavorPrevio))
-          : 0;
+        const descFavorNuevoOrig = (descFavorPrevio > 0.01 && descFavorNuevo > 0.01) ? redondear2(descPrevOrig * Math.min(1, descFavorNuevo / descFavorPrevio)) : 0;
 
         if (esClienteRealAnterior && docAnterior === docEditado && cliAnteriorRef) {
-          const deltaFavor = descPrevOrig - sobrePrevOrig - descFavorNuevoOrig + sobrepagoNuevoOrig;
-          const nuevoFavor = Math.max(0, redondear2(favorAnteriorCli + deltaFavor));
-          const payloadCli = {
-            documento: docEditado,
-            nombre: nomEditado,
-            saldoAFavorUsd: nuevoFavor,
-            saldoFavorUsd: nuevoFavor,
-            actualizadoEn: serverTimestamp()
-          };
-          if (sobrepagoNuevoOrig > 0.01) {
-            payloadCli.saldoFavorMetodo = sobrepagoMetodo;
-            payloadCli.saldoFavorTasaModo = sobrepagoTasaModo;
-          } else if (nuevoFavor <= 0.01) {
-            payloadCli.saldoFavorMetodo = "";
-            payloadCli.saldoFavorTasaModo = "";
-          } else if (!cliAnteriorData.saldoFavorTasaModo && actualData.saldoFavorOrigenModoUsado) {
-            payloadCli.saldoFavorTasaModo = actualData.saldoFavorOrigenModoUsado;
-          }
+          const nuevoFavor = Math.max(0, redondear2(favorAnteriorCli + descPrevOrig - sobrePrevOrig - descFavorNuevoOrig + sobrepagoNuevoOrig));
+          const payloadCli = { documento: docEditado, nombre: nomEditado, saldoAFavorUsd: nuevoFavor, saldoFavorUsd: nuevoFavor, actualizadoEn: serverTimestamp() };
+          if (sobrepagoNuevoOrig > 0.01) { payloadCli.saldoFavorMetodo = sobrepagoMetodo; payloadCli.saldoFavorTasaModo = sobrepagoTasaModo; }
+          else if (nuevoFavor <= 0.01) { payloadCli.saldoFavorMetodo = ""; payloadCli.saldoFavorTasaModo = ""; }
           tx.set(cliAnteriorRef, payloadCli, { merge: true });
         } else {
           if (esClienteRealAnterior && cliAnteriorRef && (descPrevOrig > 0.01 || sobrePrevOrig > 0.01)) {
             const nuevoFavorAnt = Math.max(0, redondear2(favorAnteriorCli + descPrevOrig - sobrePrevOrig));
-            const payloadAnt = {
-              saldoAFavorUsd: nuevoFavorAnt,
-              saldoFavorUsd: nuevoFavorAnt,
-              actualizadoEn: serverTimestamp()
-            };
-            if (nuevoFavorAnt <= 0.01) {
-              payloadAnt.saldoFavorMetodo = "";
-              payloadAnt.saldoFavorTasaModo = "";
-            } else if (!cliAnteriorData.saldoFavorTasaModo && actualData.saldoFavorOrigenModoUsado) {
-              payloadAnt.saldoFavorTasaModo = actualData.saldoFavorOrigenModoUsado;
-            }
-            tx.set(cliAnteriorRef, payloadAnt, { merge: true });
+            tx.set(cliAnteriorRef, { saldoAFavorUsd: nuevoFavorAnt, saldoFavorUsd: nuevoFavorAnt, actualizadoEn: serverTimestamp() }, { merge: true });
           }
           if (esClienteRealEdit && cliNuevoRef) {
             const nuevoFavorNew = Math.max(0, redondear2(favorNuevoCli - descFavorNuevoOrig + sobrepagoNuevoOrig));
-            const payloadNew = {
-              documento: docEditado,
-              nombre: nomEditado,
-              saldoAFavorUsd: nuevoFavorNew,
-              saldoFavorUsd: nuevoFavorNew,
-              actualizadoEn: serverTimestamp()
-            };
-            if (sobrepagoNuevoOrig > 0.01) {
-              payloadNew.saldoFavorMetodo = sobrepagoMetodo;
-              payloadNew.saldoFavorTasaModo = sobrepagoTasaModo;
-            } else if (nuevoFavorNew <= 0.01) {
-              payloadNew.saldoFavorMetodo = "";
-              payloadNew.saldoFavorTasaModo = "";
-            }
+            const payloadNew = { documento: docEditado, nombre: nomEditado, saldoAFavorUsd: nuevoFavorNew, saldoFavorUsd: nuevoFavorNew, actualizadoEn: serverTimestamp() };
+            if (sobrepagoNuevoOrig > 0.01) { payloadNew.saldoFavorMetodo = sobrepagoMetodo; payloadNew.saldoFavorTasaModo = sobrepagoTasaModo; }
             tx.set(cliNuevoRef, payloadNew, { merge: true });
           }
         }
 
         const itemsEnriquecidos = itemsFinales.map((it) => {
-          const pid = it.prodId || it.id;
-          const pData = prodSnaps.get(pid)?.data() || {};
-          const costoDef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(pData.costoUsd || 0);
-          return { ...it, costoUsd: costoDef };
+          const pData = prodSnaps.get(it.prodId || it.id)?.data() || {};
+          return { ...it, costoUsd: Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(pData.costoUsd || 0) };
         });
 
         if (esModoCalzado && esClienteRealEdit && cliNuevoRef) {
           for (const it of itemsEnriquecidos) {
             const claveVar = construirClaveVariantePrecio(it);
-            if (!claveVar) continue;
-            const precioItem = Number(it.precioCanal ?? it.precioUsd ?? 0);
-            if (precioItem <= 0) continue;
-            const baseUsdtItem = extraerBaseUsdtDesdePrecioYCanal(precioItem, tarifaNota);
-            if (baseUsdtItem <= 0) continue;
-
-            preciosNuevoCli[claveVar] = {
-              codigo: it.codigo || "",
-              talla: it.talla || "",
-              colorProducto: it.colorProducto || "",
-              precioUsdt: baseUsdtItem,
-              precioUsd: baseUsdtItem,
-              folio: actualData.folio || folioEdit,
-              actualizadoTs: ahoraEdicion
-            };
+            const baseUsdtItem = extraerBaseUsdtDesdePrecioYCanal(Number(it.precioCanal ?? it.precioUsd ?? 0), tarifaNota);
+            if (claveVar && baseUsdtItem > 0) preciosNuevoCli[claveVar] = { codigo: it.codigo || "", talla: it.talla || "", colorProducto: it.colorProducto || "", precioUsdt: baseUsdtItem, precioUsd: baseUsdtItem, folio: actualData.folio || folioEdit, actualizadoTs: ahoraEdicion };
           }
-          if (Object.keys(preciosNuevoCli).length) {
-            tx.set(cliNuevoRef, { preciosPorVariante: preciosNuevoCli }, { merge: true });
-          }
+          if (Object.keys(preciosNuevoCli).length) tx.set(cliNuevoRef, { preciosPorVariante: preciosNuevoCli }, { merge: true });
         }
 
-        const costoTotalUsd = redondear2(
-          itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0)
-        );
-        const utilidadUsd = redondear2(subtotalProdUsd - costoTotalUsd);
+        const costoTotalUsd = redondear2(itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0));
         const saldoPendienteUsd = esCre ? restante : 0;
         const esCreditoFinal = esCre && saldoPendienteUsd > 0.01;
         const baseTs = Number(actualData.creadoTs || Date.now());
-        const venceTs = esCreditoFinal ? baseTs + diasCre * 86400000 : baseTs;
         const capCount = pagosLimpios.filter((p) => Boolean(p.comprobanteId)).length;
 
         tx.update(notaRef, {
-          cliente: { documento: docEditado, nombre: nomEditado },
-          items: itemsEnriquecidos,
-          pagos: pagosLimpios,
-          tieneCapturePago: capCount > 0,
-          pagosConCaptureCount: capCount,
-          vueltoEntregadoUsd: 0,
-          vueltoEntregadoCanal: 0,
-          vueltoEntregadoBs: 0,
-          subtotalProductosUsd: subtotalProdUsd,
-          subtotalProductosCanal: subtotalProdUsd,
-          totalUsd,
-          totalCanal: totalUsd,
-          costoTotalUsd,
-          utilidadUsd,
-          saldoFavorAplicadoUsd: descFavorNuevo,
-          saldoFavorAplicadoCanal: descFavorNuevo,
-          saldoFavorDescontadoOriginal: descFavorNuevoOrig,
-          sobrepagoUsd: sobrepagoNuevo,
-          sobrepagoCanal: sobrepagoNuevo,
-          sobrepagoAcreditadoOriginal: sobrepagoNuevoOrig,
-          sobrepagoMetodo,
-          sobrepagoTasaModo,
-          esCredito: esCreditoFinal,
-          diasCredito: esCreditoFinal ? diasCre : 0,
-          venceTs,
-          saldoPendienteUsd,
-          saldoPendienteCanal: saldoPendienteUsd,
-          editadaEn: serverTimestamp(),
-          editadaPor: nombreEditor
+          cliente: { documento: docEditado, nombre: nomEditado }, items: itemsEnriquecidos, pagos: pagosLimpios,
+          tieneCapturePago: capCount > 0, pagosConCaptureCount: capCount,
+          vueltoEntregadoUsd: 0, vueltoEntregadoCanal: 0, vueltoEntregadoBs: 0,
+          subtotalProductosUsd: subtotalProdUsd, subtotalProductosCanal: subtotalProdUsd,
+          totalUsd, totalCanal: totalUsd, costoTotalUsd, utilidadUsd: redondear2(subtotalProdUsd - costoTotalUsd),
+          saldoFavorAplicadoUsd: descFavorNuevo, saldoFavorAplicadoCanal: descFavorNuevo, saldoFavorDescontadoOriginal: descFavorNuevoOrig,
+          sobrepagoUsd: sobrepagoNuevo, sobrepagoCanal: sobrepagoNuevo, sobrepagoAcreditadoOriginal: sobrepagoNuevoOrig,
+          sobrepagoMetodo, sobrepagoTasaModo, esCredito: esCreditoFinal, diasCredito: esCreditoFinal ? diasCre : 0,
+          venceTs: esCreditoFinal ? baseTs + diasCre * 86400000 : baseTs, saldoPendienteUsd, saldoPendienteCanal: saldoPendienteUsd,
+          editadaEn: serverTimestamp(), editadaPor: nombreEditor
         });
       });
 
       await registrarEventoAuditoria(state, {
-        modulo: "archivo",
-        categoria: huboCambioPrecio ? "precios" : "ventas",
-        accion: `Nota #${folioEdit} editada`,
+        modulo: "archivo", categoria: huboCambioPrecio ? "precios" : "ventas", accion: `Nota #${folioEdit} editada`,
         resumen: `Cliente: ${nomEditado} • Total: ${sim}${formatearMilesComa(totalPrevio)} → ${sim}${formatearMilesComa(totalUsd)}.`,
-        entidadId: notaIdEdit,
-        entidadCodigo: `#${folioEdit}`,
-        entidadNombre: nomEditado,
-        cambios: cambiosAud,
-        firmante: auth.firmante
+        entidadId: notaIdEdit, entidadCodigo: `#${folioEdit}`, entidadNombre: nomEditado, cambios: cambiosAud, firmante: auth.firmante
       });
 
       cerrarEdicionNota();
       if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") window.NEXUS_VE_REFRESH_ALERTAS();
       alert(`✓ Nota #${folioEdit} actualizada y firmada por ${nombreEditor}.`);
-    } catch (err) {
-      alert("No se pudo editar la nota: " + err.message);
-    } finally {
-      guardandoEdicion = false;
-      if (root.isConnected) {
-        btn.disabled = false;
-        btn.textContent = "🔐 Guardar Cambios en la Nota";
-      }
-    }
+    } catch (err) { alert("No se pudo editar la nota: " + err.message); }
+    finally { guardandoEdicion = false; if (root.isConnected) { btn.disabled = false; btn.textContent = "🔐 Guardar Cambios en la Nota"; } }
   });
 
   async function mostrarArchivoEnVisor(compId, titulo = "Comprobante") {
@@ -2736,29 +2562,19 @@ export async function mount(root, state) {
     root.querySelector("#lblVisorCaptureNombre").textContent = titulo;
     visorBox.classList.remove("hidden");
     contMedia.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
-
     try {
       let data = cacheComprobantes.get(compId);
       if (!data) {
         const snap = await getDoc(doc(refs.comprobantes(), compId));
-        if (!snap.exists()) {
-          contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">No se encontró el archivo adjunto.</div>`;
-          return;
-        }
-        data = snap.data();
-        cacheComprobantes.set(compId, data);
+        if (!snap.exists()) { contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">No se encontró el archivo adjunto.</div>`; return; }
+        data = snap.data(); cacheComprobantes.set(compId, data);
       }
-
       btnDesc.href = data.dataUrl;
       btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
-      if (data.tipoArchivo === "pdf" || data.tipo === "pdf") {
-        contMedia.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[55vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
-      } else {
-        contMedia.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[58vh] w-auto object-contain rounded-xl shadow" />`;
-      }
-    } catch (err) {
-      contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Error: ${escaparHtml(err.message)}</div>`;
-    }
+      contMedia.innerHTML = (data.tipoArchivo === "pdf" || data.tipo === "pdf")
+        ? `<iframe src="${data.dataUrl}" class="w-full h-[55vh] rounded-xl border border-slate-300 bg-white"></iframe>`
+        : `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[58vh] w-auto object-contain rounded-xl shadow" />`;
+    } catch (err) { contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Error: ${escaparHtml(err.message)}</div>`; }
   }
 
   function renderModalCapturesNota() {
@@ -2766,12 +2582,7 @@ export async function mount(root, state) {
     const n = notaCapturesActiva;
     const pagos = Array.isArray(n.pagos) ? n.pagos : [];
     const cont = root.querySelector("#listaPagosCaptures");
-
-    if (!pagos.length) {
-      cont.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-semibold">Esta nota fue emitida a crédito sin abono inicial.</div>`;
-      return;
-    }
-
+    if (!pagos.length) { cont.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-semibold">Esta nota fue emitida a crédito sin abono inicial.</div>`; return; }
     cont.innerHTML = pagos.map((p, idx) => {
       const tieneCap = Boolean(p.comprobanteId);
       const montoPago = Number(p.montoCanal ?? p.montoUsd ?? 0);
@@ -2784,19 +2595,13 @@ export async function mount(root, state) {
               ${p.montoBs > 0 && String(p.metodo || "").includes("Bs") ? `<span class="font-mono-ve text-[10px] font-bold text-slate-600">(Bs. ${formatearMilesComa(p.montoBs)})</span>` : ""}
               ${p.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Ref: ${escaparHtml(p.referencia)}</span>` : ""}
             </div>
-            <div class="text-[11px] font-bold mt-0.5 ${tieneCap ? "text-emerald-800" : "text-amber-900"}">
-              ${tieneCap ? `✓ Comprobante adjunto: ${escaparHtml(p.captureNombre || "Soporte")}` : "⚠️ Sin comprobante adjunto todavía"}
-            </div>
+            <div class="text-[11px] font-bold mt-0.5 ${tieneCap ? "text-emerald-800" : "text-amber-900"}">${tieneCap ? `✓ Comprobante adjunto: ${escaparHtml(p.captureNombre || "Soporte")}` : "⚠️ Sin comprobante adjunto todavía"}</div>
           </div>
-
           <div class="flex items-center gap-1.5 shrink-0">
             <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="inp-dif-cap hidden" />
-            ${tieneCap ? `
-              <button type="button" class="btn-ver-cap-modal px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer">👁 Ver</button>
-              <button type="button" class="btn-subir-cap-modal px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer">↻ Cambiar</button>
-            ` : `
-              <button type="button" class="btn-subir-cap-modal px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer">📎 Adjuntar</button>
-            `}
+            ${tieneCap
+              ? `<button type="button" class="btn-ver-cap-modal px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer">👁 Ver</button><button type="button" class="btn-subir-cap-modal px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer">↻ Cambiar</button>`
+              : `<button type="button" class="btn-subir-cap-modal px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer">📎 Adjuntar</button>`}
           </div>
         </div>
       `;
@@ -2809,31 +2614,20 @@ export async function mount(root, state) {
     root.querySelector("#visorArchivoCapture").classList.add("hidden");
     renderModalCapturesNota();
     modalCaptures.classList.remove("hidden");
-
     const primerCap = (n.pagos || []).find((p) => Boolean(p.comprobanteId));
-    if (primerCap?.comprobanteId) {
-      mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo} (${simboloCanalNota(n)}${formatearMilesComa(primerCap.montoCanal ?? primerCap.montoUsd)})`);
-    }
+    if (primerCap?.comprobanteId) mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo} (${simboloCanalNota(n)}${formatearMilesComa(primerCap.montoCanal ?? primerCap.montoUsd)})`);
   }
 
-  root.querySelector("#btnCerrarModalCaptures").addEventListener("click", () => {
-    notaCapturesActiva = null;
-    modalCaptures.classList.add("hidden");
-  });
-  modalCaptures.addEventListener("click", (e) => {
-    if (e.target === modalCaptures) { notaCapturesActiva = null; modalCaptures.classList.add("hidden"); }
-  });
+  root.querySelector("#btnCerrarModalCaptures").addEventListener("click", () => { notaCapturesActiva = null; modalCaptures.classList.add("hidden"); });
+  modalCaptures.addEventListener("click", (e) => { if (e.target === modalCaptures) { notaCapturesActiva = null; modalCaptures.classList.add("hidden"); } });
 
   root.querySelector("#listaPagosCaptures").addEventListener("click", (e) => {
     const row = e.target.closest("[data-cap-pidx]");
     if (!row || !notaCapturesActiva) return;
     const pago = notaCapturesActiva.pagos?.[Number(row.dataset.capPidx)];
     if (!pago) return;
-    if (e.target.closest(".btn-ver-cap-modal") && pago.comprobanteId) {
-      mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo} (${simboloCanalNota(notaCapturesActiva)}${formatearMilesComa(pago.montoCanal ?? pago.montoUsd)})`);
-    } else if (e.target.closest(".btn-subir-cap-modal")) {
-      row.querySelector(".inp-dif-cap")?.click();
-    }
+    if (e.target.closest(".btn-ver-cap-modal") && pago.comprobanteId) mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo} (${simboloCanalNota(notaCapturesActiva)}${formatearMilesComa(pago.montoCanal ?? pago.montoUsd)})`);
+    else if (e.target.closest(".btn-subir-cap-modal")) row.querySelector(".inp-dif-cap")?.click();
   });
 
   root.querySelector("#listaPagosCaptures").addEventListener("change", async (e) => {
@@ -2846,82 +2640,35 @@ export async function mount(root, state) {
     const n = notaCapturesActiva;
     const pago = n.pagos?.[idx];
     if (!pago) return;
-
     try {
       const res = await procesarArchivoComprobante(file);
       const now = Date.now();
       const compId = `COMP-${n.folio || n.id}-P${idx + 1}-${now}`;
-
       await setDoc(doc(refs.comprobantes(), compId), {
-        id: compId,
-        origenTipo: "nota_entrega",
-        notaId: n.id,
-        folio: n.folio || n.id,
-        pagoIndex: idx,
-        metodo: pago.metodo || "Pago",
-        montoUsd: Number(pago.montoCanal ?? pago.montoUsd ?? 0),
-        referencia: pago.referencia || "",
-        tipoArchivo: res.tipo,
-        nombreArchivo: res.nombreArchivo,
-        kb: res.kb,
-        dataUrl: res.dataUrl,
-        clienteNombre: n.cliente?.nombre || "Cliente",
-        clienteDoc: n.cliente?.documento || "",
-        creadoTs: now,
-        fechaIso: obtenerFechaLocalIso(now),
-        usuario: state.sesion?.usuario || "Administrador",
-        creadoEn: serverTimestamp()
+        id: compId, origenTipo: "nota_entrega", notaId: n.id, folio: n.folio || n.id, pagoIndex: idx,
+        metodo: pago.metodo || "Pago", montoUsd: Number(pago.montoCanal ?? pago.montoUsd ?? 0), referencia: pago.referencia || "",
+        tipoArchivo: res.tipo, nombreArchivo: res.nombreArchivo, kb: res.kb, dataUrl: res.dataUrl,
+        clienteNombre: n.cliente?.nombre || "Cliente", clienteDoc: n.cliente?.documento || "", creadoTs: now, fechaIso: obtenerFechaLocalIso(now),
+        usuario: state.sesion?.usuario || "Administrador", creadoEn: serverTimestamp()
       });
-
-      const nuevosPagos = n.pagos.map((p, i) => (
-        i === idx ? { ...p, tieneCapture: true, comprobanteId: compId, captureTipo: res.tipo, captureNombre: res.nombreArchivo } : p
-      ));
+      const nuevosPagos = n.pagos.map((p, i) => (i === idx ? { ...p, tieneCapture: true, comprobanteId: compId, captureTipo: res.tipo, captureNombre: res.nombreArchivo } : p));
       const capCount = nuevosPagos.filter((p) => Boolean(p.comprobanteId)).length;
-
-      await updateDoc(doc(refs.notasEntrega(), n.id), {
-        pagos: nuevosPagos,
-        tieneCapturePago: capCount > 0,
-        pagosConCaptureCount: capCount
-      });
-
-      n.pagos = nuevosPagos;
-      n.tieneCapturePago = capCount > 0;
-      n.pagosConCaptureCount = capCount;
+      await updateDoc(doc(refs.notasEntrega(), n.id), { pagos: nuevosPagos, tieneCapturePago: capCount > 0, pagosConCaptureCount: capCount });
+      n.pagos = nuevosPagos; n.tieneCapturePago = capCount > 0; n.pagosConCaptureCount = capCount;
       cacheComprobantes.set(compId, { tipoArchivo: res.tipo, nombreArchivo: res.nombreArchivo, dataUrl: res.dataUrl });
-
-      renderModalCapturesNota();
-      render();
+      renderModalCapturesNota(); render();
       await mostrarArchivoEnVisor(compId, `${pago.metodo} (${simboloCanalNota(n)}${formatearMilesComa(pago.montoCanal ?? pago.montoUsd)})`);
-    } catch (err) {
-      alert(err.message);
-    }
+    } catch (err) { alert(err.message); }
   });
 
   function actualizarControlesModalEnvioUI() {
-    root.querySelectorAll(".btn-pick-envtipo").forEach((b) => {
-      const act = b.dataset.envtipo === envTipoDraft;
-      b.className = act
-        ? "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer"
-        : "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer";
-    });
+    root.querySelectorAll(".btn-pick-envtipo").forEach((b) => { b.className = b.dataset.envtipo === envTipoDraft ? "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer" : "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer"; });
     const lblAg = root.querySelector("#lblModalEnvAgencia");
     if (lblAg) lblAg.textContent = envAgenciaDraft;
-
-    root.querySelectorAll(".btn-pick-envmod").forEach((b) => {
-      const act = b.dataset.envmod === envModalidadDraft;
-      b.className = act
-        ? "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold bg-slate-900 text-white cursor-pointer"
-        : "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer";
-    });
-
+    root.querySelectorAll(".btn-pick-envmod").forEach((b) => { b.className = b.dataset.envmod === envModalidadDraft ? "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold bg-slate-900 text-white cursor-pointer" : "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer"; });
     root.querySelectorAll(".btn-pick-envest").forEach((b) => {
-      const act = b.dataset.envest === envEstadoDraft;
-      const clsAct = envEstadoDraft === "entregado"
-        ? "bg-emerald-700 text-white"
-        : (envEstadoDraft === "enviado" ? "bg-indigo-700 text-white" : "bg-amber-600 text-white");
-      b.className = act
-        ? `btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold ${clsAct} cursor-pointer`
-        : "btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer";
+      const clsAct = envEstadoDraft === "entregado" ? "bg-emerald-700 text-white" : (envEstadoDraft === "enviado" ? "bg-indigo-700 text-white" : "bg-amber-600 text-white");
+      b.className = b.dataset.envest === envEstadoDraft ? `btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold ${clsAct} cursor-pointer` : "btn-pick-envest py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer";
     });
   }
 
@@ -2931,13 +2678,8 @@ export async function mount(root, state) {
     const logo = emp.logoPlataformaBase64 || emp.logoBase64 || empUrl(emp) || "";
     const slot = root.querySelector("#logoFichaEntrega");
     if (!slot) return;
-    if (logo) {
-      slot.className = "w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden";
-      slot.innerHTML = `<img src="${escaparHtml(logo)}" alt="Logo" class="w-full h-full object-contain" />`;
-    } else {
-      slot.className = "w-9 h-9 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0";
-      slot.textContent = String(nombre).trim().slice(0, 2).toUpperCase() || "VE";
-    }
+    if (logo) { slot.className = "w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden"; slot.innerHTML = `<img src="${escaparHtml(logo)}" alt="Logo" class="w-full h-full object-contain" />`; }
+    else { slot.className = "w-9 h-9 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0"; slot.textContent = String(nombre).trim().slice(0, 2).toUpperCase() || "VE"; }
   }
 
   function abrirModalEnvio(n) {
@@ -2946,12 +2688,9 @@ export async function mount(root, state) {
     pintarLogoFichaEntrega();
     root.querySelector("#titModalEnvio").textContent = `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`;
     envTipoDraft = env.tipo === "delivery" ? "delivery" : "nacional";
-    envAgenciaDraft = env.agencia && AGENCIAS_ENVIO.includes(env.agencia)
-      ? env.agencia
-      : (envTipoDraft === "delivery" ? "Delivery Local" : "MRW");
+    envAgenciaDraft = env.agencia && AGENCIAS_ENVIO.includes(env.agencia) ? env.agencia : (envTipoDraft === "delivery" ? "Delivery Local" : "MRW");
     envModalidadDraft = env.modalidadPagoEnvio || "cod";
     envEstadoDraft = env.estadoEnvio || (env.guia ? "enviado" : "por_despachar");
-
     root.querySelector("#envDestino").value = env.destino || "";
     root.querySelector("#envDestinatario").value = env.destinatario || n.cliente?.nombre || "";
     root.querySelector("#envCedula").value = env.cedulaDestinatario || (n.cliente?.documento !== "V-00000000" ? n.cliente?.documento || "" : "");
@@ -2961,53 +2700,16 @@ export async function mount(root, state) {
     modalEnvio.classList.remove("hidden");
   }
 
-  function cerrarModalEnvio() {
-    notaEnvioActivo = null;
-    root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
-    modalEnvio.classList.add("hidden");
-  }
-
+  function cerrarModalEnvio() { notaEnvioActivo = null; root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden"); modalEnvio.classList.add("hidden"); }
   root.querySelector("#btnCerrarModalEnvio").addEventListener("click", cerrarModalEnvio);
   root.querySelector("#btnCancelarModalEnvio").addEventListener("click", cerrarModalEnvio);
   modalEnvio.addEventListener("click", (e) => { if (e.target === modalEnvio) cerrarModalEnvio(); });
 
-  root.querySelectorAll(".btn-pick-envtipo").forEach((b) => {
-    b.addEventListener("click", () => {
-      envTipoDraft = b.dataset.envtipo || "nacional";
-      if (envTipoDraft === "delivery") envAgenciaDraft = "Delivery Local";
-      else if (envAgenciaDraft === "Delivery Local") envAgenciaDraft = "MRW";
-      actualizarControlesModalEnvioUI();
-    });
-  });
-
-  root.querySelector("#btnToggleModalEnvAgencia").addEventListener("click", (e) => {
-    e.stopPropagation();
-    root.querySelector("#menuModalEnvAgencia")?.classList.toggle("hidden");
-  });
-
-  root.querySelector("#menuModalEnvAgencia").addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-pick-modal-envag");
-    if (!btn) return;
-    envAgenciaDraft = btn.dataset.envag || "MRW";
-    if (envAgenciaDraft === "Delivery Local") envTipoDraft = "delivery";
-    else envTipoDraft = "nacional";
-    root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden");
-    actualizarControlesModalEnvioUI();
-  });
-
-  root.querySelectorAll(".btn-pick-envmod").forEach((b) => {
-    b.addEventListener("click", () => {
-      envModalidadDraft = b.dataset.envmod || "cod";
-      actualizarControlesModalEnvioUI();
-    });
-  });
-
-  root.querySelectorAll(".btn-pick-envest").forEach((b) => {
-    b.addEventListener("click", () => {
-      envEstadoDraft = b.dataset.envest || "por_despachar";
-      actualizarControlesModalEnvioUI();
-    });
-  });
+  root.querySelectorAll(".btn-pick-envtipo").forEach((b) => b.addEventListener("click", () => { envTipoDraft = b.dataset.envtipo || "nacional"; if (envTipoDraft === "delivery") envAgenciaDraft = "Delivery Local"; else if (envAgenciaDraft === "Delivery Local") envAgenciaDraft = "MRW"; actualizarControlesModalEnvioUI(); }));
+  root.querySelector("#btnToggleModalEnvAgencia").addEventListener("click", (e) => { e.stopPropagation(); root.querySelector("#menuModalEnvAgencia")?.classList.toggle("hidden"); });
+  root.querySelector("#menuModalEnvAgencia").addEventListener("click", (e) => { const btn = e.target.closest(".btn-pick-modal-envag"); if (!btn) return; envAgenciaDraft = btn.dataset.envag || "MRW"; envTipoDraft = envAgenciaDraft === "Delivery Local" ? "delivery" : "nacional"; root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden"); actualizarControlesModalEnvioUI(); });
+  root.querySelectorAll(".btn-pick-envmod").forEach((b) => b.addEventListener("click", () => { envModalidadDraft = b.dataset.envmod || "cod"; actualizarControlesModalEnvioUI(); }));
+  root.querySelectorAll(".btn-pick-envest").forEach((b) => b.addEventListener("click", () => { envEstadoDraft = b.dataset.envest || "por_despachar"; actualizarControlesModalEnvioUI(); }));
 
   function construirTextoFichaEntrega() {
     const empNombre = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Empresa";
@@ -3021,22 +2723,7 @@ export async function mount(root, state) {
     const modTxt = envModalidadDraft === "cod" ? "Cobro a Destino (COD)" : (envModalidadDraft === "prepagado" ? "Flete Prepagado" : "Incluido");
     const estTxt = envEstadoDraft === "entregado" ? "Entregado" : (envEstadoDraft === "enviado" ? "Enviado" : "Por despachar");
     const montoEnv = Number(notaEnvioActivo?.envio?.montoEnvioCanal ?? notaEnvioActivo?.envio?.montoEnvioUsd ?? notaEnvioActivo?.montoEnvioCanal ?? notaEnvioActivo?.montoEnvioUsd ?? 0);
-
-    return {
-      empNombre,
-      empRif,
-      folio: notaEnvioActivo?.folio || notaEnvioActivo?.id || "---",
-      cliente: notaEnvioActivo?.cliente?.nombre || "Cliente",
-      agencia,
-      destino: destino || "---",
-      destinatario: dest || "---",
-      cedula: ced || "---",
-      telefono: tel || "---",
-      modTxt,
-      estTxt,
-      guia: guia || "Pendiente",
-      montoEnv
-    };
+    return { empNombre, empRif, folio: notaEnvioActivo?.folio || notaEnvioActivo?.id || "---", cliente: notaEnvioActivo?.cliente?.nombre || "Cliente", agencia, destino: destino || "---", destinatario: dest || "---", cedula: ced || "---", telefono: tel || "---", modTxt, estTxt, guia: guia || "Pendiente", montoEnv };
   }
 
   root.querySelector("#btnGenerarPdfEntrega").addEventListener("click", () => {
@@ -3045,73 +2732,15 @@ export async function mount(root, state) {
     const logo = state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || empUrl(state.empresa) || "";
     const win = window.open("", "_blank", "width=760,height=640");
     if (!win) return alert("Permite las ventanas emergentes para generar el PDF de entrega.");
-
-    win.document.write(`
-      <!DOCTYPE html>
-      <html lang="es">
-      <head>
-        <meta charset="UTF-8" />
-        <title>Ficha de Entrega • Nota #${escaparHtml(d.folio)}</title>
-        <style>
-          body { font-family: Arial, sans-serif; color: #0f172a; padding: 28px; max-width: 680px; margin: 0 auto; }
-          .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 20px; }
-          .brand { display: flex; align-items: center; gap: 12px; }
-          .brand img { height: 48px; width: auto; object-fit: contain; }
-          .title { font-size: 18px; font-weight: 800; }
-          .sub { font-size: 12px; color: #475569; }
-          .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-          .box { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; background: #f8fafc; }
-          .lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; margin-bottom: 4px; }
-          .val { font-size: 13px; font-weight: 700; color: #0f172a; }
-          .guia { border: 2px solid #0f172a; border-radius: 10px; padding: 12px; text-align: center; font-family: monospace; font-size: 16px; font-weight: 800; margin-top: 10px; }
-          @media print { .no-print { display: none; } }
-        </style>
-      </head>
-      <body>
-        <div class="no-print" style="margin-bottom:14px;text-align:right;">
-          <button onclick="window.print()" style="padding:8px 14px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;">Imprimir / Guardar PDF</button>
-        </div>
-        <div class="hdr">
-          <div class="brand">
-            ${logo ? `<img src="${escaparHtml(logo)}" alt="Logo" />` : ""}
-            <div>
-              <div class="title">${escaparHtml(d.empNombre)}</div>
-              <div class="sub">${escaparHtml(d.empRif)}</div>
-            </div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:11px;font-weight:800;color:#4338ca;text-transform:uppercase;">Registro de Entrega</div>
-            <div style="font-size:16px;font-weight:800;">Nota #${escaparHtml(d.folio)}</div>
-          </div>
-        </div>
-        <div class="grid">
-          <div class="box"><div class="lbl">Agencia / Tipo</div><div class="val">${escaparHtml(d.agencia)} (${escaparHtml(d.estTxt)})</div></div>
-          <div class="box"><div class="lbl">Modalidad Flete</div><div class="val">${escaparHtml(d.modTxt)}${d.montoEnv > 0 ? ` — $${formatearMilesComa(d.montoEnv)}` : ""}</div></div>
-          <div class="box"><div class="lbl">Quien Recibe</div><div class="val">${escaparHtml(d.destinatario)}</div></div>
-          <div class="box"><div class="lbl">Cédula / RIF y Teléfono</div><div class="val">${escaparHtml(d.cedula)} • ${escaparHtml(d.telefono)}</div></div>
-        </div>
-        <div class="box"><div class="lbl">Destino / Oficina / Dirección</div><div class="val">${escaparHtml(d.destino)}</div></div>
-        <div class="guia">GUÍA / TRACKING: ${escaparHtml(d.guia)}</div>
-      </body>
-      </html>
-    `);
+    win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8" /><title>Ficha de Entrega • Nota #${escaparHtml(d.folio)}</title><style>body{font-family:Arial,sans-serif;color:#0f172a;padding:28px;max-width:680px;margin:0 auto}.hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:20px}.brand{display:flex;align-items:center;gap:12px}.brand img{height:48px;width:auto;object-fit:contain}.title{font-size:18px;font-weight:800}.sub{font-size:12px;color:#475569}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}.box{border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc}.lbl{font-size:10px;font-weight:800;text-transform:uppercase;color:#64748b;margin-bottom:4px}.val{font-size:13px;font-weight:700;color:#0f172a}.guia{border:2px solid #0f172a;border-radius:10px;padding:12px;text-align:center;font-family:monospace;font-size:16px;font-weight:800;margin-top:10px}@media print{.no-print{display:none}}</style></head><body><div class="no-print" style="margin-bottom:14px;text-align:right;"><button onclick="window.print()" style="padding:8px 14px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;">Imprimir / Guardar PDF</button></div><div class="hdr"><div class="brand">${logo ? `<img src="${escaparHtml(logo)}" alt="Logo" />` : ""}<div><div class="title">${escaparHtml(d.empNombre)}</div><div class="sub">${escaparHtml(d.empRif)}</div></div></div><div style="text-align:right;"><div style="font-size:11px;font-weight:800;color:#4338ca;text-transform:uppercase;">Registro de Entrega</div><div style="font-size:16px;font-weight:800;">Nota #${escaparHtml(d.folio)}</div></div></div><div class="grid"><div class="box"><div class="lbl">Agencia / Tipo</div><div class="val">${escaparHtml(d.agencia)} (${escaparHtml(d.estTxt)})</div></div><div class="box"><div class="lbl">Modalidad Flete</div><div class="val">${escaparHtml(d.modTxt)}${d.montoEnv > 0 ? ` — $${formatearMilesComa(d.montoEnv)}` : ""}</div></div><div class="box"><div class="lbl">Quien Recibe</div><div class="val">${escaparHtml(d.destinatario)}</div></div><div class="box"><div class="lbl">Cédula / RIF y Teléfono</div><div class="val">${escaparHtml(d.cedula)} • ${escaparHtml(d.telefono)}</div></div></div><div class="box"><div class="lbl">Destino / Oficina / Dirección</div><div class="val">${escaparHtml(d.destino)}</div></div><div class="guia">GUÍA / TRACKING: ${escaparHtml(d.guia)}</div></body></html>`);
     win.document.close();
   });
 
   root.querySelector("#btnCopiarDatosEnvio").addEventListener("click", async () => {
     if (!notaEnvioActivo) return;
     const d = construirTextoFichaEntrega();
-    const texto = [
-      `*${d.empNombre} • Entrega Nota #${d.folio}*`,
-      `• Agencia: ${d.agencia}`,
-      `• Destino: ${d.destino}`,
-      `• Recibe: ${d.destinatario} (${d.cedula})`,
-      `• Teléfono: ${d.telefono}`,
-      `• Modalidad: ${d.modTxt}`,
-      `• N° de Guía: ${d.guia}`
-    ].join("\n");
-    try { await navigator.clipboard.writeText(texto); alert("✓ Datos de entrega copiados."); }
-    catch { prompt("Copia los datos de entrega:", texto); }
+    const texto = [`*${d.empNombre} • Entrega Nota #${d.folio}*`, `• Agencia: ${d.agencia}`, `• Destino: ${d.destino}`, `• Recibe: ${d.destinatario} (${d.cedula})`, `• Teléfono: ${d.telefono}`, `• Modalidad: ${d.modTxt}`, `• N° de Guía: ${d.guia}`].join("\n");
+    try { await navigator.clipboard.writeText(texto); alert("✓ Datos de entrega copiados."); } catch { prompt("Copia los datos de entrega:", texto); }
   });
 
   root.querySelector("#formGestionEnvio").addEventListener("submit", async (e) => {
@@ -3119,53 +2748,25 @@ export async function mount(root, state) {
     if (!notaEnvioActivo) return;
     const btn = root.querySelector("#btnGuardarEnvio");
     const guia = root.querySelector("#envGuia").value.trim().toUpperCase();
-    let estadoEnvio = envEstadoDraft;
-    if (guia && estadoEnvio === "por_despachar") estadoEnvio = "enviado";
-
+    const estadoEnvio = guia && envEstadoDraft === "por_despachar" ? "enviado" : envEstadoDraft;
     const nuevoEnvio = {
-      tipo: envTipoDraft,
-      agencia: envAgenciaDraft,
-      destino: root.querySelector("#envDestino").value.trim(),
-      destinatario: root.querySelector("#envDestinatario").value.trim(),
-      cedulaDestinatario: root.querySelector("#envCedula").value.trim().toUpperCase(),
-      telefono: root.querySelector("#envTelefono").value.trim(),
-      modalidadPagoEnvio: envModalidadDraft,
+      tipo: envTipoDraft, agencia: envAgenciaDraft, destino: root.querySelector("#envDestino").value.trim(),
+      destinatario: root.querySelector("#envDestinatario").value.trim(), cedulaDestinatario: root.querySelector("#envCedula").value.trim().toUpperCase(),
+      telefono: root.querySelector("#envTelefono").value.trim(), modalidadPagoEnvio: envModalidadDraft,
       montoEnvioUsd: Number(notaEnvioActivo.envio?.montoEnvioUsd ?? notaEnvioActivo.montoEnvioUsd ?? 0),
       montoEnvioCanal: Number(notaEnvioActivo.envio?.montoEnvioCanal ?? notaEnvioActivo.montoEnvioCanal ?? 0),
-      guia,
-      estadoEnvio,
-      actualizadoTs: Date.now()
+      guia, estadoEnvio, actualizadoTs: Date.now()
     };
-
-    btn.disabled = true;
-    btn.textContent = "Guardando...";
-    try {
-      await updateDoc(doc(refs.notasEntrega(), notaEnvioActivo.id), {
-        envio: nuevoEnvio,
-        envioActualizadoEn: serverTimestamp()
-      });
-      cerrarModalEnvio();
-    } catch (err) {
-      alert("Error guardando envío: " + err.message);
-    } finally {
-      if (root.isConnected) {
-        btn.disabled = false;
-        btn.textContent = "✓ Guardar";
-      }
-    }
+    btn.disabled = true; btn.textContent = "Guardando...";
+    try { await updateDoc(doc(refs.notasEntrega(), notaEnvioActivo.id), { envio: nuevoEnvio, envioActualizadoEn: serverTimestamp() }); cerrarModalEnvio(); }
+    catch (err) { alert("Error guardando envío: " + err.message); }
+    finally { if (root.isConnected) { btn.disabled = false; btn.textContent = "✓ Guardar"; } }
   });
 
   function botonBuscarNubeHtml() {
     const clave = claveColeccionTabActual();
     if (clave === "cotizaciones" || clave === "auditoria" || nubeCargada[clave]) return "";
-    return `
-      <div class="ve-card p-3 bg-sky-50/70 border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span class="font-bold text-sky-950">¿Buscas registros de hace más de 4 meses?</span>
-        <button type="button" class="btn-buscar-nube-archivo px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">
-          ☁️ Buscar en historial completo
-        </button>
-      </div>
-    `;
+    return `<div class="ve-card p-3 bg-sky-50/70 border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs"><span class="font-bold text-sky-950">¿Buscas registros de hace más de 4 meses?</span><button type="button" class="btn-buscar-nube-archivo px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold cursor-pointer">☁️ Buscar en historial completo</button></div>`;
   }
 
   function obtenerTerminosBusqueda() {
@@ -3178,88 +2779,48 @@ export async function mount(root, state) {
     const terminos = obtenerTerminosBusqueda();
     const porDia = new Map();
 
-    const agregarADia = (fechaIso, tipo, item) => {
+    const agregarNotaADia = (fechaIso, nota) => {
       const f = fechaIso || "Sin fecha";
-      if (!porDia.has(f)) porDia.set(f, { fechaIso: f, notas: [], abonos: [], totalNotasUsd: 0, totalAbonosUsd: 0 });
+      if (!porDia.has(f)) porDia.set(f, { fechaIso: f, notas: [], totalNotasUsd: 0 });
       const g = porDia.get(f);
-      if (tipo === "nota") {
-        g.notas.push(item);
-        if (!item.anulada) g.totalNotasUsd = redondear2(g.totalNotasUsd + Number(item.totalCanal ?? item.totalUsd ?? 0));
-      } else {
-        g.abonos.push(item);
-        if (!item.usandoSaldoFavor) g.totalAbonosUsd = redondear2(g.totalAbonosUsd + Number(item.totalFisicoUsd || 0));
-      }
+      g.notas.push(nota);
+      if (!nota.anulada) g.totalNotasUsd = redondear2(g.totalNotasUsd + Number(nota.totalCanal ?? nota.totalUsd ?? 0));
     };
 
     for (const n of notas) {
       const fechaNota = n.fechaIso || (n.creadoTs ? obtenerFechaLocalIso(n.creadoTs) : "");
+      const abonosArr = Array.isArray(n.abonos) ? n.abonos : [];
+      const abonoEnRango = abonosArr.find((ab) => cumpleFiltroFecha(ab.fechaIso || (ab.ts ? obtenerFechaLocalIso(ab.ts) : fechaNota)));
 
-      if (filtroRapido !== "solo_abonos" && cumpleFiltroFecha(fechaNota)) {
-        let incluir = true;
-        if (filtroRapido === "anuladas") {
-          incluir = Boolean(n.anulada);
-        } else if (filtroRapido === "sin_capture") {
-          incluir = !n.anulada && clasificarEstadoCaptureNota(n).estado === "sin_capture";
-        } else if (filtroRapido === "con_capture") {
-          incluir = !n.anulada && clasificarEstadoCaptureNota(n).estado === "con_capture";
-        } else if (filtroRapido === "con_envio") {
-          incluir = Boolean(n.envio);
-        } else if (filtroRapido === "sin_guia") {
-          incluir = Boolean(n.envio) && !n.anulada && !n.envio.guia && n.envio.estadoEnvio !== "entregado";
-        }
+      let incluir = filtroRapido === "solo_abonos"
+        ? (!n.anulada && tieneAbonosRegistrados(n) && (cumpleFiltroFecha(fechaNota) || Boolean(abonoEnRango)))
+        : (cumpleFiltroFecha(fechaNota) || (!n.anulada && Boolean(abonoEnRango)));
 
-        if (incluir && terminos.length) {
-          const refsPagos = (n.pagos || []).map((p) => `${p.metodo || ""} ${p.referencia || ""}`).join(" ");
-          const itemsTxt = (n.items || []).map((it) => `${it.codigo || ""} ${it.descripcion || ""}`).join(" ");
-          const txt = `${n.folio || ""} ${n.cliente?.nombre || ""} ${n.cliente?.documento || ""} ${n.firmanteNombre || ""} ${refsPagos} ${itemsTxt} ${n.envio?.agencia || ""} ${n.envio?.destino || ""} ${n.envio?.guia || ""}`;
-          if (!coincideBusqueda(txt, terminos)) incluir = false;
-        }
-        if (incluir) agregarADia(fechaNota, "nota", n);
+      if (incluir) {
+        if (filtroRapido === "anuladas") incluir = Boolean(n.anulada);
+        else if (filtroRapido === "sin_capture") incluir = !n.anulada && clasificarEstadoCaptureNota(n).estado === "sin_capture";
+        else if (filtroRapido === "con_capture") incluir = !n.anulada && clasificarEstadoCaptureNota(n).estado === "con_capture";
+        else if (filtroRapido === "con_envio") incluir = Boolean(n.envio);
+        else if (filtroRapido === "sin_guia") incluir = Boolean(n.envio) && !n.anulada && !n.envio.guia && n.envio.estadoEnvio !== "entregado";
       }
 
-      if (!n.anulada && filtroRapido !== "anuladas" && Array.isArray(n.abonos) && filtroRapido !== "con_envio" && filtroRapido !== "sin_guia") {
-        for (const ab of n.abonos) {
-          const fechaAb = ab.fechaIso || (ab.ts ? obtenerFechaLocalIso(ab.ts) : fechaNota);
-          if (!cumpleFiltroFecha(fechaAb)) continue;
-          if (filtroRapido === "con_capture" && !ab.comprobanteId) continue;
-          if (filtroRapido === "sin_capture" && Boolean(ab.comprobanteId)) continue;
+      if (incluir && terminos.length) {
+        const refsPagos = (n.pagos || []).map((p) => `${p.metodo || ""} ${p.referencia || ""}`).join(" ");
+        const refsAbonos = abonosArr.map((a) => `${a.metodo || ""} ${a.referencia || ""}`).join(" ");
+        const itemsTxt = (n.items || []).map((it) => `${it.codigo || ""} ${it.descripcion || ""}`).join(" ");
+        const txt = `${n.folio || ""} ${n.cliente?.nombre || ""} ${n.cliente?.documento || ""} ${n.firmanteNombre || ""} ${refsPagos} ${refsAbonos} ${itemsTxt} ${n.envio?.agencia || ""} ${n.envio?.destino || ""} ${n.envio?.guia || ""}`;
+        if (!coincideBusqueda(txt, terminos)) incluir = false;
+      }
 
-          if (terminos.length) {
-            const txtAb = `${n.folio || ""} ${n.cliente?.nombre || ""} ${n.cliente?.documento || ""} ${ab.metodo || ""} ${ab.referencia || ""} abono cambio`;
-            if (!coincideBusqueda(txtAb, terminos)) continue;
-          }
-
-          const monto = ab.montoUsdEquivalente !== undefined && Number(ab.montoUsdEquivalente) > 0
-            ? Number(ab.montoUsdEquivalente)
-            : Number(ab.montoUsd || 0);
-          const sobre = Number(ab.sobrepagoUsd || 0);
-          agregarADia(fechaAb, "abono", {
-            notaId: n.id,
-            folio: n.folio || n.id,
-            clienteNombre: n.cliente?.nombre || "Consumidor Final",
-            clienteDoc: n.cliente?.documento || "",
-            tipo: ab.tipo || "abono",
-            montoUsd: monto,
-            sobrepagoUsd: sobre,
-            totalFisicoUsd: redondear2(monto + sobre),
-            montoBs: Number(ab.montoBs || 0),
-            metodo: ab.metodo || "Efectivo USD",
-            referencia: ab.referencia || "",
-            comprobanteId: ab.comprobanteId || "",
-            usandoSaldoFavor: Boolean(ab.usandoSaldoFavor),
-            fechaHoraTxt: ab.fechaHoraTxt || formatearFechaHora(ab.ts, fechaAb),
-            ts: Number(ab.ts || 0)
-          });
-        }
+      if (incluir) {
+        const diaDestino = cumpleFiltroFecha(fechaNota) ? fechaNota : (abonoEnRango?.fechaIso || fechaNota);
+        agregarNotaADia(diaDestino, n);
       }
     }
 
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) {
-      contEl.innerHTML = `
-        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay ventas ni abonos registrados en este rango.</div>
-        ${botonBuscarNubeHtml()}
-      `;
+      contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay ventas registradas en este rango.</div>${botonBuscarNubeHtml()}`;
       return;
     }
 
@@ -3294,9 +2855,7 @@ export async function mount(root, state) {
                   ${n.autorizadoPorPin && n.firmanteNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${estFirm.badge}">🔐 ${escaparHtml(n.firmanteNombre)}</span>` : ""}
                   ${tieneCambios ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">⇄ ${n.cambiosDevoluciones.length} cambio/dev.</span>` : ""}
                   ${conAbonos && !n.anulada ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">CON ABONOS</span>` : ""}
-                  ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01
-                    ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Pendiente: ${simMon}${formatearMilesComa(n.saldoPendienteUsd)} (${escaparHtml(labelMonedaDeuda(monCred))})</span>`
-                    : ""}
+                  ${n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Pendiente: ${simMon}${formatearMilesComa(n.saldoPendienteUsd)} (${escaparHtml(labelMonedaDeuda(monCred))})</span>` : ""}
                   ${env ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900">${env.tipo === "nacional" ? "🚚" : "🛵"} ${escaparHtml(env.agencia || "Entrega")}${env.guia ? ` • Guía ${escaparHtml(env.guia)}` : ""}${montoEnvioNota > 0 ? ` (+${simNota}${formatearMilesComa(montoEnvioNota)})` : ""}</span>` : ""}
                 </div>
                 <div class="text-xs font-extrabold text-slate-800 mt-0.5 truncate">${escaparHtml(n.cliente?.nombre || "Consumidor Final")} (${escaparHtml(n.cliente?.documento || "---")})</div>
@@ -3308,11 +2867,7 @@ export async function mount(root, state) {
                   <div class="font-mono-ve text-[10px] text-slate-500">${(n.items || []).length} ítem(s)</div>
                 </div>
                 <button type="button" class="btn-desglose-nota px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 text-[11px] font-extrabold cursor-pointer">🔍 Desglose</button>
-                ${mostrarSemaforoCap ? `
-                  <button type="button" class="btn-captures-nota px-2.5 py-1.5 rounded-xl ${capInfo.estado === "con_capture" ? "bg-emerald-700 hover:bg-emerald-800 text-white" : "bg-amber-600 hover:bg-amber-700 text-white"} text-[11px] font-extrabold cursor-pointer">
-                    ${capInfo.estado === "con_capture" ? "📎 Comprobante" : "+ Comprobante"}
-                  </button>
-                ` : ""}
+                ${mostrarSemaforoCap ? `<button type="button" class="btn-captures-nota px-2.5 py-1.5 rounded-xl ${capInfo.estado === "con_capture" ? "bg-emerald-700 hover:bg-emerald-800 text-white" : "bg-amber-600 hover:bg-amber-700 text-white"} text-[11px] font-extrabold cursor-pointer">${capInfo.estado === "con_capture" ? "📎 Comprobante" : "+ Comprobante"}</button>` : ""}
                 ${mostrarBtnEnvio ? `<button type="button" class="btn-envio-nota px-2.5 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-extrabold cursor-pointer">🚚 Entrega</button>` : ""}
                 ${editable ? `<button type="button" class="btn-editar-nota px-2.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-extrabold cursor-pointer">✎ Editar</button>` : ""}
                 ${mostrarCambioDev ? `<button type="button" class="btn-cambio-dev-nota px-2.5 py-1.5 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-extrabold cursor-pointer">⇄ Cambio / Dev.</button>` : ""}
@@ -3324,38 +2879,19 @@ export async function mount(root, state) {
         `;
       }).join("");
 
-      const abonosHtml = dia.abonos.map((a) => `
-        <div class="p-2.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${a.tipo === "diferencia_cambio" ? "bg-violet-700 text-white" : "bg-sky-700 text-white"}">${a.tipo === "diferencia_cambio" ? "DIF. CAMBIO" : "ABONO"}</span>
-              <span class="font-extrabold text-slate-900">${escaparHtml(a.clienteNombre)}</span>
-              <span class="font-mono-ve text-sky-900 font-bold">Nota #${escaparHtml(a.folio)}</span>
-              ${a.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(a.comprobanteId)}" data-title="${encodeURIComponent(`Abono Nota #${a.folio} - ${a.clienteNombre}`)}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-sky-300 text-sky-900 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
-            </div>
-            <div class="text-[11px] text-slate-600 font-mono-ve mt-0.5">
-              ${escaparHtml(a.fechaHoraTxt)} • <strong>${escaparHtml(a.metodo)}</strong>${a.referencia ? ` (Ref: ${escaparHtml(a.referencia)})` : ""}${a.montoBs > 0 && String(a.metodo || "").includes("Bs") ? ` • Bs. ${formatearMilesComa(a.montoBs)}` : ""}
-            </div>
-          </div>
-          <div class="font-mono-ve text-sm font-extrabold text-emerald-700 shrink-0">+$${formatearMilesComa(a.totalFisicoUsd)}</div>
-        </div>
-      `).join("");
-
       return `
         <details class="ve-card p-3.5 bg-white" ${abierto ? "open" : ""}>
           <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
-              <div class="text-[11px] text-slate-500 font-bold">${dia.notas.length} nota(s) • ${dia.abonos.length} abono(s)</div>
+              <div class="text-[11px] text-slate-500 font-bold">${dia.notas.length} nota(s)</div>
             </div>
             <div class="flex items-center gap-3 font-mono-ve text-xs font-extrabold">
               <span class="text-slate-900">Ventas: $${formatearMilesComa(dia.totalNotasUsd)}</span>
-              ${dia.totalAbonosUsd > 0 ? `<span class="text-sky-700">Abonos: +$${formatearMilesComa(dia.totalAbonosUsd)}</span>` : ""}
             </div>
           </summary>
           <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">
             ${notasHtml}
-            ${abonosHtml}
           </div>
         </details>
       `;
@@ -3366,58 +2902,35 @@ export async function mount(root, state) {
     const ahora = Date.now();
     const terminos = obtenerTerminosBusqueda();
     const vigentes = cotizaciones.filter((c) => !esCotizacionVencida(c, ahora));
-
-    if (vigentes.length < cotizaciones.length) {
-      state.purgarCotizacionesVencidas?.(cotizaciones);
-    }
-
-    const filtradas = vigentes.filter((c) => {
-      if (!terminos.length) return true;
-      return coincideBusqueda(`${c.folio || ""} ${c.cliente?.nombre || ""} ${c.cliente?.documento || ""}`, terminos);
-    });
-
-    if (!filtradas.length) {
-      contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes. Las cotizaciones no confirmadas se borran automáticamente a los 3 días.</div>`;
-      return;
-    }
-
+    if (vigentes.length < cotizaciones.length) state.purgarCotizacionesVencidas?.(cotizaciones);
+    const filtradas = vigentes.filter((c) => !terminos.length || coincideBusqueda(`${c.folio || ""} ${c.cliente?.nombre || ""} ${c.cliente?.documento || ""}`, terminos));
+    if (!filtradas.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes. Las cotizaciones no confirmadas se borran automáticamente a los 3 días.</div>`; return; }
     contEl.innerHTML = filtradas.map((c) => {
       const canalCot = c.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV");
       const sim = canalCot === "EUR" ? "€" : "$";
-      const vigenciaTxt = textoVigenciaCotizacion(c, ahora);
       const mons = Array.isArray(c.monedas) && c.monedas.length ? c.monedas : ["USD", "BS"];
-
       return `
         <div class="ve-card p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" data-cotid="${escaparHtml(c.id)}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold text-slate-950">COT #${escaparHtml(c.folio || c.id)}</span>
               <span class="text-[10px] font-mono-ve text-slate-500">${formatearFechaHora(c.creadoTs, c.fechaIso)}</span>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ ${escaparHtml(vigenciaTxt)}</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ ${escaparHtml(textoVigenciaCotizacion(c, ahora))}</span>
               <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(canalCot)}</span>
               <span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escaparHtml(mons.join(" · "))}</span>
             </div>
             <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(c.cliente?.nombre || "Consumidor Final")} (${escaparHtml(c.cliente?.documento || "---")})</div>
-            <div class="text-[11px] text-slate-500 mt-0.5 truncate">
-              ${(c.items || []).map((it) => `${it.cantidad}× ${it.codigo || it.descripcion}`).join(" • ")}
-            </div>
+            <div class="text-[11px] text-slate-500 mt-0.5 truncate">${(c.items || []).map((it) => `${it.cantidad}× ${it.codigo || it.descripcion}`).join(" • ")}</div>
           </div>
-
           <div class="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
             <div class="text-left sm:text-right mr-1">
               <div class="font-mono-ve text-sm font-extrabold text-slate-950">${sim}${formatearMilesComa(c.totalUsd)}</div>
               <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
             </div>
             <div class="flex items-center gap-1.5">
-              <button type="button" class="btn-generar-venta-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer whitespace-nowrap">
-                🧾 Generar Venta →
-              </button>
-              <button type="button" class="btn-pdf-cot-archivo px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">
-                PDF
-              </button>
-              <button type="button" class="btn-del-cot-archivo px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">
-                ✕
-              </button>
+              <button type="button" class="btn-generar-venta-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer whitespace-nowrap">🧾 Generar Venta →</button>
+              <button type="button" class="btn-pdf-cot-archivo px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">PDF</button>
+              <button type="button" class="btn-del-cot-archivo px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">✕</button>
             </div>
           </div>
         </div>
@@ -3429,26 +2942,12 @@ export async function mount(root, state) {
     const terminos = obtenerTerminosBusqueda();
     const filtrados = cierres.filter((ci) => {
       const f = ci.fechaIso || (ci.cerradoTs ? obtenerFechaLocalIso(ci.cerradoTs) : "");
-      if (!cumpleFiltroFecha(f)) return false;
-      if (terminos.length) {
-        const txt = `${ci.id || ""} ${ci.fechaIso || ""} ${ci.usuario || ""} ${ci.firmanteNombre || ""}`;
-        if (!coincideBusqueda(txt, terminos)) return false;
-      }
-      return true;
+      return cumpleFiltroFecha(f) && (!terminos.length || coincideBusqueda(`${ci.id || ""} ${ci.fechaIso || ""} ${ci.usuario || ""} ${ci.firmanteNombre || ""}`, terminos));
     });
-
-    if (!filtrados.length) {
-      contEl.innerHTML = `
-        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados en este rango.</div>
-        ${botonBuscarNubeHtml()}
-      `;
-      return;
-    }
+    if (!filtrados.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cierres de caja archivados en este rango.</div>${botonBuscarNubeHtml()}`; return; }
 
     contEl.innerHTML = filtrados.map((ci) => {
-      const metodosCierre = ci.desgloseMetodos && typeof ci.desgloseMetodos === "object"
-        ? Object.entries(ci.desgloseMetodos)
-        : [];
+      const metodosCierre = ci.desgloseMetodos && typeof ci.desgloseMetodos === "object" ? Object.entries(ci.desgloseMetodos) : [];
       const esNuevoFormato = ci.netoCierreUsdt !== undefined || ci.netoAlCobroUsdt !== undefined;
       const netoCierre = Number(ci.netoCierreUsdt ?? ci.totalNetoUsdtDia ?? ci.netoCajaUsd ?? ci.totalVentasUsd ?? 0);
       const netoAlCobro = Number(ci.netoAlCobroUsdt ?? ci.netoCajaUsd ?? netoCierre);
@@ -3464,34 +2963,7 @@ export async function mount(root, state) {
       const quienCerro = ci.firmanteNombre || ci.usuario || "Admin";
 
       const bloqueComprasHtml = comprasUsdtLista.length
-        ? `
-          <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="text-[11px] font-extrabold text-emerald-950">
-                💱 Compras Reales de USDT (${comprasUsdtLista.length}): +${formatearMilesComa(totalComprasUsdt)} USDT
-              </div>
-              <div class="font-mono-ve text-[10px] font-bold text-emerald-900">
-                Bs. iniciales: Bs. ${formatearMilesComa(bsAntesCompras)} • Gastado P2P: −Bs. ${formatearMilesComa(totalComprasBs)} (Prom.: ${formatearMilesComa(tasaPromReal)} Bs) • Restante: Bs. ${formatearMilesComa(totalBs)}
-              </div>
-            </div>
-            <div class="space-y-1.5">
-              ${comprasUsdtLista.map((cp) => `
-                <div class="p-2 rounded-lg bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div class="min-w-0 flex-1">
-                    <span class="font-mono-ve font-extrabold text-emerald-800">+${formatearMilesComa(cp.usdtComprados)} USDT</span>
-                    <span class="font-mono-ve text-slate-600 ml-1">por Bs. ${formatearMilesComa(cp.montoBs)} (@ ${formatearMilesComa(cp.tasaReal)} Bs)</span>
-                    <span class="text-[10px] text-slate-500 ml-1">• ${escaparHtml(cp.metodoOrigenBs || "Pago Móvil Bs.")}${cp.referencia ? ` • ${escaparHtml(cp.referencia)}` : ""}${cp.firmanteNombre ? ` • ${escaparHtml(cp.firmanteNombre)}` : ""}</span>
-                  </div>
-                  ${cp.comprobanteId ? `
-                    <button type="button" data-compid="${encodeURIComponent(cp.comprobanteId)}" data-title="${encodeURIComponent(`Compra ${formatearMilesComa(cp.usdtComprados)} USDT • ${ci.id}`)}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer shrink-0">
-                      👁 Capture
-                    </button>
-                  ` : ""}
-                </div>
-              `).join("")}
-            </div>
-          </div>
-        `
+        ? `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2"><div class="flex flex-wrap items-center justify-between gap-2"><div class="text-[11px] font-extrabold text-emerald-950">💱 Compras Reales de USDT (${comprasUsdtLista.length}): +${formatearMilesComa(totalComprasUsdt)} USDT</div><div class="font-mono-ve text-[10px] font-bold text-emerald-900">Bs. iniciales: Bs. ${formatearMilesComa(bsAntesCompras)} • Gastado P2P: −Bs. ${formatearMilesComa(totalComprasBs)} (Prom.: ${formatearMilesComa(tasaPromReal)} Bs) • Restante: Bs. ${formatearMilesComa(totalBs)}</div></div><div class="space-y-1.5">${comprasUsdtLista.map((cp) => `<div class="p-2 rounded-lg bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"><div class="min-w-0 flex-1"><span class="font-mono-ve font-extrabold text-emerald-800">+${formatearMilesComa(cp.usdtComprados)} USDT</span><span class="font-mono-ve text-slate-600 ml-1">por Bs. ${formatearMilesComa(cp.montoBs)} (@ ${formatearMilesComa(cp.tasaReal)} Bs)</span><span class="text-[10px] text-slate-500 ml-1">• ${escaparHtml(cp.metodoOrigenBs || "Pago Móvil Bs.")}${cp.referencia ? ` • ${escaparHtml(cp.referencia)}` : ""}${cp.firmanteNombre ? ` • ${escaparHtml(cp.firmanteNombre)}` : ""}</span></div>${cp.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(cp.comprobanteId)}" data-title="${encodeURIComponent(`Compra ${formatearMilesComa(cp.usdtComprados)} USDT • ${ci.id}`)}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer shrink-0">👁 Capture</button>` : ""}</div>`).join("")}</div></div>`
         : "";
 
       return `
@@ -3503,9 +2975,7 @@ export async function mount(root, state) {
               ${comprasUsdtLista.length ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">💱 +${formatearMilesComa(totalComprasUsdt)} USDT P2P</span>` : ""}
               <span class="text-slate-500">${escaparHtml(ci.fechaHoraTxt || ci.fechaIso || "")} • ${ci.cantidadNotas || 0} notas • ${ci.cantidadAbonos || 0} abonos • ${ci.cantidadGastos || 0} salidas</span>
             </div>
-            <div class="font-mono-ve font-extrabold text-emerald-800">
-              ${esNuevoFormato || Number(ci.totalNetoUsdtDia || 0) > 0 ? `${formatearMilesComa(netoCierre)} USDT` : `Neto: $${formatearMilesComa(netoCierre)}`}
-            </div>
+            <div class="font-mono-ve font-extrabold text-emerald-800">${esNuevoFormato || Number(ci.totalNetoUsdtDia || 0) > 0 ? `${formatearMilesComa(netoCierre)} USDT` : `Neto: $${formatearMilesComa(netoCierre)}`}</div>
           </summary>
           <div class="mt-3 pt-3 border-t border-slate-200 space-y-2.5">
             <div class="flex flex-wrap gap-3 text-[11px] font-mono-ve font-bold text-slate-700">
@@ -3519,42 +2989,14 @@ export async function mount(root, state) {
               ${tasaCierre > 0 ? `<span class="text-slate-500">USDT cierre: ${tasaCierre.toFixed(2)} Bs</span>` : ""}
               ${Number(ci.totalGastosExternosUsd || 0) > 0 ? `<span class="text-indigo-800">Cap. Externo: ${formatearMilesComa(ci.totalGastosExternosUsd)}</span>` : ""}
             </div>
-
             ${bloqueComprasHtml}
-
-            ${metodosCierre.length ? `
-              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
-                ${metodosCierre.map(([m, v]) => {
-                  if (v && typeof v === "object") {
-                    const mCob = Number(v.netoAlCobroUsdt || 0);
-                    const mCie = Number(v.netoCierreUsdt ?? mCob);
-                    const mBs = Number(v.netoBs || 0);
-                    const mCompBs = Number(v.compraBsGastados || 0);
-                    const mCompUsdt = Number(v.compraUsdtRecibidos || 0);
-                    const esBsMet = esMetodoBs(m);
-                    return `
-                      <div class="px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]">
-                        <div class="flex items-center justify-between gap-1">
-                          <span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span>
-                          <span class="font-mono-ve font-extrabold text-slate-950">${esBsMet ? `Bs. ${formatearMilesComa(mBs)}` : `${formatearMilesComa(mCie)} USDT`}</span>
-                        </div>
-                        <div class="font-mono-ve text-[10px] font-bold text-emerald-800">
-                          ${esBsMet ? `Quedan: ${formatearMilesComa(mCie)} USDT` : `Al cobro: ${formatearMilesComa(mCob)} USDT`}
-                        </div>
-                        ${mCompBs > 0 ? `<div class="font-mono-ve text-[10px] text-amber-800">P2P: −Bs. ${formatearMilesComa(mCompBs)}</div>` : ""}
-                        ${mCompUsdt > 0 ? `<div class="font-mono-ve text-[10px] text-emerald-700">P2P: +${formatearMilesComa(mCompUsdt)} USDT</div>` : ""}
-                      </div>
-                    `;
-                  }
-                  return `
-                    <div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-1 text-[11px]">
-                      <span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span>
-                      <span class="font-mono-ve font-extrabold text-slate-900">$${formatearMilesComa(v)}</span>
-                    </div>
-                  `;
-                }).join("")}
-              </div>
-            ` : ""}
+            ${metodosCierre.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">${metodosCierre.map(([m, v]) => {
+              if (v && typeof v === "object") {
+                const mCob = Number(v.netoAlCobroUsdt || 0), mCie = Number(v.netoCierreUsdt ?? mCob), mBs = Number(v.netoBs || 0), mCompBs = Number(v.compraBsGastados || 0), mCompUsdt = Number(v.compraUsdtRecibidos || 0), esBsMet = esMetodoBs(m);
+                return `<div class="px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]"><div class="flex items-center justify-between gap-1"><span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span><span class="font-mono-ve font-extrabold text-slate-950">${esBsMet ? `Bs. ${formatearMilesComa(mBs)}` : `${formatearMilesComa(mCie)} USDT`}</span></div><div class="font-mono-ve text-[10px] font-bold text-emerald-800">${esBsMet ? `Quedan: ${formatearMilesComa(mCie)} USDT` : `Al cobro: ${formatearMilesComa(mCob)} USDT`}</div>${mCompBs > 0 ? `<div class="font-mono-ve text-[10px] text-amber-800">P2P: −Bs. ${formatearMilesComa(mCompBs)}</div>` : ""}${mCompUsdt > 0 ? `<div class="font-mono-ve text-[10px] text-emerald-700">P2P: +${formatearMilesComa(mCompUsdt)} USDT</div>` : ""}</div>`;
+              }
+              return `<div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-1 text-[11px]"><span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span><span class="font-mono-ve font-extrabold text-slate-900">$${formatearMilesComa(v)}</span></div>`;
+            }).join("")}</div>` : ""}
           </div>
         </details>
       `;
@@ -3564,14 +3006,10 @@ export async function mount(root, state) {
   function renderGastos() {
     const terminos = obtenerTerminosBusqueda();
     const porDia = new Map();
-
     for (const g of gastos) {
       const fIso = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "");
       if (!cumpleFiltroFecha(fIso)) continue;
-      if (terminos.length) {
-        const txt = `${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""} ${g.montoUsd || ""} ${g.montoUsdt || ""}`;
-        if (!coincideBusqueda(txt, terminos)) continue;
-      }
+      if (terminos.length && !coincideBusqueda(`${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""} ${g.montoUsd || ""} ${g.montoUsdt || ""}`, terminos)) continue;
       const fKey = fIso || "Sin fecha";
       if (!porDia.has(fKey)) porDia.set(fKey, { fechaIso: fKey, items: [], totalUsdt: 0 });
       const grp = porDia.get(fKey);
@@ -3579,129 +3017,53 @@ export async function mount(root, state) {
       grp.items.push({ ...g, _valUsdt: valUsdt });
       grp.totalUsdt = redondear2(grp.totalUsdt + valUsdt);
     }
-
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
-    if (!diasOrdenados.length) {
-      contEl.innerHTML = `
-        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>
-        ${botonBuscarNubeHtml()}
-      `;
-      return;
-    }
-
+    if (!diasOrdenados.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>${botonBuscarNubeHtml()}`; return; }
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => `
       <details class="ve-card p-3.5 bg-white" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
         <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
-            <div class="text-[11px] text-slate-500 font-bold">${dia.items.length} salida(s) registrada(s)</div>
-          </div>
+          <div><div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div><div class="text-[11px] text-slate-500 font-bold">${dia.items.length} salida(s) registrada(s)</div></div>
           <div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(dia.totalUsdt)} USDT</div>
         </summary>
-        <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">
-          ${dia.items.map((g) => {
-            const montoUsdtVal = g._valUsdt;
-            const montoBsVal = Number(g.montoBs || 0);
-            const esExterno = g.origenFondos === "capital_externo" || g.esCapitalExterno === true;
-            const esOperativo = g.tipoGasto === "operativo";
-            return `
-              <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div class="min-w-0 flex-1 space-y-0.5">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    ${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}
-                    <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esOperativo ? "bg-amber-200 text-amber-950" : "bg-slate-200 text-slate-800"}">${esOperativo ? "Gasto Operativo" : "Gasto Directo"}</span>
-                    <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esExterno ? "bg-indigo-100 text-indigo-900" : "bg-emerald-100 text-emerald-900"}">${esExterno ? "Capital Externo" : "Caja Operativa"}</span>
-                    <span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>
-                    ${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}
-                  </div>
-                  <div class="text-[11px] text-slate-600 font-mono-ve">
-                    ${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong>${montoBsVal > 0 && String(g.metodo || "").includes("Bs") ? ` • Bs. ${formatearMilesComa(montoBsVal)}` : ""}${Number(g.tasaUsdtUsada || 0) > 0 ? ` • Tasa USDT día: ${formatearMilesComa(g.tasaUsdtUsada)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}
-                  </div>
-                </div>
-                <div class="text-right shrink-0">
-                  <div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(montoUsdtVal)} USDT</div>
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
+        <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">${dia.items.map((g) => {
+          const montoBsVal = Number(g.montoBs || 0), esExterno = g.origenFondos === "capital_externo" || g.esCapitalExterno === true, esOperativo = g.tipoGasto === "operativo";
+          return `<div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs"><div class="min-w-0 flex-1 space-y-0.5"><div class="flex items-center gap-1.5 flex-wrap">${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esOperativo ? "bg-amber-200 text-amber-950" : "bg-slate-200 text-slate-800"}">${esOperativo ? "Gasto Operativo" : "Gasto Directo"}</span><span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esExterno ? "bg-indigo-100 text-indigo-900" : "bg-emerald-100 text-emerald-900"}">${esExterno ? "Capital Externo" : "Caja Operativa"}</span><span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}</div><div class="text-[11px] text-slate-600 font-mono-ve">${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong>${montoBsVal > 0 && String(g.metodo || "").includes("Bs") ? ` • Bs. ${formatearMilesComa(montoBsVal)}` : ""}${Number(g.tasaUsdtUsada || 0) > 0 ? ` • Tasa USDT día: ${formatearMilesComa(g.tasaUsdtUsada)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}</div></div><div class="text-right shrink-0"><div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(g._valUsdt)} USDT</div></div></div>`;
+        }).join("")}</div>
       </details>
     `).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
   }
 
-  /* ===== PESTAÑA BITÁCORA GERENCIAL ===== */
   function renderChipsPersonasBitacora() {
     const cont = root.querySelector("#chipsAudPersonas");
     if (!cont) return;
-
     const personasMap = new Map();
-    for (const f of obtenerFirmantesActivos(state)) {
-      personasMap.set(f.nombre, { nombre: f.nombre, color: f.color || "slate" });
-    }
-    for (const ev of auditoria) {
-      const nom = String(ev.firmanteNombre || "").trim();
-      if (nom && !personasMap.has(nom)) {
-        personasMap.set(nom, { nombre: nom, color: ev.firmanteColor || "slate" });
-      }
-    }
-
-    const lista = Array.from(personasMap.values());
-    const chipCls = (act) => act
-      ? "btn-aud-persona px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white flex items-center gap-1.5 cursor-pointer"
-      : "btn-aud-persona px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer";
-
-    cont.innerHTML =
-      `<button type="button" data-audpers="todas" class="${chipCls(filtroAudPersona === "todas")}">Todas</button>` +
-      lista.map((p) => {
-        const est = obtenerEstiloColorFirmante(p.color);
-        return `
-          <button type="button" data-audpers="${encodeURIComponent(p.nombre)}" class="${chipCls(filtroAudPersona === p.nombre)}">
-            <span class="w-2 h-2 rounded-full ${est.dot}"></span>
-            <span>${escaparHtml(p.nombre)}</span>
-          </button>
-        `;
-      }).join("");
+    for (const f of obtenerFirmantesActivos(state)) personasMap.set(f.nombre, { nombre: f.nombre, color: f.color || "slate" });
+    for (const ev of auditoria) { const nom = String(ev.firmanteNombre || "").trim(); if (nom && !personasMap.has(nom)) personasMap.set(nom, { nombre: nom, color: ev.firmanteColor || "slate" }); }
+    const chipCls = (act) => act ? "btn-aud-persona px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white flex items-center gap-1.5 cursor-pointer" : "btn-aud-persona px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer";
+    cont.innerHTML = `<button type="button" data-audpers="todas" class="${chipCls(filtroAudPersona === "todas")}">Todas</button>` + Array.from(personasMap.values()).map((p) => {
+      const est = obtenerEstiloColorFirmante(p.color);
+      return `<button type="button" data-audpers="${encodeURIComponent(p.nombre)}" class="${chipCls(filtroAudPersona === p.nombre)}"><span class="w-2 h-2 rounded-full ${est.dot}"></span><span>${escaparHtml(p.nombre)}</span></button>`;
+    }).join("");
   }
 
   function renderTarjetaEventoBitacora(ev) {
     const est = obtenerEstiloColorFirmante(ev.firmanteColor || "slate");
     const nomFirm = ev.firmanteNombre || ev.usuarioSesion || "Administrador";
-    const iniciales = String(nomFirm).trim().slice(0, 2).toUpperCase();
     const cambios = Array.isArray(ev.cambios) ? ev.cambios : [];
-
     return `
       <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="flex items-start gap-2.5 min-w-0 flex-1">
-            <div class="w-8 h-8 rounded-xl ${est.avatar} font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-              ${escaparHtml(iniciales)}
-            </div>
+            <div class="w-8 h-8 rounded-xl ${est.avatar} font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">${escaparHtml(String(nomFirm).trim().slice(0, 2).toUpperCase())}</div>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="font-extrabold text-slate-950">${escaparHtml(nomFirm)}</span>
-                ${badgeCategoriaAuditoria(ev.categoria)}
-                ${ev.entidadCodigo ? `<span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-800">${escaparHtml(ev.entidadCodigo)}</span>` : ""}
-              </div>
+              <div class="flex items-center gap-1.5 flex-wrap"><span class="font-extrabold text-slate-950">${escaparHtml(nomFirm)}</span>${badgeCategoriaAuditoria(ev.categoria)}${ev.entidadCodigo ? `<span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-800">${escaparHtml(ev.entidadCodigo)}</span>` : ""}</div>
               <div class="text-xs font-extrabold text-slate-900 mt-0.5">${escaparHtml(ev.accion || "Movimiento")}</div>
               ${ev.resumen ? `<div class="text-[11px] text-slate-600 mt-0.5 leading-snug">${escaparHtml(ev.resumen)}</div>` : ""}
             </div>
           </div>
-          <div class="text-[10px] font-mono-ve font-bold text-slate-400 shrink-0">
-            ${escaparHtml(ev.fechaHoraTxt || formatearFechaHora(ev.ts, ev.fechaIso))}
-          </div>
+          <div class="text-[10px] font-mono-ve font-bold text-slate-400 shrink-0">${escaparHtml(ev.fechaHoraTxt || formatearFechaHora(ev.ts, ev.fechaIso))}</div>
         </div>
-
-        ${cambios.length ? `
-          <div class="flex flex-wrap gap-1.5 pl-10">
-            ${cambios.map((c) => `
-              <div class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono-ve flex items-center gap-1.5 flex-wrap">
-                <span class="font-sans font-extrabold text-slate-500">${escaparHtml(c.campo)}:</span>
-                ${c.antes ? `<span class="line-through text-slate-400">${escaparHtml(c.antes)}</span><span class="text-slate-400">→</span>` : ""}
-                <strong class="text-slate-950">${escaparHtml(c.despues)}</strong>
-              </div>
-            `).join("")}
-          </div>
-        ` : ""}
+        ${cambios.length ? `<div class="flex flex-wrap gap-1.5 pl-10">${cambios.map((c) => `<div class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono-ve flex items-center gap-1.5 flex-wrap"><span class="font-sans font-extrabold text-slate-500">${escaparHtml(c.campo)}:</span>${c.antes ? `<span class="line-through text-slate-400">${escaparHtml(c.antes)}</span><span class="text-slate-400">→</span>` : ""}<strong class="text-slate-950">${escaparHtml(c.despues)}</strong></div>`).join("")}</div>` : ""}
       </div>
     `;
   }
@@ -3709,7 +3071,6 @@ export async function mount(root, state) {
   function renderBitacora() {
     renderChipsPersonasBitacora();
     const terminos = obtenerTerminosBusqueda();
-
     const filtrados = auditoria.filter((ev) => {
       const fIso = ev.fechaIso || (ev.ts ? obtenerFechaLocalIso(ev.ts) : "");
       if (!cumpleFiltroFecha(fIso)) return false;
@@ -3717,119 +3078,34 @@ export async function mount(root, state) {
       if (filtroAudCategoria !== "todas" && String(ev.categoria || "") !== filtroAudCategoria) return false;
       if (terminos.length) {
         const cambiosTxt = (ev.cambios || []).map((c) => `${c.campo} ${c.antes} ${c.despues}`).join(" ");
-        const txt = `${ev.accion || ""} ${ev.resumen || ""} ${ev.firmanteNombre || ""} ${ev.entidadCodigo || ""} ${ev.entidadNombre || ""} ${ev.modulo || ""} ${cambiosTxt}`;
-        if (!coincideBusqueda(txt, terminos)) return false;
+        if (!coincideBusqueda(`${ev.accion || ""} ${ev.resumen || ""} ${ev.firmanteNombre || ""} ${ev.entidadCodigo || ""} ${ev.entidadNombre || ""} ${ev.modulo || ""} ${cambiosTxt}`, terminos)) return false;
       }
       return true;
     });
 
-    if (!filtrados.length) {
-      contEl.innerHTML = `
-        <div class="ve-card bg-white text-center py-10 space-y-1.5">
-          <div class="text-sm font-extrabold text-slate-700">Sin movimientos en Bitácora para este filtro</div>
-          <p class="text-xs text-slate-500">Cada cambio de precio, ajuste de stock, venta con precio modificado, crédito, anulación, compra USDT o cierre quedará registrado aquí con el nombre del dueño que lo firmó.</p>
-        </div>
-      `;
-      return;
-    }
+    if (!filtrados.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 space-y-1.5"><div class="text-sm font-extrabold text-slate-700">Sin movimientos en Bitácora para este filtro</div><p class="text-xs text-slate-500">Cada cambio de precio, ajuste de stock, venta con precio modificado, crédito, anulación, compra USDT o cierre quedará registrado aquí con el nombre del dueño que lo firmó.</p></div>`; return; }
 
     const conteoPersonas = new Map();
-    let countPrecios = 0;
-    let countInv = 0;
-    let countVentas = 0;
-    let countCaja = 0;
-
+    let countPrecios = 0, countInv = 0, countVentas = 0, countCaja = 0;
     for (const ev of filtrados) {
       const nom = ev.firmanteNombre || "Administrador";
       const prev = conteoPersonas.get(nom) || { count: 0, color: ev.firmanteColor || "slate" };
-      prev.count += 1;
-      conteoPersonas.set(nom, prev);
-
-      if (ev.categoria === "precios") countPrecios += 1;
-      else if (ev.categoria === "inventario") countInv += 1;
-      else if (ev.categoria === "ventas") countVentas += 1;
-      else if (ev.categoria === "caja") countCaja += 1;
+      prev.count += 1; conteoPersonas.set(nom, prev);
+      if (ev.categoria === "precios") countPrecios++; else if (ev.categoria === "inventario") countInv++; else if (ev.categoria === "ventas") countVentas++; else if (ev.categoria === "caja") countCaja++;
     }
 
-    const resumenHtml = `
-      <div class="ve-card p-3.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-extrabold text-slate-950">Actividad en rango: ${filtrados.length} mov.</span>
-          ${Array.from(conteoPersonas.entries()).map(([nom, info]) => {
-            const est = obtenerEstiloColorFirmante(info.color);
-            return `<span class="px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold ${est.badge}">${escaparHtml(nom)}: ${info.count}</span>`;
-          }).join("")}
-        </div>
-        <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono-ve font-bold text-slate-500">
-          ${countPrecios ? `<span class="text-amber-800">Precios: ${countPrecios}</span>` : ""}
-          ${countInv ? `<span class="text-violet-800">Inventario: ${countInv}</span>` : ""}
-          ${countVentas ? `<span class="text-rose-800">Ventas/Anul.: ${countVentas}</span>` : ""}
-          ${countCaja ? `<span class="text-emerald-800">Caja/USDT: ${countCaja}</span>` : ""}
-        </div>
-      </div>
-    `;
+    const resumenHtml = `<div class="ve-card p-3.5 bg-white flex flex-wrap items-center justify-between gap-2 text-xs"><div class="flex flex-wrap items-center gap-2"><span class="font-extrabold text-slate-950">Actividad en rango: ${filtrados.length} mov.</span>${Array.from(conteoPersonas.entries()).map(([nom, info]) => `<span class="px-2.5 py-0.5 rounded-full border text-[11px] font-extrabold ${obtenerEstiloColorFirmante(info.color).badge}">${escaparHtml(nom)}: ${info.count}</span>`).join("")}</div><div class="flex flex-wrap items-center gap-2 text-[11px] font-mono-ve font-bold text-slate-500">${countPrecios ? `<span class="text-amber-800">Precios: ${countPrecios}</span>` : ""}${countInv ? `<span class="text-violet-800">Inventario: ${countInv}</span>` : ""}${countVentas ? `<span class="text-rose-800">Ventas/Anul.: ${countVentas}</span>` : ""}${countCaja ? `<span class="text-emerald-800">Caja/USDT: ${countCaja}</span>` : ""}</div></div>`;
 
     const porDia = new Map();
-    for (const ev of filtrados) {
-      const f = ev.fechaIso || (ev.ts ? obtenerFechaLocalIso(ev.ts) : "Sin fecha");
-      if (!porDia.has(f)) porDia.set(f, []);
-      porDia.get(f).push(ev);
-    }
+    for (const ev of filtrados) { const f = ev.fechaIso || (ev.ts ? obtenerFechaLocalIso(ev.ts) : "Sin fecha"); if (!porDia.has(f)) porDia.set(f, []); porDia.get(f).push(ev); }
 
-    const diasOrd = Array.from(porDia.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-
-    contEl.innerHTML = resumenHtml + diasOrd.map(([fechaIso, eventosDia], dIdx) => {
-      const bloques = [];
-      const lotesMap = new Map();
+    contEl.innerHTML = resumenHtml + Array.from(porDia.entries()).sort((a, b) => b[0].localeCompare(a[0])).map(([fechaIso, eventosDia], dIdx) => {
+      const bloques = [], lotesMap = new Map();
       for (const ev of eventosDia) {
-        if (ev.loteId) {
-          if (!lotesMap.has(ev.loteId)) {
-            const grp = { esLote: true, loteId: ev.loteId, items: [] };
-            lotesMap.set(ev.loteId, grp);
-            bloques.push(grp);
-          }
-          lotesMap.get(ev.loteId).items.push(ev);
-        } else {
-          bloques.push({ esLote: false, item: ev });
-        }
+        if (ev.loteId) { if (!lotesMap.has(ev.loteId)) { const grp = { esLote: true, loteId: ev.loteId, items: [] }; lotesMap.set(ev.loteId, grp); bloques.push(grp); } lotesMap.get(ev.loteId).items.push(ev); }
+        else bloques.push({ esLote: false, item: ev });
       }
-
-      const cuerpoHtml = bloques.map((b) => {
-        if (b.esLote && b.items.length > 1) {
-          const primero = b.items[0];
-          const est = obtenerEstiloColorFirmante(primero.firmanteColor || "slate");
-          return `
-            <details class="p-3 rounded-xl bg-violet-50/50 border border-violet-200 space-y-2 text-xs">
-              <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${est.badge}">${escaparHtml(primero.firmanteNombre || "Dueño")}</span>
-                  <span class="font-extrabold text-violet-950">Actualización por lote (${b.items.length} registros)</span>
-                  <span class="text-[11px] text-slate-600">${escaparHtml(primero.accion || "")}</span>
-                </div>
-                <span class="font-mono-ve text-[10px] font-bold text-slate-500">${escaparHtml(primero.fechaHoraTxt || "")}</span>
-              </summary>
-              <div class="mt-2 pt-2 border-t border-violet-200/80 space-y-1.5">
-                ${b.items.map(renderTarjetaEventoBitacora).join("")}
-              </div>
-            </details>
-          `;
-        }
-        return renderTarjetaEventoBitacora(b.esLote ? b.items[0] : b.item);
-      }).join("");
-
-      return `
-        <details class="ve-card p-3.5 bg-white" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
-          <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(fechaIso))}</div>
-              <div class="text-[11px] text-slate-500 font-bold">${eventosDia.length} registro(s) auditado(s)</div>
-            </div>
-          </summary>
-          <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">
-            ${cuerpoHtml}
-          </div>
-        </details>
-      `;
+      return `<details class="ve-card p-3.5 bg-white" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}><summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2"><div><div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(fechaIso))}</div><div class="text-[11px] text-slate-500 font-bold">${eventosDia.length} registro(s) auditado(s)</div></div></summary><div class="mt-3 pt-3 border-t border-slate-200 space-y-2">${bloques.map((b) => (b.esLote && b.items.length > 1) ? `<details class="p-3 rounded-xl bg-violet-50/50 border border-violet-200 space-y-2 text-xs"><summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-1.5 flex-wrap"><span class="px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${obtenerEstiloColorFirmante(b.items[0].firmanteColor || "slate").badge}">${escaparHtml(b.items[0].firmanteNombre || "Dueño")}</span><span class="font-extrabold text-violet-950">Actualización por lote (${b.items.length} registros)</span><span class="text-[11px] text-slate-600">${escaparHtml(b.items[0].accion || "")}</span></div><span class="font-mono-ve text-[10px] font-bold text-slate-500">${escaparHtml(b.items[0].fechaHoraTxt || "")}</span></summary><div class="mt-2 pt-2 border-t border-violet-200/80 space-y-1.5">${b.items.map(renderTarjetaEventoBitacora).join("")}</div></details>` : renderTarjetaEventoBitacora(b.esLote ? b.items[0] : b.item)).join("")}</div></details>`;
     }).join("");
   }
 
@@ -3837,7 +3113,6 @@ export async function mount(root, state) {
     if (!root.isConnected) return;
     actualizarEtiquetasRangoUI();
     actualizarBadgeCotizacionesUI();
-
     const esTabCots = tabActual === "cotizaciones";
     root.querySelector("#barraFiltrosRapidos").classList.toggle("hidden", tabActual !== "ventas");
     root.querySelector("#barraFiltrosBitacora").classList.toggle("hidden", tabActual !== "bitacora");
@@ -3845,7 +3120,6 @@ export async function mount(root, state) {
     root.querySelector("#wrapRangoDesde").classList.toggle("hidden", esTabCots);
     root.querySelector("#wrapRangoHasta").classList.toggle("hidden", esTabCots);
     root.querySelector("#btnTodoRangoArchivo").classList.toggle("hidden", esTabCots);
-
     if (tabActual === "ventas") renderVentasYAbonos();
     else if (tabActual === "cotizaciones") renderCotizacionesTab();
     else if (tabActual === "cierres") renderCierres();
@@ -3853,133 +3127,61 @@ export async function mount(root, state) {
     else renderBitacora();
   }
 
-  root.querySelectorAll(".btn-tab-archivo").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      tabActual = btn.dataset.tab || "ventas";
-      root.querySelectorAll(".btn-tab-archivo").forEach((b) => {
-        const act = b.dataset.tab === tabActual;
-        const esBadgeTab = b.dataset.tab === "cotizaciones" || b.dataset.tab === "bitacora";
-        const extraFlex = esBadgeTab ? " flex items-center justify-center gap-1.5" : "";
-        const extraSpan = b.dataset.tab === "bitacora" ? " col-span-2 sm:col-span-1" : "";
-        b.className = act
-          ? `btn-tab-archivo${extraSpan} py-2.5 px-2 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer${extraFlex}`
-          : `btn-tab-archivo${extraSpan} py-2.5 px-2 rounded-xl text-xs font-extrabold text-slate-700 cursor-pointer${extraFlex}`;
-      });
-      render();
-      await asegurarHistoricoSiNecesario();
+  root.querySelectorAll(".btn-tab-archivo").forEach((btn) => btn.addEventListener("click", async () => {
+    tabActual = btn.dataset.tab || "ventas";
+    root.querySelectorAll(".btn-tab-archivo").forEach((b) => {
+      const act = b.dataset.tab === tabActual, esBadgeTab = b.dataset.tab === "cotizaciones" || b.dataset.tab === "bitacora";
+      b.className = act ? `btn-tab-archivo${b.dataset.tab === "bitacora" ? " col-span-2 sm:col-span-1" : ""} py-2.5 px-2 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer${esBadgeTab ? " flex items-center justify-center gap-1.5" : ""}` : `btn-tab-archivo${b.dataset.tab === "bitacora" ? " col-span-2 sm:col-span-1" : ""} py-2.5 px-2 rounded-xl text-xs font-extrabold text-slate-700 cursor-pointer${esBadgeTab ? " flex items-center justify-center gap-1.5" : ""}`;
     });
-  });
+    render();
+    await asegurarHistoricoSiNecesario();
+  }));
 
   root.querySelector("#barraFiltrosRapidos").addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-filtro-rapido");
     if (!btn) return;
     filtroRapido = btn.dataset.frapido || "todas";
-    root.querySelectorAll(".btn-filtro-rapido").forEach((b) => {
-      const act = b.dataset.frapido === filtroRapido;
-      b.className = act
-        ? "btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
-        : "btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer";
-    });
+    root.querySelectorAll(".btn-filtro-rapido").forEach((b) => { b.className = b.dataset.frapido === filtroRapido ? "btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer" : "btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer"; });
     render();
   });
 
-  root.querySelector("#chipsAudPersonas").addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-aud-persona");
-    if (!btn) return;
-    const raw = btn.dataset.audpers || "todas";
-    filtroAudPersona = raw === "todas" ? "todas" : decodeURIComponent(raw);
-    renderBitacora();
-  });
-
+  root.querySelector("#chipsAudPersonas").addEventListener("click", (e) => { const btn = e.target.closest(".btn-aud-persona"); if (!btn) return; filtroAudPersona = btn.dataset.audpers === "todas" ? "todas" : decodeURIComponent(btn.dataset.audpers || ""); renderBitacora(); });
   root.querySelector("#chipsAudCategorias").addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-aud-cat");
     if (!btn) return;
     filtroAudCategoria = btn.dataset.audcat || "todas";
-    root.querySelectorAll(".btn-aud-cat").forEach((b) => {
-      const act = b.dataset.audcat === filtroAudCategoria;
-      b.className = act
-        ? "btn-aud-cat px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
-        : "btn-aud-cat px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer";
-    });
+    root.querySelectorAll(".btn-aud-cat").forEach((b) => { b.className = b.dataset.audcat === filtroAudCategoria ? "btn-aud-cat px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer" : "btn-aud-cat px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer"; });
     renderBitacora();
   });
 
   busqEl.addEventListener("input", render);
-  btnLimpiarBusqEl.addEventListener("click", () => {
-    busqEl.value = "";
-    render();
-  });
+  btnLimpiarBusqEl.addEventListener("click", () => { busqEl.value = ""; render(); });
 
   contEl.addEventListener("click", async (e) => {
-    if (e.target.closest(".btn-buscar-nube-archivo")) {
-      rangoRapidoActivo = "todo";
-      rangoDesdeIso = "";
-      rangoHastaIso = "";
-      actualizarEtiquetasRangoUI();
-      await asegurarHistoricoSiNecesario({ forzarTodo: true });
-      return;
-    }
-
+    if (e.target.closest(".btn-buscar-nube-archivo")) { rangoRapidoActivo = "todo"; rangoDesdeIso = ""; rangoHastaIso = ""; actualizarEtiquetasRangoUI(); await asegurarHistoricoSiNecesario({ forzarTodo: true }); return; }
     const btnCompSimple = e.target.closest(".btn-ver-comp-simple");
-    if (btnCompSimple) {
-      abrirVisorSimple(
-        decodeURIComponent(btnCompSimple.dataset.compid || ""),
-        decodeURIComponent(btnCompSimple.dataset.title || "Comprobante")
-      );
-      return;
-    }
+    if (btnCompSimple) { abrirVisorSimple(decodeURIComponent(btnCompSimple.dataset.compid || ""), decodeURIComponent(btnCompSimple.dataset.title || "Comprobante")); return; }
 
     const cotCard = e.target.closest("[data-cotid]");
     if (cotCard) {
       const cot = cotizaciones.find((x) => x.id === cotCard.dataset.cotid);
       if (!cot) return;
       if (e.target.closest(".btn-generar-venta-cot")) {
-        if (esCotizacionVencida(cot)) {
-          renderCotizacionesTab();
-          return alert("Esta cotización ya superó su vigencia de 3 días.");
-        }
+        if (esCotizacionVencida(cot)) { renderCotizacionesTab(); return alert("Esta cotización ya superó su vigencia de 3 días."); }
         state.cotizacionPendiente = cot;
         if (typeof window.NEXUS_VE_NAV === "function") window.NEXUS_VE_NAV("caja-pos");
-      } else if (e.target.closest(".btn-pdf-cot-archivo")) {
-        abrirDocumentoPDF("cotizacion", cot, state);
-      } else if (e.target.closest(".btn-del-cot-archivo")) {
-        const btnDel = e.target.closest(".btn-del-cot-archivo");
-        const keyLock = `cot::${cot.id}`;
-        if (procesandoIds.has(keyLock)) return;
-        if (!confirm(`¿Eliminar la cotización #${cot.folio || cot.id}?`)) return;
-
-        const auth = await solicitarAutorizacionPin(state, {
-          modulo: "archivo",
-          accion: `Eliminar cotización #${cot.folio || cot.id}`,
-          detalle: `${cot.cliente?.nombre || "Consumidor Final"} • $${formatearMilesComa(cot.totalUsd)}`,
-          permitirLote: true
-        });
+      } else if (e.target.closest(".btn-pdf-cot-archivo")) abrirDocumentoPDF("cotizacion", cot, state);
+      else if (e.target.closest(".btn-del-cot-archivo")) {
+        const btnDel = e.target.closest(".btn-del-cot-archivo"), keyLock = `cot::${cot.id}`;
+        if (procesandoIds.has(keyLock) || !confirm(`¿Eliminar la cotización #${cot.folio || cot.id}?`)) return;
+        const auth = await solicitarAutorizacionPin(state, { modulo: "archivo", accion: `Eliminar cotización #${cot.folio || cot.id}`, detalle: `${cot.cliente?.nombre || "Consumidor Final"} • $${formatearMilesComa(cot.totalUsd)}`, permitirLote: true });
         if (!auth.autorizado) return;
-
-        procesandoIds.add(keyLock);
-        btnDel.disabled = true;
-        btnDel.textContent = "...";
+        procesandoIds.add(keyLock); btnDel.disabled = true; btnDel.textContent = "...";
         try {
           await deleteDoc(doc(refs.cotizaciones(), cot.id));
-          await registrarEventoAuditoria(state, {
-            modulo: "archivo",
-            categoria: "ventas",
-            accion: `Cotización #${cot.folio || cot.id} eliminada`,
-            resumen: `Cliente: ${cot.cliente?.nombre || "Consumidor Final"} • Total: $${formatearMilesComa(cot.totalUsd)}.`,
-            entidadId: cot.id,
-            entidadCodigo: `#${cot.folio || cot.id}`,
-            entidadNombre: cot.cliente?.nombre || "Consumidor Final",
-            firmante: auth.firmante
-          });
-        } catch (err) {
-          alert("No se pudo eliminar la cotización: " + err.message);
-          if (root.isConnected) {
-            btnDel.disabled = false;
-            btnDel.textContent = "✕";
-          }
-        } finally {
-          procesandoIds.delete(keyLock);
-        }
+          await registrarEventoAuditoria(state, { modulo: "archivo", categoria: "ventas", accion: `Cotización #${cot.folio || cot.id} eliminada`, resumen: `Cliente: ${cot.cliente?.nombre || "Consumidor Final"} • Total: $${formatearMilesComa(cot.totalUsd)}.`, entidadId: cot.id, entidadCodigo: `#${cot.folio || cot.id}`, entidadNombre: cot.cliente?.nombre || "Consumidor Final", firmante: auth.firmante });
+        } catch (err) { alert("No se pudo eliminar la cotización: " + err.message); if (root.isConnected) { btnDel.disabled = false; btnDel.textContent = "✕"; } }
+        finally { procesandoIds.delete(keyLock); }
       }
       return;
     }
@@ -3996,144 +3198,65 @@ export async function mount(root, state) {
     else if (e.target.closest(".btn-cambio-dev-nota")) abrirModalCambioDevolucion(nota);
     else if (e.target.closest(".btn-pdf-nota")) abrirDocumentoPDF("nota", nota, state);
     else if (e.target.closest(".btn-anular-nota")) {
-      const btnAnul = e.target.closest(".btn-anular-nota");
-      const keyLock = `anul::${nota.id}`;
+      const btnAnul = e.target.closest(".btn-anular-nota"), keyLock = `anul::${nota.id}`;
       if (procesandoIds.has(keyLock)) return;
-
-      if (!puedeAnularNotas) {
-        return alert("Tu usuario no tiene permisos para anular notas.");
-      }
-      if (tieneAbonosRegistrados(nota)) {
-        return alert("No se puede anular una nota que ya tiene abonos registrados.");
-      }
-      const msgAnular = usaDobleInventario
-        ? `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock de ${lblAlm}/${lblPla} y los saldos a favor aplicados.`
-        : `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock al inventario y los saldos a favor aplicados.`;
+      if (!puedeAnularNotas) return alert("Tu usuario no tiene permisos para anular notas.");
+      if (tieneAbonosRegistrados(nota)) return alert("No se puede anular una nota que ya tiene abonos registrados.");
+      const msgAnular = usaDobleInventario ? `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock de ${lblAlm}/${lblPla} y los saldos a favor aplicados.` : `¿Anular la Nota #${nota.folio || nota.id}? Se revertirá el stock al inventario y los saldos a favor aplicados.`;
       if (!confirm(msgAnular)) return;
 
-      const simAnul = simboloCanalNota(nota);
-      const totalAnul = Number(nota.totalCanal ?? nota.totalUsd ?? 0);
-      const auth = await solicitarAutorizacionPin(state, {
-        modulo: "archivo",
-        accion: `Anular Nota #${nota.folio || nota.id}`,
-        detalle: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total: ${simAnul}${formatearMilesComa(totalAnul)}`,
-        permitirLote: false
-      });
+      const simAnul = simboloCanalNota(nota), totalAnul = Number(nota.totalCanal ?? nota.totalUsd ?? 0);
+      const auth = await solicitarAutorizacionPin(state, { modulo: "archivo", accion: `Anular Nota #${nota.folio || nota.id}`, detalle: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total: ${simAnul}${formatearMilesComa(totalAnul)}`, permitirLote: false });
       if (!auth.autorizado) return;
 
-      procesandoIds.add(keyLock);
-      btnAnul.disabled = true;
-      btnAnul.textContent = "...";
-
+      procesandoIds.add(keyLock); btnAnul.disabled = true; btnAnul.textContent = "...";
       try {
         const anuladorNombre = auth.firmante?.nombre || state.sesion.usuario || "Administrador";
         await runTransaction(db, async (tx) => {
-          const nRef = doc(refs.notasEntrega(), nota.id);
-          const snap = await tx.get(nRef);
+          const nRef = doc(refs.notasEntrega(), nota.id), snap = await tx.get(nRef);
           if (!snap.exists()) return;
           const nData = snap.data();
           if (nData.anulada || nData.cierreId) return;
-          if (tieneAbonosRegistrados(nData)) {
-            throw new Error("La nota ya tiene abonos registrados y no puede anularse.");
-          }
+          if (tieneAbonosRegistrados(nData)) throw new Error("La nota ya tiene abonos registrados y no puede anularse.");
 
           const revertPorProd = new Map();
           for (const it of nData.items || []) {
-            const pid = it.prodId || it.id;
-            const cant = Number(it.cantidad || 0);
+            const pid = it.prodId || it.id, cant = Number(it.cantidad || 0);
             if (!pid || cant <= 0) continue;
             const rec = revertPorProd.get(pid) || { alm: 0, pla: 0 };
-            if (!usaDobleInventario || it.origen === "almacen") rec.alm += cant;
-            else rec.pla += cant;
+            if (!usaDobleInventario || it.origen === "almacen") rec.alm += cant; else rec.pla += cant;
             revertPorProd.set(pid, rec);
           }
-
           const prodSnaps = new Map();
-          for (const pid of revertPorProd.keys()) {
-            prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
-          }
+          for (const pid of revertPorProd.keys()) prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
 
-          const docCli = normalizarIdVE(nData.cliente?.documento || "");
-          const esClienteReal = Boolean(docCli && docCli !== "V-00000000");
-          const descFavorOrig = Number(nData.saldoFavorDescontadoOriginal ?? nData.saldoFavorAplicadoUsd ?? 0);
-          const sobrepagoOrig = Number(nData.sobrepagoAcreditadoOriginal ?? nData.sobrepagoUsd ?? 0);
-          let cliRef = null;
-          let cliDataActual = {};
-          if (esClienteReal && (descFavorOrig > 0.01 || sobrepagoOrig > 0.01)) {
-            cliRef = doc(refs.clientes(), docCli);
-            const cliSnap = await tx.get(cliRef);
-            cliDataActual = cliSnap.data() || {};
-          }
+          const docCli = normalizarIdVE(nData.cliente?.documento || ""), esClienteReal = Boolean(docCli && docCli !== "V-00000000");
+          const descFavorOrig = Number(nData.saldoFavorDescontadoOriginal ?? nData.saldoFavorAplicadoUsd ?? 0), sobrepagoOrig = Number(nData.sobrepagoAcreditadoOriginal ?? nData.sobrepagoUsd ?? 0);
+          let cliRef = null, cliDataActual = {};
+          if (esClienteReal && (descFavorOrig > 0.01 || sobrepagoOrig > 0.01)) { cliRef = doc(refs.clientes(), docCli); cliDataActual = (await tx.get(cliRef)).data() || {}; }
 
           for (const [pid, rec] of revertPorProd.entries()) {
-            const pData = prodSnaps.get(pid)?.data() || {};
-            const upd = {};
+            const pData = prodSnaps.get(pid)?.data() || {}, upd = {};
             if (rec.alm > 0) upd.stockAlmacen = Number(pData.stockAlmacen || 0) + rec.alm;
-            if (usaDobleInventario && rec.pla > 0) {
-              upd.pedidosPlantaCount = Math.max(0, Number(pData.pedidosPlantaCount || 0) - rec.pla);
-            }
+            if (usaDobleInventario && rec.pla > 0) upd.pedidosPlantaCount = Math.max(0, Number(pData.pedidosPlantaCount || 0) - rec.pla);
             if (Object.keys(upd).length) tx.set(doc(refs.catalogo(), pid), upd, { merge: true });
           }
 
           if (cliRef) {
-            const cliFavorActual = Number(cliDataActual.saldoAFavorUsd ?? cliDataActual.saldoFavorUsd ?? 0);
-            const nuevoFavorRev = Math.max(0, redondear2(cliFavorActual + descFavorOrig - sobrepagoOrig));
-            const payloadRev = {
-              saldoAFavorUsd: nuevoFavorRev,
-              saldoFavorUsd: nuevoFavorRev,
-              actualizadoEn: serverTimestamp()
-            };
-            if (nuevoFavorRev <= 0.01) {
-              payloadRev.saldoFavorMetodo = "";
-              payloadRev.saldoFavorTasaModo = "";
-            } else if (!cliDataActual.saldoFavorTasaModo) {
-              payloadRev.saldoFavorTasaModo = nData.saldoFavorOrigenModoUsado || nData.sobrepagoTasaModo || "USDT";
-            }
+            const nuevoFavorRev = Math.max(0, redondear2(Number(cliDataActual.saldoAFavorUsd ?? cliDataActual.saldoFavorUsd ?? 0) + descFavorOrig - sobrepagoOrig));
+            const payloadRev = { saldoAFavorUsd: nuevoFavorRev, saldoFavorUsd: nuevoFavorRev, actualizadoEn: serverTimestamp() };
+            if (nuevoFavorRev <= 0.01) { payloadRev.saldoFavorMetodo = ""; payloadRev.saldoFavorTasaModo = ""; }
             tx.set(cliRef, payloadRev, { merge: true });
           }
-
-          tx.update(nRef, {
-            anulada: true,
-            saldoPendienteUsd: 0,
-            saldoPendienteCanal: 0,
-            anuladaEn: serverTimestamp(),
-            anuladaPor: anuladorNombre,
-            anuladaFirmanteId: auth.firmante?.id || "sesion"
-          });
+          tx.update(nRef, { anulada: true, saldoPendienteUsd: 0, saldoPendienteCanal: 0, anuladaEn: serverTimestamp(), anuladaPor: anuladorNombre, anuladaFirmanteId: auth.firmante?.id || "sesion" });
         });
 
-        await registrarEventoAuditoria(state, {
-          modulo: "archivo",
-          categoria: "ventas",
-          accion: `Nota #${nota.folio || nota.id} ANULADA`,
-          resumen: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total anulado: ${simAnul}${formatearMilesComa(totalAnul)} • Stock revertido.`,
-          entidadId: nota.id,
-          entidadCodigo: `#${nota.folio || nota.id}`,
-          entidadNombre: nota.cliente?.nombre || "Consumidor Final",
-          cambios: [
-            { campo: "Estado Nota", antes: "Activa", despues: "ANULADA" },
-            { campo: "Monto revertido", antes: `${simAnul}${formatearMilesComa(totalAnul)}`, despues: `${simAnul}0` },
-            ...(nota.items || []).slice(0, 6).map((it) => ({
-              campo: `Stock ${it.codigo || it.descripcion}`,
-              antes: "Vendido",
-              despues: `+${it.cantidad} und devueltas`
-            }))
-          ],
-          firmante: auth.firmante
-        });
-
+        await registrarEventoAuditoria(state, { modulo: "archivo", categoria: "ventas", accion: `Nota #${nota.folio || nota.id} ANULADA`, resumen: `Cliente: ${nota.cliente?.nombre || "Consumidor Final"} • Total anulado: ${simAnul}${formatearMilesComa(totalAnul)} • Stock revertido.`, entidadId: nota.id, entidadCodigo: `#${nota.folio || nota.id}`, entidadNombre: nota.cliente?.nombre || "Consumidor Final", cambios: [{ campo: "Estado Nota", antes: "Activa", despues: "ANULADA" }], firmante: auth.firmante });
         if (notaEnEdicion?.id === nota.id) cerrarEdicionNota();
         if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") window.NEXUS_VE_REFRESH_ALERTAS();
         alert(`✓ Nota #${nota.folio || nota.id} anulada y firmada por ${anuladorNombre}.`);
-      } catch (err) {
-        alert("No se pudo anular la nota: " + err.message);
-        if (root.isConnected) {
-          btnAnul.disabled = false;
-          btnAnul.textContent = "Anular";
-        }
-      } finally {
-        procesandoIds.delete(keyLock);
-      }
+      } catch (err) { alert("No se pudo anular la nota: " + err.message); if (root.isConnected) { btnAnul.disabled = false; btnAnul.textContent = "Anular"; } }
+      finally { procesandoIds.delete(keyLock); }
     }
   });
 
@@ -4148,10 +3271,7 @@ export async function mount(root, state) {
     if (cargandoDatos) return;
     cargandoDatos = true;
     const btnRec = root.querySelector("#btnRecargarArchivo");
-    if (btnRec) {
-      btnRec.disabled = true;
-      btnRec.textContent = "↻ ...";
-    }
+    if (btnRec) { btnRec.disabled = true; btnRec.textContent = "↻ ..."; }
     try {
       const [listaNotas, listaCots, listaCat, listaGastos, listaCierres, listaClientes, snapAud] = await Promise.all([
         typeof state.obtenerNotas === "function" ? state.obtenerNotas({ forzar }) : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
@@ -4169,77 +3289,35 @@ export async function mount(root, state) {
       gastos = [...listaGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
       cierres = [...listaCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
       clientes = Array.isArray(listaClientes) ? listaClientes : [];
-      if (snapAud) {
-        auditoria = snapAud.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
-      }
+      if (snapAud) auditoria = snapAud.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
       state.purgarCotizacionesVencidas?.(cotizaciones);
-      if (forzar) {
-        nubeCargada.notasEntrega = true;
-        nubeCargada.gastosCaja = true;
-        nubeCargada.cierresCaja = true;
-      }
-      if (notaCapturesActiva) {
-        const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
-        if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
-      }
+      if (forzar) { nubeCargada.notasEntrega = true; nubeCargada.gastosCaja = true; nubeCargada.cierresCaja = true; }
+      if (notaCapturesActiva) { const fresca = notas.find((x) => x.id === notaCapturesActiva.id); if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); } }
       render();
-    } catch (err) {
-      if (root.isConnected) {
-        alert("No se pudo sincronizar Archivo: " + (err?.message || err));
-      }
-    } finally {
-      cargandoDatos = false;
-      if (btnRec && root.isConnected) {
-        btnRec.disabled = false;
-        btnRec.textContent = "↻ Sincronizar";
-      }
-    }
+    } catch (err) { if (root.isConnected) alert("No se pudo sincronizar Archivo: " + (err?.message || err)); }
+    finally { cargandoDatos = false; if (btnRec && root.isConnected) { btnRec.disabled = false; btnRec.textContent = "↻ Sincronizar"; } }
   }
 
   root.querySelector("#btnRecargarArchivo").addEventListener("click", () => cargarDatos(true));
 
-  const unsubAuditoria = onSnapshot(
-    colAuditoria,
-    (snap) => {
-      if (!root.isConnected) return;
-      auditoria = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
-      actualizarBadgeCotizacionesUI();
-      if (tabActual === "bitacora") renderBitacora();
-    },
-    (err) => console.warn("onSnapshot auditoria:", err)
-  );
+  const unsubAuditoria = onSnapshot(colAuditoria, (snap) => {
+    if (!root.isConnected) return;
+    auditoria = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => Number(b.ts || 0) - Number(a.ts || 0));
+    actualizarBadgeCotizacionesUI();
+    if (tabActual === "bitacora") renderBitacora();
+  }, (err) => console.warn("onSnapshot auditoria:", err));
 
   const unsubLive = typeof state.suscribir === "function"
     ? state.suscribir(["notasEntrega", "cotizaciones", "catalogo", "gastosCaja", "cierresCaja", "clientes", "empresa"], () => {
         if (!root.isConnected) return;
-        const liveNotas = state.live?.notasEntrega || [];
-        const liveGastos = state.live?.gastosCaja || [];
-        const liveCierres = state.live?.cierresCaja || [];
-
-        notas = nubeCargada.notasEntrega
-          ? mezclarConLive(notas, liveNotas, (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
-          : [...liveNotas].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-
-        gastos = nubeCargada.gastosCaja
-          ? mezclarConLive(gastos, liveGastos, (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0))
-          : [...liveGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-
-        cierres = nubeCargada.cierresCaja
-          ? mezclarConLive(cierres, liveCierres, (a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0))
-          : [...liveCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
-
+        const liveNotas = state.live?.notasEntrega || [], liveGastos = state.live?.gastosCaja || [], liveCierres = state.live?.cierresCaja || [];
+        notas = nubeCargada.notasEntrega ? mezclarConLive(notas, liveNotas, (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0)) : [...liveNotas].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+        gastos = nubeCargada.gastosCaja ? mezclarConLive(gastos, liveGastos, (a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0)) : [...liveGastos].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+        cierres = nubeCargada.cierresCaja ? mezclarConLive(cierres, liveCierres, (a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0)) : [...liveCierres].sort((a, b) => Number(b.cerradoTs || b.creadoTs || 0) - Number(a.cerradoTs || a.creadoTs || 0));
         cotizaciones = [...(state.live?.cotizaciones || [])].sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
         catalogo = state.live?.catalogo || catalogo;
         clientes = state.live?.clientes || clientes;
-
-        if (notaCapturesActiva) {
-          const fresca = notas.find((x) => x.id === notaCapturesActiva.id);
-          if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); }
-        }
+        if (notaCapturesActiva) { const fresca = notas.find((x) => x.id === notaCapturesActiva.id); if (fresca) { notaCapturesActiva = fresca; renderModalCapturesNota(); } }
         render();
       })
     : null;
