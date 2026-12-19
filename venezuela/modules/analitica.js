@@ -85,8 +85,12 @@ function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   return redondear2(val);
 }
 
+function leerSaldoFavorCliente(cli = {}) {
+  return Math.max(0, Number(cli?.saldoAFavorUsd ?? cli?.saldoFavorUsd ?? 0));
+}
+
 function convertirFavorClienteAUsdt(cli = {}, tasas = {}) {
-  const monto = Math.max(0, Number(cli?.saldoAFavorUsd || 0));
+  const monto = leerSaldoFavorCliente(cli);
   if (monto <= 0.01) return 0;
   const modo = String(cli?.saldoFavorTasaModo || "").toUpperCase();
   const met = String(cli?.saldoFavorMetodo || "").toLowerCase();
@@ -105,7 +109,7 @@ function convertirFavorClienteAUsdt(cli = {}, tasas = {}) {
 }
 
 function etiquetaMontoFavorOriginal(cli = {}) {
-  const monto = Math.max(0, Number(cli?.saldoAFavorUsd || 0));
+  const monto = leerSaldoFavorCliente(cli);
   const modo = String(cli?.saldoFavorTasaModo || "").toUpperCase();
   const met = String(cli?.saldoFavorMetodo || "").trim();
   const esUsdt = modo === "USDT" || (!modo && met.toLowerCase().includes("usdt"));
@@ -336,12 +340,12 @@ export async function mount(root, state) {
         🏷️ Comparar Categorías
       </button>
       <button type="button" data-comp="marcas" class="btn-comp py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500">
-        👟 Comparar Marcas
+        ✦ Comparar Marcas
       </button>
     `;
 
   root.innerHTML = `
-    <div id="analiticaGerencialWrap" class="space-y-4 max-w-6xl mx-auto">
+    <div id="analiticaGerencialWrap" class="space-y-4 max-w-6xl mx-auto pb-8">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
@@ -355,7 +359,7 @@ export async function mount(root, state) {
       </div>
 
       <!-- Barra de tiempo: atajos + selector Desde / Hasta -->
-      <div class="ve-card p-3.5 space-y-2.5">
+      <div class="ve-card p-3.5 bg-white space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap gap-1.5" id="filtroPresetBtns">
             <button type="button" data-preset="semana" class="btn-preset px-3 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 cursor-pointer">Esta Semana</button>
@@ -383,13 +387,13 @@ export async function mount(root, state) {
 
       <!-- KPIs Gerenciales del Período (6 tarjetas equilibradas) -->
       <div class="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <div class="ve-card p-3.5">
+        <div class="ve-card p-3.5 bg-white">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Total Vendido</div>
           <div id="kpiVendidoUsd" class="font-mono-ve text-lg font-extrabold text-slate-950 mt-1">0 USDT</div>
           <div id="kpiNotasCount" class="text-[11px] font-bold text-slate-500 mt-0.5">0 notas • 0 unds</div>
         </div>
 
-        <div class="ve-card p-3.5">
+        <div class="ve-card p-3.5 bg-white">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Inversión / Costo</div>
           <div id="kpiInversionUsd" class="font-mono-ve text-lg font-extrabold text-sky-800 mt-1">0 USDT</div>
           <div id="kpiInversionSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Costo mercancía vendida</div>
@@ -425,7 +429,7 @@ export async function mount(root, state) {
           <div id="panelDesgloseFavor" class="hidden mt-2.5 pt-2.5 border-t border-violet-200/90 space-y-1 text-[11px] max-h-44 overflow-y-auto"></div>
         </div>
 
-        <div class="ve-card p-3.5">
+        <div class="ve-card p-3.5 bg-white">
           <div class="text-[10px] font-extrabold uppercase text-slate-400">Margen Neto Real</div>
           <div id="kpiMargenPct" class="font-mono-ve text-lg font-extrabold text-amber-700 mt-1">0%</div>
           <div id="kpiCarteraSub" class="text-[11px] font-bold text-slate-500 mt-0.5">Crédito activo: 0 USDT</div>
@@ -454,7 +458,7 @@ export async function mount(root, state) {
       </details>
 
       <!-- Constructor de Gráfica Comparativa -->
-      <div class="ve-card p-4 space-y-3.5 border-slate-300">
+      <div class="ve-card p-4 bg-white space-y-3.5 border-slate-300">
         <div class="space-y-2.5">
           <div>
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">1. ¿Qué quieres comparar?</div>
@@ -502,7 +506,7 @@ export async function mount(root, state) {
       </div>
 
       <!-- Ranking de Productos Más Vendidos -->
-      <div class="ve-card p-4 space-y-3">
+      <div class="ve-card p-4 bg-white space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-900">
@@ -511,7 +515,7 @@ export async function mount(root, state) {
             <p id="subTopProductos" class="text-[11px] text-slate-500">
               ${usaDobleInventario
                 ? `Desglose por unidades, inversión (costo), venta y origen ${lblAlm} / ${lblPla}.`
-                : "Desglose por modelo, talla, color, unidades, costo y ganancia generada."}
+                : "Desglose por producto, variante, unidades, costo y ganancia generada."}
             </p>
           </div>
           <span id="badgeTopProductos" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 text-[11px] font-extrabold">0</span>
@@ -524,7 +528,7 @@ export async function mount(root, state) {
 
       <!-- Comportamiento de Crédito (Cartera) -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <details class="ve-card p-4 border-rose-200" open>
+        <details class="ve-card p-4 bg-white border-rose-200" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-rose-800">
@@ -539,7 +543,7 @@ export async function mount(root, state) {
           </div>
         </details>
 
-        <details class="ve-card p-4 border-emerald-200" open>
+        <details class="ve-card p-4 bg-white border-emerald-200" open>
           <summary class="cursor-pointer flex items-center justify-between gap-2">
             <div>
               <h2 class="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
@@ -985,10 +989,8 @@ export async function mount(root, state) {
       };
     });
 
-    // Balance propio de delivery para su tarjeta (cobrado - gasolina/delivery)
     const deliveryBalanceUsdt = redondear2(totalEnviosCobradosUsdt - gastoFuncionalDeliveryUsdt);
 
-    // Ganancia Neta Real SIN doble resta de gasolina y SIN contaminarla con saldos a favor (pasivos de clientes)
     const gananciaNetaRealUsdt = redondear2(
       utilidadBrutaUsdt + totalEnviosCobradosUsdt - totalGastosOperativosUsdt - totalGastosDirectosUsdt
     );
@@ -1073,7 +1075,6 @@ export async function mount(root, state) {
       : "font-mono-ve text-lg font-extrabold text-rose-700 mt-1";
     root.querySelector("#kpiDeliverySub").textContent = `Cobrado ${formatearMilesComa(totalEnviosCobradosUsdt)} • Gasolina ${formatearMilesComa(gastoFuncionalDeliveryUsdt)} USDT`;
 
-    // Tarjeta dedicada de Saldos a Favor Clientes (pasivo aparte)
     root.querySelector("#kpiSaldoFavorTotal").textContent = `${formatearMilesComa(saldoFavorClientesUsdt)} USDT`;
     root.querySelector("#kpiSaldoFavorSub").textContent = clientesConFavor.length
       ? `${clientesConFavor.length} cliente(s) • No afecta ganancia`
@@ -1543,7 +1544,7 @@ export async function mount(root, state) {
               <span class="font-mono-ve font-extrabold text-slate-950">${escaparHtml(p.codigo)}</span>
               ${!usaDobleInventario && p.categoria && p.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(p.categoria)}</span>` : ""}
               ${!usaDobleInventario && p.marca && p.marca !== "GENÉRICO" ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">${escaparHtml(p.marca)}</span>` : ""}
-              ${p.talla ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-violet-100 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
+              ${p.talla ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-violet-100 text-violet-900">${escaparHtml(p.talla)}</span>` : ""}
               ${p.colorProducto ? `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-pink-100 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
               ${usaDobleInventario ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
               ${usaDobleInventario && p.undAlm > 0 ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">${lblAlm}: ${p.undAlm}</span>` : ""}
