@@ -36,6 +36,14 @@ function escaparHtml(str = "") {
     .replace(/"/g, "&quot;");
 }
 
+function normalizarBusqueda(txt = "") {
+  return String(txt || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
 function formatearMilesComa(valor, { mostrarCero = true, forzarComa = false } = {}) {
   const num = Number(valor || 0);
   if (!Number.isFinite(num) || (Math.abs(num) < 1e-9 && !mostrarCero && !forzarComa)) {
@@ -350,7 +358,7 @@ export async function mount(root, state) {
         <div>
           <h1 class="text-lg font-extrabold text-slate-900">Analítica de Negocio</h1>
           <p class="text-xs text-slate-500">
-            Comparativa en vivo de ventas, inversión (costo), gastos, delivery, saldos a favor y ganancia neta real en USDT.
+            Comparativa en vivo de ventas, inversión en stock, gastos, delivery, saldos a favor y ganancia neta real en USDT.
           </p>
         </div>
         <button id="btnIrCierreDesdeAnalitica" type="button" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
@@ -382,6 +390,65 @@ export async function mount(root, state) {
           <button id="btnLimpiarFechas" type="button" class="hidden col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-extrabold cursor-pointer">
             ✕ Quitar fechas exactas
           </button>
+        </div>
+      </div>
+
+      <!-- Tarjeta Desplegable de Inversión Neta Total (Capital Invertido en el Negocio) -->
+      <div id="cardInversionNetaTotal" class="ve-card p-4 bg-white border-2 border-slate-900/15 space-y-3">
+        <button type="button" id="btnToggleInvNeta" class="w-full text-left flex flex-wrap items-center justify-between gap-2 cursor-pointer">
+          <div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">💎 Inversión Neta Total</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">Capital actual en inventario</span>
+            </div>
+            <div id="kpiInvNetaTotal" class="font-mono-ve text-2xl font-extrabold text-slate-950 mt-1">0 USDT</div>
+            <div id="kpiInvNetaSub" class="text-[11px] font-bold text-slate-500 mt-0.5">0 und en stock • Toca para filtrar por categoría o marca</div>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl bg-slate-950 text-white text-[11px] font-extrabold flex items-center gap-1.5 shrink-0">
+            <span>Desglosar / Buscar</span>
+            <span id="icoInvNeta">▾</span>
+          </div>
+        </button>
+
+        <div id="panelDesgloseInvNeta" class="hidden pt-3 border-t border-slate-200 space-y-3 text-xs">
+          <!-- Total dinámico filtrado arriba -->
+          <div class="p-3 rounded-xl bg-slate-950 text-white flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div id="lblInvNetaSelTitulo" class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">Total Invertido (Todo el Inventario)</div>
+              <div id="valInvNetaSelTotal" class="font-mono-ve text-xl font-extrabold text-white mt-0.5">0 USDT</div>
+              <div id="subInvNetaSelMeta" class="text-[11px] font-semibold text-slate-300 mt-0.5">0 und • 0 modelo(s)</div>
+            </div>
+            <button type="button" id="btnLimpiarFiltrosInvNeta" class="hidden px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold cursor-pointer shrink-0">
+              ✕ Limpiar selección
+            </button>
+          </div>
+
+          <!-- Buscador libre -->
+          <div class="flex items-center gap-1.5">
+            <input id="inpBusqInvNeta" type="text" autocomplete="off" placeholder="Buscar modelo, código, marca, color o talla..." class="flex-1 min-w-0 bg-slate-50 border border-slate-300 focus:bg-white focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-bold outline-none" />
+            <button type="button" id="btnLimpiarBusqInvNeta" class="hidden px-2 py-2 rounded-xl text-[11px] font-extrabold text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0">✕</button>
+          </div>
+
+          <!-- Multiselección de Categorías -->
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Categorías (puedes marcar una o varias para sumarlas):</div>
+            <div id="invNetaChipsCat" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- Multiselección de Marcas -->
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Marcas (puedes marcar una o varias, ej. Nike + Adidas):</div>
+            <div id="invNetaChipsMarca" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- Desglose por Modelo / Producto -->
+          <div class="space-y-1.5 pt-1 border-t border-slate-100">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Desglose del Capital Invertido</span>
+              <span id="badgeInvNetaCountModelos" class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">0</span>
+            </div>
+            <div id="invNetaListaModelos" class="space-y-1.5 max-h-72 overflow-y-auto pr-0.5"></div>
+          </div>
         </div>
       </div>
 
@@ -563,6 +630,7 @@ export async function mount(root, state) {
 
   const wrapEl = root.querySelector("#analiticaGerencialWrap");
   let chartInstance = null;
+  let todoCatalogo = [];
   let todasNotas = [];
   let todosGastos = [];
   let todosClientes = [];
@@ -572,6 +640,11 @@ export async function mount(root, state) {
   let archivoCompletoCargado = false;
   let desgloseGananciaAbierto = false;
   let desgloseFavorAbierto = false;
+
+  // Estado de Inversión Neta Total (Capital en Inventario)
+  let invNetaAbierta = false;
+  const invCatsSel = new Set();
+  const invMarcasSel = new Set();
 
   let presetActivo = "mes";
   let fechaDesdeIso = "";
@@ -592,6 +665,16 @@ export async function mount(root, state) {
   const inpDesde = root.querySelector("#inpFechaDesde");
   const inpHasta = root.querySelector("#inpFechaHasta");
   const btnLimpiarFechas = root.querySelector("#btnLimpiarFechas");
+  const inpBusqInvNeta = root.querySelector("#inpBusqInvNeta");
+  const btnLimpiarBusqInvNeta = root.querySelector("#btnLimpiarBusqInvNeta");
+
+  root.querySelector("#btnToggleInvNeta").addEventListener("click", () => {
+    invNetaAbierta = !invNetaAbierta;
+    root.querySelector("#panelDesgloseInvNeta")?.classList.toggle("hidden", !invNetaAbierta);
+    const ico = root.querySelector("#icoInvNeta");
+    if (ico) ico.textContent = invNetaAbierta ? "▴" : "▾";
+    if (invNetaAbierta) renderInversionNetaTotal();
+  });
 
   root.querySelector("#btnToggleDesgloseGanancia").addEventListener("click", () => {
     desgloseGananciaAbierto = !desgloseGananciaAbierto;
@@ -614,9 +697,10 @@ export async function mount(root, state) {
   });
 
   function indexarCatalogoMeta(listaCat = [], listaProv = []) {
+    todoCatalogo = Array.isArray(listaCat) ? listaCat : [];
     mapaMetaPorProdId = new Map();
     mapaMetaPorCodigo = new Map();
-    for (const p of listaCat) {
+    for (const p of todoCatalogo) {
       const meta = {
         proveedor: String(p.proveedor || "").trim().toUpperCase(),
         categoria: String(p.categoria || "").trim().toUpperCase(),
@@ -630,6 +714,218 @@ export async function mount(root, state) {
     }
     listaProveedoresDisponibles = listaProv;
   }
+
+  /* ===== INVERSIÓN NETA TOTAL (CAPITAL ACTUAL EN INVENTARIO) ===== */
+  function renderInversionNetaTotal() {
+    if (!wrapEl.isConnected) return;
+
+    const conStock = todoCatalogo
+      .map((p) => {
+        const stock = Math.max(0, Number(p.stockAlmacen || 0));
+        const costo = Math.max(0, Number(p.costoUsd || 0));
+        return {
+          ...p,
+          _stock: stock,
+          _costo: costo,
+          _invUsd: redondear2(stock * costo),
+          _cat: String(p.categoria || "SIN CATEGORÍA").trim().toUpperCase() || "SIN CATEGORÍA",
+          _marca: String(p.marca || "GENÉRICO").trim().toUpperCase() || "GENÉRICO"
+        };
+      })
+      .filter((p) => p._stock > 0);
+
+    const invTotalGlobal = redondear2(conStock.reduce((s, p) => s + p._invUsd, 0));
+    const undsTotalGlobal = conStock.reduce((s, p) => s + p._stock, 0);
+    const sinCostoCount = conStock.filter((p) => p._costo <= 0).length;
+
+    root.querySelector("#kpiInvNetaTotal").textContent = `${formatearMilesComa(invTotalGlobal)} USDT`;
+    root.querySelector("#kpiInvNetaSub").textContent =
+      `${undsTotalGlobal} und en stock (${conStock.length} variantes)${sinCostoCount ? ` • ${sinCostoCount} sin costo` : ""} • Toca para filtrar`;
+
+    if (!invNetaAbierta) return;
+
+    // Categorías con stock disponible
+    const mapaCats = new Map();
+    for (const p of conStock) {
+      const prev = mapaCats.get(p._cat) || { inv: 0, unds: 0 };
+      prev.inv = redondear2(prev.inv + p._invUsd);
+      prev.unds += p._stock;
+      mapaCats.set(p._cat, prev);
+    }
+    for (const c of Array.from(invCatsSel)) {
+      if (!mapaCats.has(c)) invCatsSel.delete(c);
+    }
+
+    const catsOrd = Array.from(mapaCats.entries()).sort((a, b) => b[1].inv - a[1].inv || a[0].localeCompare(b[0], "es"));
+    const clsCat = (act) => act
+      ? "btn-inv-cat px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer"
+      : "btn-inv-cat px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer";
+
+    root.querySelector("#invNetaChipsCat").innerHTML =
+      `<button type="button" data-invcat="__TODAS__" class="${clsCat(invCatsSel.size === 0)}">Todas (${formatearMilesComa(invTotalGlobal)} USDT)</button>` +
+      catsOrd.map(([cat, st]) => `
+        <button type="button" data-invcat="${encodeURIComponent(cat)}" class="${clsCat(invCatsSel.has(cat))}">
+          ${escaparHtml(cat)} • <span class="font-mono-ve">$${formatearMilesComa(st.inv)}</span>
+        </button>
+      `).join("");
+
+    // Pool filtrado por categorías para mostrar las marcas disponibles
+    const poolPorCat = invCatsSel.size > 0
+      ? conStock.filter((p) => invCatsSel.has(p._cat))
+      : conStock;
+
+    const mapaMarcas = new Map();
+    for (const p of poolPorCat) {
+      const prev = mapaMarcas.get(p._marca) || { inv: 0, unds: 0 };
+      prev.inv = redondear2(prev.inv + p._invUsd);
+      prev.unds += p._stock;
+      mapaMarcas.set(p._marca, prev);
+    }
+    for (const m of Array.from(invMarcasSel)) {
+      if (!mapaMarcas.has(m)) invMarcasSel.delete(m);
+    }
+
+    const marcasOrd = Array.from(mapaMarcas.entries()).sort((a, b) => b[1].inv - a[1].inv || a[0].localeCompare(b[0], "es"));
+    const clsMar = (act) => act
+      ? "btn-inv-marca px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-sky-800 text-white cursor-pointer"
+      : "btn-inv-marca px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white border border-slate-300 hover:border-sky-800 text-slate-800 cursor-pointer";
+
+    root.querySelector("#invNetaChipsMarca").innerHTML =
+      `<button type="button" data-invmarca="__TODAS__" class="${clsMar(invMarcasSel.size === 0)}">Todas (${marcasOrd.length})</button>` +
+      marcasOrd.map(([mar, st]) => `
+        <button type="button" data-invmarca="${encodeURIComponent(mar)}" class="${clsMar(invMarcasSel.has(mar))}">
+          ${escaparHtml(mar)} • <span class="font-mono-ve">$${formatearMilesComa(st.inv)}</span>
+        </button>
+      `).join("");
+
+    // Filtro final (Categorías + Marcas + Buscador libre)
+    const qNorm = normalizarBusqueda(inpBusqInvNeta?.value || "");
+    const terminos = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+    btnLimpiarBusqInvNeta?.classList.toggle("hidden", !qNorm);
+
+    const filtrados = poolPorCat.filter((p) => {
+      if (invMarcasSel.size > 0 && !invMarcasSel.has(p._marca)) return false;
+      if (terminos.length) {
+        const txt = normalizarBusqueda(`${p.codigo || ""} ${p.descripcion || ""} ${p._marca} ${p._cat} ${p.colorProducto || ""} ${p.talla || ""}`);
+        if (!terminos.every((t) => txt.includes(t))) return false;
+      }
+      return true;
+    });
+
+    const invFiltrada = redondear2(filtrados.reduce((s, p) => s + p._invUsd, 0));
+    const undsFiltradas = filtrados.reduce((s, p) => s + p._stock, 0);
+    const pctDelTotal = invTotalGlobal > 0 ? Math.round((invFiltrada / invTotalGlobal) * 100) : 0;
+
+    // Agrupado por Modelo para un desglose limpio y entendible
+    const mapaModelos = new Map();
+    for (const p of filtrados) {
+      const claveMod = `${p._cat}__${p._marca}__${String(p.descripcion || p.codigo || "PRODUCTO").trim().toUpperCase()}`;
+      if (!mapaModelos.has(claveMod)) {
+        mapaModelos.set(claveMod, {
+          nombre: p.descripcion || p.codigo || "Producto",
+          categoria: p._cat,
+          marca: p._marca,
+          unds: 0,
+          variantes: 0,
+          invUsd: 0,
+          colores: new Set(),
+          tallas: new Set()
+        });
+      }
+      const mod = mapaModelos.get(claveMod);
+      mod.unds += p._stock;
+      mod.variantes += 1;
+      mod.invUsd = redondear2(mod.invUsd + p._invUsd);
+      if (p.colorProducto) mod.colores.add(String(p.colorProducto).trim().toUpperCase());
+      if (p.talla) mod.tallas.add(String(p.talla).trim().toUpperCase());
+    }
+
+    const modelosOrd = Array.from(mapaModelos.values()).sort((a, b) => b.invUsd - a.invUsd || b.unds - a.unds);
+    const hayFiltro = invCatsSel.size > 0 || invMarcasSel.size > 0 || terminos.length > 0;
+
+    const partesTit = [];
+    if (invCatsSel.size > 0) partesTit.push(Array.from(invCatsSel).join(" + "));
+    if (invMarcasSel.size > 0) partesTit.push(Array.from(invMarcasSel).join(" + "));
+    if (qNorm) partesTit.push(`"${inpBusqInvNeta.value.trim()}"`);
+
+    root.querySelector("#lblInvNetaSelTitulo").textContent = hayFiltro
+      ? `Inversión en: ${partesTit.join(" • ")}`
+      : "Total Invertido (Todo el Inventario)";
+    root.querySelector("#valInvNetaSelTotal").textContent = `${formatearMilesComa(invFiltrada)} USDT`;
+    root.querySelector("#subInvNetaSelMeta").textContent =
+      `${undsFiltradas} und • ${modelosOrd.length} modelo(s)${hayFiltro && invTotalGlobal > 0 ? ` • ${pctDelTotal}% del capital total` : ""}`;
+    root.querySelector("#btnLimpiarFiltrosInvNeta").classList.toggle("hidden", !hayFiltro);
+    root.querySelector("#badgeInvNetaCountModelos").textContent = `${modelosOrd.length} modelo(s)`;
+
+    const listaEl = root.querySelector("#invNetaListaModelos");
+    if (!modelosOrd.length) {
+      listaEl.innerHTML = `<div class="text-xs text-slate-400 font-bold text-center py-6">No hay stock registrado con estos filtros.</div>`;
+      return;
+    }
+
+    listaEl.innerHTML = modelosOrd.slice(0, 80).map((m) => {
+      const costoProm = m.unds > 0 ? redondear2(m.invUsd / m.unds) : 0;
+      const detalles = [];
+      if (m.colores.size) detalles.push(Array.from(m.colores).slice(0, 4).join(", "));
+      if (m.tallas.size) detalles.push(`Tallas: ${Array.from(m.tallas).sort((a, b) => a.localeCompare(b, "es", { numeric: true })).join(", ")}`);
+      return `
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(m.categoria)}</span>
+              ${m.marca && m.marca !== "GENÉRICO" ? `<span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">${escaparHtml(m.marca)}</span>` : ""}
+              <span class="text-xs font-extrabold text-slate-950 truncate">${escaparHtml(m.nombre)}</span>
+            </div>
+            ${detalles.length ? `<div class="text-[10px] font-semibold text-slate-500 truncate mt-0.5">${escaparHtml(detalles.join(" • "))}</div>` : ""}
+          </div>
+          <div class="text-right font-mono-ve shrink-0">
+            <div class="text-xs font-extrabold text-slate-950">${formatearMilesComa(m.invUsd)} USDT</div>
+            <div class="text-[10px] font-bold text-slate-500">${m.unds} und • ~$${formatearMilesComa(costoProm)}/u</div>
+          </div>
+        </div>
+      `;
+    }).join("") + (modelosOrd.length > 80 ? `<div class="text-[11px] text-center text-slate-400 font-bold py-1.5">Mostrando top 80 de ${modelosOrd.length} modelos. Usa el buscador.</div>` : "");
+  }
+
+  root.querySelector("#invNetaChipsCat").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-inv-cat");
+    if (!btn) return;
+    const raw = btn.dataset.invcat;
+    if (raw === "__TODAS__") {
+      invCatsSel.clear();
+    } else {
+      const cat = decodeURIComponent(raw || "");
+      if (invCatsSel.has(cat)) invCatsSel.delete(cat);
+      else invCatsSel.add(cat);
+    }
+    renderInversionNetaTotal();
+  });
+
+  root.querySelector("#invNetaChipsMarca").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-inv-marca");
+    if (!btn) return;
+    const raw = btn.dataset.invmarca;
+    if (raw === "__TODAS__") {
+      invMarcasSel.clear();
+    } else {
+      const mar = decodeURIComponent(raw || "");
+      if (invMarcasSel.has(mar)) invMarcasSel.delete(mar);
+      else invMarcasSel.add(mar);
+    }
+    renderInversionNetaTotal();
+  });
+
+  inpBusqInvNeta?.addEventListener("input", renderInversionNetaTotal);
+  btnLimpiarBusqInvNeta?.addEventListener("click", () => {
+    inpBusqInvNeta.value = "";
+    renderInversionNetaTotal();
+  });
+  root.querySelector("#btnLimpiarFiltrosInvNeta").addEventListener("click", () => {
+    invCatsSel.clear();
+    invMarcasSel.clear();
+    if (inpBusqInvNeta) inpBusqInvNeta.value = "";
+    renderInversionNetaTotal();
+  });
 
   function resolverMetaProducto(it) {
     const pid = it?.prodId || it?.id || "";
@@ -1667,6 +1963,7 @@ export async function mount(root, state) {
 
   async function refrescarTodo() {
     if (!wrapEl.isConnected) return;
+    renderInversionNetaTotal();
     renderSubFiltros();
     await pintarGraficaYRanking();
     pintarRankingCartera();
