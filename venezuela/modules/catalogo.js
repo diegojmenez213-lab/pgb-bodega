@@ -92,6 +92,28 @@ function limpiarDocId(codigo) {
     .slice(0, 120);
 }
 
+function abreviarColorSku(colorRaw = "") {
+  const limpio = textoSeguro(colorRaw)
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Z0-9/]+/g, " ")
+    .trim();
+  if (!limpio) return "";
+  if (limpio.includes("/")) {
+    return limpio
+      .split("/")
+      .map((p) => p.trim().slice(0, 2))
+      .filter(Boolean)
+      .join("");
+  }
+  const partes = limpio.split(/\s+/).filter(Boolean);
+  if (partes.length >= 2) {
+    return partes.map((p) => p.slice(0, 2)).join("").slice(0, 6);
+  }
+  return limpio.slice(0, 3);
+}
+
 function parseNumero(val) {
   if (val === undefined || val === null) return 0;
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
@@ -166,25 +188,74 @@ function resumenItemsAlerta(lista = [], max = 5) {
   return "\n" + lineas.join("\n");
 }
 
+const CATEGORIAS_PREDEFINIDAS = [
+  { id: "ZAPATOS", label: "Zapatos", tipoTalla: "calzado" },
+  { id: "SUÉTERES", label: "Suéteres", tipoTalla: "ropa" },
+  { id: "FRANELAS", label: "Franelas", tipoTalla: "ropa" },
+  { id: "RELOJ", label: "Reloj", tipoTalla: "ninguna" },
+  { id: "BOLSO", label: "Bolso", tipoTalla: "ninguna" },
+  { id: "LENTES", label: "Lentes", tipoTalla: "ninguna" },
+  { id: "CARTERAS", label: "Carteras", tipoTalla: "ninguna" },
+  { id: "BILLETERAS", label: "Billeteras", tipoTalla: "ninguna" }
+];
+
+const TALLAS_CALZADO = ["35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45"];
+const TALLAS_ROPA = ["S", "M", "L", "XL", "XXL"];
+
+const COLORES_PREDEFINIDOS = [
+  "NEGRO", "BLANCO", "ROJO", "AZUL", "VERDE", "MORADO",
+  "GRIS", "BEIGE", "MARRÓN", "ROSADO", "DORADO", "PLATEADO",
+  "AZUL MARINO", "VINOTINTO", "CAMEL", "NARANJA", "AMARILLO",
+  "BLANCO/NEGRO", "NEGRO/BLANCO", "VERDE/BLANCO", "VERDE/NEGRO",
+  "ROJO/AZUL", "ROJO/VERDE", "NEGRO/ROJO"
+];
+
+function obtenerTipoTallaCategoria(catRaw = "") {
+  const norm = normalizarTexto(catRaw).toUpperCase();
+  if (!norm) return "ninguna";
+  if (
+    norm.includes("ZAPATO") || norm.includes("CALZADO") || norm.includes("BOTA") ||
+    norm.includes("BOTIN") || norm.includes("TENIS") || norm.includes("DEPORTIV") ||
+    norm.includes("CASUAL") || norm.includes("RUNNING") || norm.includes("SANDALIA") ||
+    norm.includes("MOCASIN") || norm.includes("TACON") || norm.includes("ESCOLAR")
+  ) {
+    return "calzado";
+  }
+  if (
+    norm.includes("SUETER") || norm.includes("FRANELA") || norm.includes("CAMISA") ||
+    norm.includes("CHAQUETA") || norm.includes("HOODIE") || norm.includes("POLO") ||
+    norm.includes("ROPA") || norm.includes("BUZO") || norm.includes("CONJUNTO")
+  ) {
+    return "ropa";
+  }
+  return "ninguna";
+}
+
+function obtenerTallasPorTipo(tipoTalla = "ninguna") {
+  if (tipoTalla === "calzado") return [...TALLAS_CALZADO];
+  if (tipoTalla === "ropa") return [...TALLAS_ROPA];
+  return [];
+}
+
 const MARCAS_CALZADO_CONOCIDAS = [
   "LOUIS VUITTON", "MICHAEL KORS", "NEW BALANCE", "UNDER ARMOUR", "RALPH LAUREN",
   "TOMMY HILFIGER", "CALVIN KLEIN", "DOLCE GABBANA", "CHRISTIAN DIOR",
   "VALENTINO", "BALENCIAGA", "VERSACE", "ARMANI", "JORDAN", "ADIDAS",
   "REEBOK", "CONVERSE", "LACOSTE", "SKECHERS", "ONCLOUD", "OUNCLOUD",
   "DIOR", "NIKE", "PUMA", "COACH", "AMIRI", "GUCCI", "PRADA", "FENDI",
-  "VANS", "FILA", "ASICS", "CASIO", "ROLEX", "FOSSIL", "INVICTA", "TISSOT", "GUESS"
+  "VANS", "FILA", "ASICS", "CASIO", "ROLEX", "FOSSIL", "INVICTA", "TISSOT", "GUESS", "RAY BAN"
 ];
 
 const COLORES_CALZADO_CONOCIDOS = [
   "GRIS CON NEGRO", "NEGRO CON BLANCO", "NEGROS CON BLANCO", "BLANCO CON NEGRO",
-  "NEGRO/ROJO", "BLANCO/NEGRO", "NEGRO/BLANCO",
+  "NEGRO/ROJO", "BLANCO/NEGRO", "NEGRO/BLANCO", "VERDE/BLANCO", "VERDE/NEGRO", "ROJO/AZUL", "ROJO/VERDE",
   "NEGROS COMPLETOS", "NEGRO COMPLETO", "BLANCO COMPLETO", "AZUL MARINO",
   "AZUL CLARO", "VERDE OLIVA", "PALO ROSA", "ORO ROSA",
   "BLANCO", "BLANCOS", "BLANCA", "NEGRO", "NEGROS", "NEGRA",
   "ROJO", "ROJOS", "ROJA", "ROSA", "ROSADO", "ROSADA",
   "NARANJA", "NARANJAS", "GRIS", "GRISES", "AZUL", "AZULES",
   "VERDE", "VERDES", "AMARILLO", "AMARILLA", "BEIGE", "CREMA",
-  "MARRON", "CAFE", "DORADO", "DORADA", "PLATEADO", "PLATEADA",
+  "MARRON", "MARRÓN", "CAFE", "DORADO", "DORADA", "PLATEADO", "PLATEADA",
   "MORADO", "LILA", "VINOTINTO", "TURQUESA", "FUCSIA", "CAMEL", "PLATA"
 ];
 
@@ -195,11 +266,12 @@ function normalizarNombreColor(raw = "") {
   if (up === "NEGROS" || up === "NEGRA" || up === "NEGROS COMPLETOS" || up === "NEGRO COMPLETO") return "NEGRO";
   if (up === "NEGROS CON BLANCO") return "NEGRO CON BLANCO";
   if (up === "ROJOS" || up === "ROJA") return "ROJO";
-  if (up === "ROSADO" || up === "ROSADA") return "ROSA";
+  if (up === "ROSADA" || up === "ROSA") return "ROSADO";
   if (up === "NARANJAS") return "NARANJA";
   if (up === "GRISES") return "GRIS";
   if (up === "AZULES") return "AZUL";
   if (up === "VERDES") return "VERDE";
+  if (up === "MARRON") return "MARRÓN";
   return up;
 }
 
@@ -219,7 +291,7 @@ function inferirMarcaYColorDesdeNombre(nombreRaw = "") {
       color = c;
       break;
     }
-    const regex = new RegExp(`(^|\\s)${c}(\\s|$)`);
+    const regex = new RegExp(`(^|\\s)${normalizarTexto(c).toUpperCase()}(\\s|$)`);
     if (regex.test(norm)) {
       color = normalizarNombreColor(c);
       break;
@@ -229,15 +301,20 @@ function inferirMarcaYColorDesdeNombre(nombreRaw = "") {
 }
 
 const SUBCATEGORIAS_ZAPATOS = new Set([
-  "CASUAL", "DEPORTIVO", "DEPORTIVOS", "RUNNING", "BOTA", "BOTAS",
+  "CASUAL", "DEPORTIVO", "DEPORTIVOS", "RUNNING", "BOTA", "BOTAS", "BOTIN", "BOTINES",
   "SANDALIA", "SANDALIAS", "TACON", "TACONES", "MOCASIN", "MOCASINES", "ESCOLAR"
 ]);
 
 const CONFIG_FILTROS_DEFAULT = {
   categorias: [
-    { id: "ZAPATOS", nombre: "Zapatos", niveles: ["subcategoria", "talla", "color", "marca"], incluyeSubcategoriasZapato: true },
+    { id: "ZAPATOS", nombre: "Zapatos", niveles: ["talla", "color", "marca"], incluyeSubcategoriasZapato: true },
+    { id: "SUÉTERES", nombre: "Suéteres", niveles: ["talla", "color", "marca"], incluyeSubcategoriasZapato: false },
+    { id: "FRANELAS", nombre: "Franelas", niveles: ["talla", "color", "marca"], incluyeSubcategoriasZapato: false },
+    { id: "RELOJ", nombre: "Reloj", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false },
+    { id: "BOLSO", nombre: "Bolso", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false },
+    { id: "LENTES", nombre: "Lentes", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false },
     { id: "CARTERAS", nombre: "Carteras", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false },
-    { id: "RELOJES", nombre: "Relojes", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false }
+    { id: "BILLETERAS", nombre: "Billeteras", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false }
   ],
   rangosTalla: [
     { id: "r_35_40", nombre: "35 – 40", min: 35, max: 40 },
@@ -809,7 +886,7 @@ export async function mount(root, state) {
   const lblUbicGrupo = "Ubicaciones de Almacén (Estantes / Filas)";
 
   root.innerHTML = `
-    <div class="space-y-3 w-full">
+    <div class="space-y-3 w-full pb-8">
       <div class="${usaDobleInventario ? "grid grid-cols-2 gap-2" : "hidden"}">
         <button id="tabAlmacen" type="button" class="p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950">
           <div class="text-[10px] font-extrabold uppercase tracking-wider opacity-75">${lblAlmSub}</div>
@@ -821,7 +898,7 @@ export async function mount(root, state) {
         </button>
       </div>
 
-      <div class="ve-card p-3 space-y-2.5">
+      <div class="ve-card p-3 bg-white space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
             <h1 id="tituloInv" class="text-base font-extrabold text-slate-900">${usaDobleInventario ? `Inventario ${lblAlmTitulo}` : "Inventario General"}</h1>
@@ -944,7 +1021,7 @@ export async function mount(root, state) {
       </details>
 
       <div id="contenedorCat" class="space-y-3">
-        <div class="ve-card text-center py-10 text-xs text-slate-500 font-bold">Cargando inventario...</div>
+        <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">Cargando inventario...</div>
       </div>
     </div>
 
@@ -1050,47 +1127,102 @@ export async function mount(root, state) {
       </div>
     </div>
 
-    <div id="modalProductoManual" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center p-2.5 sm:p-4 overflow-hidden" style="height:100dvh;">
-      <div class="bg-white w-full max-w-xl flex flex-col rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:calc(100dvh - 24px);">
-        <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+    <!-- Modal Inteligente: Nuevo Producto (Multicolor / Multitalla), Editar Corrida y Editar Variante Individual -->
+    <div id="modalProductoManual" class="hidden fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden" style="height:100dvh;">
+      <div class="bg-white w-full sm:max-w-2xl flex flex-col rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden" style="max-height:92dvh;">
+        <div class="p-3.5 sm:p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-white">
           <div class="min-w-0">
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Registro y Ajuste de Stock</div>
+            <div id="subModalProdManual" class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Registro Inteligente por Categoría</div>
             <h3 id="titModalProdManual" class="text-sm font-extrabold text-slate-950 truncate">Nuevo Producto</h3>
           </div>
-          <button type="button" class="btn-cerrar-modal text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
+          <button type="button" class="btn-cerrar-modal w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-600 flex items-center justify-center cursor-pointer shrink-0">✕</button>
         </div>
+
         <form id="formProdManual" class="p-3.5 sm:p-4 space-y-3 overflow-y-auto overflow-x-hidden flex-1 min-h-0 text-xs">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Código / SKU</label>
-              <input id="pmCodigo" type="text" placeholder="Ej: AF1-BLC-T38" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
+          <!-- Selector visual de Categoría -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[10px] font-extrabold uppercase text-slate-500">1. Categoría *</label>
+              <span id="lblTipoTallaCat" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">Tallas 35–45</span>
             </div>
-            <div class="sm:col-span-2">
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modelo / Descripción *</label>
-              <input id="pmDescripcion" type="text" required placeholder="${esModoCalzado ? "Ej: Nike Air Force 1 Low Blanco" : "Ej: Nombre o modelo del producto"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
-            </div>
+            <div id="chipsCatModalProd" class="flex flex-wrap gap-1.5"></div>
+            <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="O escribe otra categoría personalizada..." class="w-full min-w-0 bg-slate-50 border border-slate-300 focus:bg-white rounded-xl px-3 py-1.5 text-xs font-bold uppercase outline-none focus:border-slate-950" />
+            <datalist id="listaCategoriasSug"></datalist>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Categoría</label>
-              <input id="pmCategoria" list="listaCategoriasSug" type="text" placeholder="${esModoCalzado ? "ZAPATOS / RELOJES / CARTERAS" : "CATEGORÍA"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
-              <datalist id="listaCategoriasSug"></datalist>
-            </div>
-            <div>
+
+          <!-- Datos generales del Modelo -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div class="sm:col-span-5">
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Marca</label>
-              <input id="pmMarca" type="text" placeholder="${esModoCalzado ? "Ej: Nike, Adidas, Jordan, Casio..." : "Ej: GENÉRICO"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <input id="pmMarca" list="listaMarcasSug" type="text" autocomplete="off" placeholder="Ej: Dior, Nike, Casio, Rolex..." class="w-full min-w-0 bg-slate-50 border border-slate-300 focus:bg-white rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              <datalist id="listaMarcasSug"></datalist>
+            </div>
+            <div class="sm:col-span-7">
+              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modelo / Descripción *</label>
+              <input id="pmDescripcion" type="text" required placeholder="Ej: Botín Dior / Air Force 1 / Submariner" class="w-full min-w-0 bg-slate-50 border border-slate-300 focus:bg-white rounded-xl px-3 py-2 font-bold outline-none focus:border-slate-950" />
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Talla / Medida</label>
-              <input id="pmTalla" type="text" placeholder="${esModoCalzado ? "Ej: 38, 41, Única, 42mm" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+
+          <!-- Código / SKU -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div class="sm:col-span-6">
+              <label id="lblPmCodigo" class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Código / SKU Base (opcional)</label>
+              <input id="pmCodigo" type="text" placeholder="Auto si lo dejas vacío (ej: DIOR-BOT)" class="w-full min-w-0 bg-slate-50 border border-slate-300 focus:bg-white rounded-xl px-3 py-2 font-mono-ve font-extrabold uppercase outline-none focus:border-slate-950" />
             </div>
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Color</label>
-              <input id="pmColor" type="text" placeholder="${esModoCalzado ? "Ej: Blanco, Negro, Rojo" : "Opcional"}" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+            <div id="wrapPmStockInicialLote" class="sm:col-span-6">
+              <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">Stock inicial por variante (0 = cargar en factura)</label>
+              <input id="pmStockInicialLote" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-slate-50 border border-slate-300 focus:bg-white rounded-xl px-3 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
             </div>
           </div>
+
+          <!-- MODO LOTE / CORRIDA: Bloques por Color + Tallas independientes -->
+          <div id="wrapModoLote" class="space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+              <div>
+                <div id="titBloquesColor" class="text-[10px] font-extrabold uppercase tracking-wider text-slate-700">2. Colores y Tallas que manejas</div>
+                <p id="subBloquesColor" class="text-[10px] text-slate-500">Marca solo las tallas que te llegan. Si llegan varios colores con tallas distintas, agrega otro bloque de color.</p>
+              </div>
+              <button id="btnAddBloqueColor" type="button" class="px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer shrink-0">
+                + Agregar otro color
+              </button>
+            </div>
+
+            <div id="listaBloquesColorLote" class="space-y-2.5"></div>
+
+            <div id="resumenVariantesLote" class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] font-bold text-emerald-950"></div>
+          </div>
+
+          <!-- MODO ÚNICO: Edición puntual de una sola variante -->
+          <div id="wrapModoUnico" class="hidden space-y-2.5 pt-1 border-t border-slate-100">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div id="wrapPmTallaUnico">
+                <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Talla / Medida</label>
+                <input id="pmTalla" type="text" placeholder="Ej: 38, M, Única" class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              </div>
+              <div>
+                <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Color</label>
+                <input id="pmColor" list="listaColoresSugGlobal" type="text" placeholder="Ej: Negro, Blanco..." class="w-full min-w-0 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold uppercase outline-none focus:border-slate-950" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 items-center">
+              <div>
+                <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">${usaDobleInventario ? `Stock ${lblAlmTitulo}` : "Stock / Unidades"}</label>
+                <input id="pmStockAlm" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
+              </div>
+              <div class="${usaDobleInventario ? "" : "hidden"}">
+                <label class="text-[10px] font-extrabold uppercase text-sky-800 block mb-1">Stock ${lblPlaTitulo}</label>
+                <input id="pmStockPla" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
+              </div>
+              <label class="${usaDobleInventario ? "col-span-2 " : ""}flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <input id="pmActivoFactura" type="checkbox" checked class="w-4 h-4 accent-slate-950 cursor-pointer" />
+                <span class="text-[11px] font-extrabold text-slate-800">Mostrar en "Cargar Factura"</span>
+              </label>
+            </div>
+          </div>
+
+          <datalist id="listaColoresSugGlobal"></datalist>
+
           <div class="${usaDobleInventario ? "grid grid-cols-1 sm:grid-cols-2 gap-2.5" : "hidden"}">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Proveedor / Suplidor</label>
@@ -1103,8 +1235,10 @@ export async function mount(root, state) {
               <datalist id="listaUbicsManual"></datalist>
             </div>
           </div>
-          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-            <div class="grid grid-cols-2 ${usaDobleInventario ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-2.5">
+
+          <!-- Precios -->
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="grid grid-cols-2 gap-2.5">
               <div>
                 <label class="text-[10px] font-extrabold uppercase text-slate-600 block mb-1">Costo USD ($)</label>
                 <input id="pmCostoUsd" type="number" step="0.01" min="0" value="0.00" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-slate-950" />
@@ -1113,25 +1247,18 @@ export async function mount(root, state) {
                 <label class="text-[10px] font-extrabold uppercase text-indigo-800 block mb-1">${esModoCalzado ? "Venta USDT ($)" : "Venta Fijo ($) opc."}</label>
                 <input id="pmPrecioVentaFijo" type="number" step="0.01" min="0" placeholder="${esModoCalzado ? "0.00" : "Auto"}" class="w-full min-w-0 bg-white border border-indigo-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-right outline-none focus:border-indigo-700" />
               </div>
-              <div>
-                <label class="text-[10px] font-extrabold uppercase text-emerald-800 block mb-1">${usaDobleInventario ? `Stock ${lblAlmTitulo}` : "Stock / Pares"}</label>
-                <input id="pmStockAlm" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
-              </div>
-              <div class="${usaDobleInventario ? "" : "hidden"}">
-                <label class="text-[10px] font-extrabold uppercase text-sky-800 block mb-1">Stock ${lblPlaTitulo}</label>
-                <input id="pmStockPla" type="number" min="0" step="1" value="0" class="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-2.5 py-2 font-mono-ve font-extrabold text-center outline-none focus:border-slate-950" />
-              </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600 pt-1 border-t border-slate-200">
               <span id="pmLblPreviewDetal">Detal (×${fDetal}): <strong id="pmPreviewDetal" class="font-mono-ve text-slate-950">$0.00</strong></span>
               <span id="pmWrapPreviewMayor" class="${esModoCalzado ? "hidden" : ""}">Mayor (×${fMayor}): <strong id="pmPreviewMayor" class="font-mono-ve text-slate-950">$0.00</strong></span>
             </div>
           </div>
+
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             <button type="button" id="btnEliminarProdManual" class="hidden px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer">🗑 Eliminar</button>
             <div class="flex items-center gap-2 ml-auto">
               <button type="button" class="btn-cerrar-modal px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Cancelar</button>
-              <button id="btnGuardarProdManual" type="submit" class="px-4 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white font-extrabold cursor-pointer">✓ Guardar Producto</button>
+              <button id="btnGuardarProdManual" type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">✓ Guardar Producto</button>
             </div>
           </div>
         </form>
@@ -1215,6 +1342,9 @@ export async function mount(root, state) {
   let ubicacionesGuardadas = Array.isArray(state.empresa?.ubicacionesAlmacen)
     ? state.empresa.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean)
     : [];
+  let coloresGuardados = Array.isArray(state.empresa?.coloresCatalogo)
+    ? state.empresa.coloresCatalogo.map(normalizarNombreColor).filter(Boolean)
+    : [];
   let configFiltros = clonarConfigFiltros(state.empresa?.configFiltrosCatalogo);
   let draftConfigFiltros = null;
 
@@ -1245,7 +1375,13 @@ export async function mount(root, state) {
   let coloresElegidosModal = new Set();
   let coloresEtiquetasModal = new Map();
   let ordenFabricaDraft = null;
+
+  // Estado del Modal Inteligente de Producto
+  let modoModalProd = "nuevo_lote"; // "nuevo_lote" | "editar_corrida" | "editar_unico"
   let productoEditandoId = null;
+  let modeloEditandoCorrida = null;
+  let bloquesColorLote = []; // [{ color: "", tallas: Set, menuAbierto: false, existentesPorTalla: Map }]
+
   let cargando = false;
   let guardandoUbic = false;
   let guardandoManual = false;
@@ -1298,6 +1434,42 @@ export async function mount(root, state) {
   const modalEditorFiltros = root.querySelector("#modalEditorFiltros");
   const modalOrdenFabrica = root.querySelector("#modalOrdenFabrica");
 
+  function obtenerColoresDisponiblesCatalogo() {
+    const set = new Set();
+    for (const c of coloresGuardados) {
+      const n = normalizarNombreColor(c);
+      if (n) set.add(n);
+    }
+    for (const p of productos) {
+      const n = normalizarNombreColor(p?.colorProducto);
+      if (n) set.add(n);
+    }
+    for (const c of COLORES_PREDEFINIDOS) {
+      set.add(normalizarNombreColor(c));
+    }
+    return Array.from(set);
+  }
+
+  async function recordarColoresEnEmpresa(nuevosColores = []) {
+    const limpios = nuevosColores.map(normalizarNombreColor).filter(Boolean);
+    if (!limpios.length) return;
+    const actualesSet = new Set(coloresGuardados.map(normalizarNombreColor).filter(Boolean));
+    let huboNuevo = false;
+    for (const c of limpios) {
+      if (!actualesSet.has(c)) {
+        actualesSet.add(c);
+        huboNuevo = true;
+      }
+    }
+    if (!huboNuevo) return;
+    const listaFinal = Array.from(actualesSet).slice(0, 120);
+    coloresGuardados = listaFinal;
+    if (state.empresa) state.empresa.coloresCatalogo = listaFinal;
+    try {
+      await setDoc(refs.empresaRef, { coloresCatalogo: listaFinal, actualizadoEn: serverTimestamp() }, { merge: true });
+    } catch {}
+  }
+
   fileFotoModeloEl.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     fileFotoModeloEl.value = "";
@@ -1335,10 +1507,14 @@ export async function mount(root, state) {
 
   function productoPerteneceACategoriaNodo(p, catNodo) {
     if (!catNodo) return true;
-    const catProd = textoSeguro(p?.categoria).trim().toUpperCase();
-    const idNodo = textoSeguro(catNodo?.id).trim().toUpperCase();
+    const catProd = normalizarTexto(p?.categoria).toUpperCase();
+    const idNodo = normalizarTexto(catNodo?.id).toUpperCase();
     if (catProd === idNodo) return true;
-    if (catNodo.incluyeSubcategoriasZapato && (SUBCATEGORIAS_ZAPATOS.has(catProd) || Boolean(p?.talla))) return true;
+    if (idNodo === "RELOJES" && catProd === "RELOJ") return true;
+    if (idNodo === "RELOJ" && catProd === "RELOJES") return true;
+    if (idNodo === "BOLSOS" && catProd === "BOLSO") return true;
+    if (idNodo === "BOLSO" && catProd === "BOLSOS") return true;
+    if (catNodo.incluyeSubcategoriasZapato && (SUBCATEGORIAS_ZAPATOS.has(catProd) || obtenerTipoTallaCategoria(catProd) === "calzado")) return true;
     return false;
   }
 
@@ -1378,13 +1554,21 @@ export async function mount(root, state) {
 
     const baseProds = obtenerProductosBasePorOrigenYProv();
     const categoriasLista = [...configFiltros.categorias];
-    const idsConfig = new Set(categoriasLista.map((c) => c.id));
+    const idsConfig = new Set(categoriasLista.map((c) => normalizarTexto(c.id).toUpperCase()));
     for (const p of baseProds) {
-      const c = textoSeguro(p.categoria).trim().toUpperCase();
-      if (!c || c === "SIN CATEGORÍA" || idsConfig.has(c)) continue;
-      if (SUBCATEGORIAS_ZAPATOS.has(c) && idsConfig.has("ZAPATOS")) continue;
-      idsConfig.add(c);
-      categoriasLista.push({ id: c, nombre: c.charAt(0) + c.slice(1).toLowerCase(), niveles: ["marca", "color"], incluyeSubcategoriasZapato: false });
+      const cRaw = textoSeguro(p.categoria).trim().toUpperCase();
+      const cNorm = normalizarTexto(cRaw).toUpperCase();
+      if (!cNorm || cRaw === "SIN CATEGORÍA" || idsConfig.has(cNorm)) continue;
+      if (SUBCATEGORIAS_ZAPATOS.has(cNorm) && idsConfig.has("ZAPATOS")) continue;
+      if ((cNorm === "RELOJ" && idsConfig.has("RELOJES")) || (cNorm === "RELOJES" && idsConfig.has("RELOJ"))) continue;
+      idsConfig.add(cNorm);
+      const tipoT = obtenerTipoTallaCategoria(cRaw);
+      categoriasLista.push({
+        id: cRaw,
+        nombre: cRaw.charAt(0) + cRaw.slice(1).toLowerCase(),
+        niveles: tipoT !== "ninguna" ? ["talla", "color", "marca"] : ["marca", "color"],
+        incluyeSubcategoriasZapato: false
+      });
     }
 
     const chipCatCls = (act) =>
@@ -1451,14 +1635,17 @@ export async function mount(root, state) {
         }
         if (opcionesMap.size > 0) {
           const ordenadas = Array.from(opcionesMap.entries()).sort((a, b) => ordenarNatural(a[0], b[0]));
-          const rangosHtml = configFiltros.rangosTalla.map((r) => {
-            const tallasEnRango = ordenadas.map(([t]) => t).filter((t) => {
-              const n = parseFloat(t);
-              return Number.isFinite(n) && n >= r.min && n <= r.max;
-            });
-            const todosMarcados = tallasEnRango.length > 0 && tallasEnRango.every((t) => selTallas.has(t));
-            return `<button type="button" data-rango-min="${r.min}" data-rango-max="${r.max}" class="btn-rango-talla px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${todosMarcados ? "bg-violet-700 border-violet-700 text-white" : "bg-violet-50 border-violet-200 text-violet-900 hover:bg-violet-100"}">${escaparHtml(r.nombre)}</button>`;
-          }).join("");
+          const hayNumericas = ordenadas.some(([t]) => Number.isFinite(parseFloat(t)));
+          const rangosHtml = hayNumericas
+            ? configFiltros.rangosTalla.map((r) => {
+                const tallasEnRango = ordenadas.map(([t]) => t).filter((t) => {
+                  const n = parseFloat(t);
+                  return Number.isFinite(n) && n >= r.min && n <= r.max;
+                });
+                const todosMarcados = tallasEnRango.length > 0 && tallasEnRango.every((t) => selTallas.has(t));
+                return `<button type="button" data-rango-min="${r.min}" data-rango-max="${r.max}" class="btn-rango-talla px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${todosMarcados ? "bg-violet-700 border-violet-700 text-white" : "bg-violet-50 border-violet-200 text-violet-900 hover:bg-violet-100"}">${escaparHtml(r.nombre)}</button>`;
+              }).join("")
+            : "";
 
           bloquesHtml.push(`
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
@@ -1599,12 +1786,12 @@ export async function mount(root, state) {
     });
   }
 
+  /* ===== MODAL ORDEN DE FÁBRICA ===== */
   function actualizarResumenOrdenFabricaUI() {
     if (!ordenFabricaDraft) return;
     const { modelos } = ordenFabricaDraft;
     const totalPares = modelos.reduce((acc, m) => acc + m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
     const totalDescuadres = modelos.filter((m) => m.descuadre).length;
-
     root.querySelector("#resumenOrdenFabrica").innerHTML = `
       <span>Total pares a cargar: <strong class="font-mono-ve text-emerald-700">${totalPares} pares</strong></span>
       ${totalDescuadres > 0 ? `<span class="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px]">⚠️ ${totalDescuadres} descuadre(s) vs QTY</span>` : ""}
@@ -1616,7 +1803,6 @@ export async function mount(root, state) {
     const { file, modelos } = ordenFabricaDraft;
     root.querySelector("#titOrdenFabrica").textContent = `${textoSeguro(file?.name)} • ${modelos.length} modelo(s)`;
     actualizarResumenOrdenFabricaUI();
-
     const cont = root.querySelector("#listaOrdenFabrica");
     cont.innerHTML = modelos.map((m, mIdx) => {
       const paresMod = m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0);
@@ -1630,19 +1816,17 @@ export async function mount(root, state) {
               ${m.descuadre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950">⚠️ ${m.sumaPares} pares en tallas vs ${m.qtyReportado} en QTY</span>` : ""}
             </div>
           </div>
-
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
             <input type="text" value="${escaparHtml(m.marca)}" placeholder="Marca (ej. Nike, Adidas)" class="inp-om-marca bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase" />
             <input type="text" value="${escaparHtml(m.descripcion)}" placeholder="Modelo / Nombre *" class="inp-om-desc bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold" />
             <input type="text" value="${escaparHtml(m.colorProducto)}" placeholder="Color (ej. Blanco, Negro)" class="inp-om-color bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase" />
           </div>
-
           <div class="flex flex-wrap gap-1.5">
             ${m.tallas.map((t, tIdx) => `
               <div class="flex items-center gap-1 bg-white border border-violet-200 rounded-lg px-2 py-1 text-[11px]" data-otidx="${tIdx}">
-                <span class="font-mono-ve font-extrabold text-violet-900">T${escaparHtml(t.talla)}:</span>
+                <span class="font-mono-ve font-extrabold text-violet-900">${escaparHtml(t.talla)}:</span>
                 <input type="number" min="0" value="${t.pares}" class="inp-om-pares w-12 text-center font-mono-ve font-extrabold text-slate-900 bg-slate-50 border border-slate-200 rounded px-1 py-0.5" />
-                <span class="text-[10px] text-slate-500">pares</span>
+                <span class="text-[10px] text-slate-500">und</span>
               </div>
             `).join("")}
           </div>
@@ -1657,25 +1841,14 @@ export async function mount(root, state) {
     if (!card) return;
     const m = ordenFabricaDraft.modelos[Number(card.dataset.omidx)];
     if (!m) return;
-
-    if (e.target.classList.contains("inp-om-marca")) {
-      m.marca = e.target.value.trim().toUpperCase();
-    } else if (e.target.classList.contains("inp-om-desc")) {
+    if (e.target.classList.contains("inp-om-marca")) m.marca = e.target.value.trim().toUpperCase();
+    else if (e.target.classList.contains("inp-om-desc")) {
       m.descripcion = e.target.value;
       const inf = inferirMarcaYColorDesdeNombre(m.descripcion);
-      if (!m.marca && inf.marca && inf.marca !== "GENÉRICO") {
-        m.marca = inf.marca;
-        const inpM = card.querySelector(".inp-om-marca");
-        if (inpM && !inpM.value.trim()) inpM.value = m.marca;
-      }
-      if (!m.colorProducto && inf.color) {
-        m.colorProducto = inf.color;
-        const inpC = card.querySelector(".inp-om-color");
-        if (inpC && !inpC.value.trim()) inpC.value = m.colorProducto;
-      }
-    } else if (e.target.classList.contains("inp-om-color")) {
-      m.colorProducto = normalizarNombreColor(e.target.value);
-    } else if (e.target.classList.contains("inp-om-pares")) {
+      if (!m.marca && inf.marca && inf.marca !== "GENÉRICO") { m.marca = inf.marca; const inpM = card.querySelector(".inp-om-marca"); if (inpM && !inpM.value.trim()) inpM.value = m.marca; }
+      if (!m.colorProducto && inf.color) { m.colorProducto = inf.color; const inpC = card.querySelector(".inp-om-color"); if (inpC && !inpC.value.trim()) inpC.value = m.colorProducto; }
+    } else if (e.target.classList.contains("inp-om-color")) m.colorProducto = normalizarNombreColor(e.target.value);
+    else if (e.target.classList.contains("inp-om-pares")) {
       const tWrap = e.target.closest("[data-otidx]");
       if (tWrap) {
         m.tallas[Number(tWrap.dataset.otidx)].pares = Math.max(0, parseInt(e.target.value, 10) || 0);
@@ -1690,21 +1863,14 @@ export async function mount(root, state) {
   root.querySelector("#btnConfirmarOrdenFabrica").addEventListener("click", async () => {
     if (!ordenFabricaDraft || guardandoExcel) return;
     const { provNombre, provId, modelos, destinoStockExcel } = ordenFabricaDraft;
-
     const nuevosSinNombre = modelos.filter((m) => !m.yaExiste && !textoSeguro(m.descripcion).trim());
-    if (nuevosSinNombre.length > 0) {
-      const cods = nuevosSinNombre.slice(0, 6).map((x) => x.codigoModelo).join(", ");
-      const ok = confirm(
-        `Hay ${nuevosSinNombre.length} modelo(s) nuevo(s) sin nombre escrito (${cods}).\n\n¿Deseas guardarlos con su código como nombre y completarlos luego?`
-      );
-      if (!ok) return;
-    }
+    if (nuevosSinNombre.length > 0 && !confirm(`Hay ${nuevosSinNombre.length} modelo(s) nuevo(s) sin nombre escrito. ¿Deseas guardarlos con su código como nombre?`)) return;
 
     const modoStock = root.querySelector("#selModoStockOrden").value;
     const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
     const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
-
     const totalParesPorCargar = modelos.reduce((acc, m) => acc + m.tallas.reduce((s, t) => s + Number(t.pares || 0), 0), 0);
+
     const auth = await solicitarAutorizacionPin(state, {
       modulo: "catalogo",
       accion: `Cargar Orden de Fábrica (${totalParesPorCargar} pares)`,
@@ -1715,121 +1881,59 @@ export async function mount(root, state) {
 
     guardandoExcel = true;
     const btn = root.querySelector("#btnConfirmarOrdenFabrica");
-    btn.disabled = true;
-    btn.textContent = "Guardando pares...";
+    btn.disabled = true; btn.textContent = "Guardando pares...";
 
     try {
-      const operaciones = [];
-      const cambiosAud = [];
+      const operaciones = [], cambiosAud = [], coloresUsados = [];
       const colRef = refs.catalogo();
-
       for (const m of modelos) {
         const descFinal = textoSeguro(m.descripcion).trim() || `MODELO ${m.codigoModelo}`;
         const marcaFinal = textoSeguro(m.marca).trim().toUpperCase() || "GENÉRICO";
         const colorFinal = normalizarNombreColor(m.colorProducto || "");
+        if (colorFinal) coloresUsados.push(colorFinal);
 
         for (const t of m.tallas) {
           const pares = Math.max(0, Number(t.pares || 0));
           if (pares <= 0) continue;
-
           const codigoVariante = `${m.codigoModelo}-T${t.talla}`;
           const targetId = limpiarDocId(`${provId}__${limpiarDocId(m.codigoModelo)}__T_${t.talla}`);
           const prev = productos.find((p) => p.id === targetId || textoSeguro(p.codigo).toUpperCase() === codigoVariante);
-
           const stockPrev = Number(prev?.[campoStock] || 0);
           const nuevoStock = modoStock === "sumar" ? stockPrev + pares : pares;
-
           if (stockPrev !== nuevoStock && cambiosAud.length < 30) {
-            cambiosAud.push({
-              campo: `${codigoVariante} (${descFinal}${colorFinal ? ` • ${colorFinal}` : ""})`,
-              antes: `${stockPrev} und`,
-              despues: `${nuevoStock} und (+${pares})`
-            });
+            cambiosAud.push({ campo: `${codigoVariante} (${descFinal}${colorFinal ? ` • ${colorFinal}` : ""})`, antes: `${stockPrev} und`, despues: `${nuevoStock} und (+${pares})` });
           }
-
           const payload = {
-            codigo: prev?.codigo || codigoVariante,
-            descripcion: descFinal,
-            categoria: prev?.categoria || m.categoria || "ZAPATOS",
-            marca: marcaFinal,
-            talla: t.talla,
-            colorProducto: colorFinal,
-            proveedor: provNombre,
-            proveedorId: provId,
-            [campoStock]: nuevoStock,
-            actualizadoEn: serverTimestamp()
+            codigo: prev?.codigo || codigoVariante, descripcion: descFinal, categoria: prev?.categoria || m.categoria || "ZAPATOS",
+            marca: marcaFinal, talla: t.talla, colorProducto: colorFinal, proveedor: provNombre, proveedorId: provId,
+            [campoStock]: nuevoStock, activoParaFactura: true, actualizadoEn: serverTimestamp()
           };
-
-          if (esDestinoAlmacen) {
-            const prevBase = Number(prev?.stockInicialCiclo || 0);
-            payload.stockInicialCiclo = nuevoStock > stockPrev ? nuevoStock : Math.max(prevBase, nuevoStock);
-          }
-
-          if (!prev) {
-            payload.costoUsd = 0;
-            payload.precioVentaFijoUsd = 0;
-            payload.precioVentaUsdt = 0;
-            payload.precioVentaBcvUsd = 0;
-            payload.precioVentaEurBcv = 0;
-            payload.stockPlanta = esDestinoAlmacen ? 0 : nuevoStock;
-            payload.stockAlmacen = esDestinoAlmacen ? nuevoStock : 0;
-            payload.plantaSinStock = false;
-            payload.contado = false;
-            payload.ubicacion = "";
-          }
-
+          if (esDestinoAlmacen) payload.stockInicialCiclo = nuevoStock > stockPrev ? nuevoStock : Math.max(Number(prev?.stockInicialCiclo || 0), nuevoStock);
+          if (!prev) { payload.costoUsd = 0; payload.precioVentaFijoUsd = 0; payload.precioVentaUsdt = 0; payload.precioVentaBcvUsd = 0; payload.precioVentaEurBcv = 0; payload.stockPlanta = esDestinoAlmacen ? 0 : nuevoStock; payload.stockAlmacen = esDestinoAlmacen ? nuevoStock : 0; payload.plantaSinStock = false; payload.contado = false; payload.ubicacion = ""; }
           operaciones.push({ id: prev?.id || targetId, payload });
         }
       }
-
-      if (!operaciones.length) {
-        alert("No hay tallas con pares mayores a 0 para cargar.");
-        return;
-      }
-
-      await setDoc(doc(refs.proveedores(), provId), {
-        id: provId,
-        nombre: provNombre,
-        ultimaActualizacionIso: obtenerFechaLocalIso(),
-        actualizadoEn: serverTimestamp()
-      }, { merge: true });
-
+      if (!operaciones.length) return alert("No hay tallas con pares mayores a 0 para cargar.");
+      await setDoc(doc(refs.proveedores(), provId), { id: provId, nombre: provNombre, ultimaActualizacionIso: obtenerFechaLocalIso(), actualizadoEn: serverTimestamp() }, { merge: true });
       for (let i = 0; i < operaciones.length; i += 400) {
         const batch = writeBatch(db);
-        for (const op of operaciones.slice(i, i + 400)) {
-          batch.set(doc(colRef, op.id), op.payload, { merge: true });
-        }
+        for (const op of operaciones.slice(i, i + 400)) batch.set(doc(colRef, op.id), op.payload, { merge: true });
         await batch.commit();
       }
-
+      await recordarColoresEnEmpresa(coloresUsados);
       await registrarEventoAuditoria(state, {
-        modulo: "catalogo",
-        categoria: "inventario",
-        accion: `Orden de Fábrica cargada (${totalParesPorCargar} pares)`,
-        resumen: `Proveedor: ${provNombre} • ${operaciones.length} variante(s) actualizadas en ${esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo}.`,
-        entidadId: provId,
-        entidadCodigo: provNombre,
-        entidadNombre: `${totalParesPorCargar} pares`,
-        cambios: cambiosAud,
-        loteId: `LOTE-FAB-${Date.now()}`,
-        loteTotal: operaciones.length,
-        firmante: auth.firmante
+        modulo: "catalogo", categoria: "inventario", accion: `Orden de Fábrica cargada (${totalParesPorCargar} pares)`,
+        resumen: `Proveedor: ${provNombre} • ${operaciones.length} variante(s) actualizadas.`,
+        entidadId: provId, entidadCodigo: provNombre, entidadNombre: `${totalParesPorCargar} pares`,
+        cambios: cambiosAud, loteId: `LOTE-FAB-${Date.now()}`, loteTotal: operaciones.length, firmante: auth.firmante
       });
-
-      cerrarTodosModales();
-      panelProv.classList.add("hidden");
-      alert(`✓ Pedido cargado con éxito: ${operaciones.length} variante(s) (${totalParesPorCargar} pares) • Firmado por ${auth.firmante?.nombre || state.sesion?.usuario || "Admin"}.`);
-    } catch (err) {
-      alert("Error guardando orden: " + err.message);
-    } finally {
-      guardandoExcel = false;
-      if (root.isConnected) {
-        btn.disabled = false;
-        btn.textContent = "✓ Confirmar y Cargar Pares al Inventario";
-      }
-    }
+      cerrarTodosModales(); panelProv.classList.add("hidden");
+      alert(`✓ Pedido cargado: ${operaciones.length} variante(s) (${totalParesPorCargar} pares).`);
+    } catch (err) { alert("Error guardando orden: " + err.message); }
+    finally { guardandoExcel = false; if (root.isConnected) { btn.disabled = false; btn.textContent = "✓ Confirmar y Cargar Pares al Inventario"; } }
   });
 
+  /* ===== MODAL EDITOR DE FILTROS ===== */
   function renderModalEditorFiltros() {
     if (!draftConfigFiltros) return;
     const contCats = root.querySelector("#listaEditorCategorias");
@@ -1857,12 +1961,7 @@ export async function mount(root, state) {
                     <input type="checkbox" data-niv="${niv}" class="chk-ecat-niv shrink-0" ${isOn ? "checked" : ""} />
                     <span class="truncate">${NOMBRES_SUB[niv]}</span>
                   </label>
-                  ${isOn ? `
-                    <div class="flex items-center gap-0.5 shrink-0">
-                      <button type="button" data-niv="${niv}" data-dir="-1" class="btn-move-niv px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold cursor-pointer" ${posAct === 0 ? "disabled" : ""}>▲</button>
-                      <button type="button" data-niv="${niv}" data-dir="1" class="btn-move-niv px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold cursor-pointer" ${posAct === activos.length - 1 ? "disabled" : ""}>▼</button>
-                    </div>
-                  ` : ""}
+                  ${isOn ? `<div class="flex items-center gap-0.5 shrink-0"><button type="button" data-niv="${niv}" data-dir="-1" class="btn-move-niv px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold cursor-pointer" ${posAct === 0 ? "disabled" : ""}>▲</button><button type="button" data-niv="${niv}" data-dir="1" class="btn-move-niv px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold cursor-pointer" ${posAct === activos.length - 1 ? "disabled" : ""}>▼</button></div>` : ""}
                 </div>
               `;
             }).join("")}
@@ -1890,71 +1989,42 @@ export async function mount(root, state) {
       : `<div class="text-[11px] text-slate-400 font-bold text-center py-2">Sin rangos configurados.</div>`;
   }
 
-  root.querySelector("#btnEditarFiltros")?.addEventListener("click", () => {
-    draftConfigFiltros = clonarConfigFiltros(configFiltros);
-    renderModalEditorFiltros();
-    modalEditorFiltros.classList.remove("hidden");
-  });
-
-  root.querySelector("#btnAddCategoriaEditor").addEventListener("click", () => {
-    if (!draftConfigFiltros) return;
-    draftConfigFiltros.categorias.push({ id: `CAT_${Date.now()}`, nombre: "Nueva Categoría", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false });
-    renderModalEditorFiltros();
-  });
-
-  root.querySelector("#btnAddRangoEditor").addEventListener("click", () => {
-    if (!draftConfigFiltros) return;
-    draftConfigFiltros.rangosTalla.push({ id: `r_${Date.now()}`, nombre: "36 – 41", min: 36, max: 41 });
-    renderModalEditorFiltros();
-  });
-
+  root.querySelector("#btnEditarFiltros")?.addEventListener("click", () => { draftConfigFiltros = clonarConfigFiltros(configFiltros); renderModalEditorFiltros(); modalEditorFiltros.classList.remove("hidden"); });
+  root.querySelector("#btnAddCategoriaEditor").addEventListener("click", () => { if (!draftConfigFiltros) return; draftConfigFiltros.categorias.push({ id: `CAT_${Date.now()}`, nombre: "Nueva Categoría", niveles: ["marca", "color"], incluyeSubcategoriasZapato: false }); renderModalEditorFiltros(); });
+  root.querySelector("#btnAddRangoEditor").addEventListener("click", () => { if (!draftConfigFiltros) return; draftConfigFiltros.rangosTalla.push({ id: `r_${Date.now()}`, nombre: "36 – 41", min: 36, max: 41 }); renderModalEditorFiltros(); });
   root.querySelector("#listaEditorCategorias").addEventListener("input", (e) => {
     const card = e.target.closest("[data-ecat-idx]");
     if (!card || !draftConfigFiltros) return;
     const idx = Number(card.dataset.ecatIdx);
     if (e.target.classList.contains("inp-ecat-nombre")) {
-      const nom = e.target.value;
-      draftConfigFiltros.categorias[idx].nombre = nom;
-      const cleanId = normalizarTexto(nom).toUpperCase().replace(/\s+/g, "_");
+      draftConfigFiltros.categorias[idx].nombre = e.target.value;
+      const cleanId = normalizarTexto(e.target.value).toUpperCase().replace(/\s+/g, "_");
       if (cleanId) draftConfigFiltros.categorias[idx].id = cleanId;
     }
   });
-
   root.querySelector("#listaEditorCategorias").addEventListener("change", (e) => {
     const card = e.target.closest("[data-ecat-idx]");
     if (!card || !draftConfigFiltros) return;
     const cat = draftConfigFiltros.categorias[Number(card.dataset.ecatIdx)];
-    if (e.target.classList.contains("chk-ecat-zapatos")) {
-      cat.incluyeSubcategoriasZapato = e.target.checked;
-    } else if (e.target.classList.contains("chk-ecat-niv")) {
+    if (e.target.classList.contains("chk-ecat-zapatos")) cat.incluyeSubcategoriasZapato = e.target.checked;
+    else if (e.target.classList.contains("chk-ecat-niv")) {
       const niv = e.target.dataset.niv;
       if (e.target.checked) { if (!cat.niveles.includes(niv)) cat.niveles.push(niv); }
       else cat.niveles = cat.niveles.filter((x) => x !== niv);
       renderModalEditorFiltros();
     }
   });
-
   root.querySelector("#listaEditorCategorias").addEventListener("click", (e) => {
     const card = e.target.closest("[data-ecat-idx]");
     if (!card || !draftConfigFiltros) return;
     const idx = Number(card.dataset.ecatIdx);
-    if (e.target.closest(".btn-rm-ecat")) {
-      draftConfigFiltros.categorias.splice(idx, 1);
-      renderModalEditorFiltros();
-      return;
-    }
+    if (e.target.closest(".btn-rm-ecat")) { draftConfigFiltros.categorias.splice(idx, 1); renderModalEditorFiltros(); return; }
     const btnMove = e.target.closest(".btn-move-niv");
     if (btnMove) {
-      const arr = draftConfigFiltros.categorias[idx].niveles;
-      const pos = arr.indexOf(btnMove.dataset.niv);
-      const dir = Number(btnMove.dataset.dir);
-      if (pos >= 0 && pos + dir >= 0 && pos + dir < arr.length) {
-        [arr[pos], arr[pos + dir]] = [arr[pos + dir], arr[pos]];
-        renderModalEditorFiltros();
-      }
+      const arr = draftConfigFiltros.categorias[idx].niveles, pos = arr.indexOf(btnMove.dataset.niv), dir = Number(btnMove.dataset.dir);
+      if (pos >= 0 && pos + dir >= 0 && pos + dir < arr.length) { [arr[pos], arr[pos + dir]] = [arr[pos + dir], arr[pos]]; renderModalEditorFiltros(); }
     }
   });
-
   root.querySelector("#listaEditorRangos").addEventListener("input", (e) => {
     const row = e.target.closest("[data-erango-idx]");
     if (!row || !draftConfigFiltros) return;
@@ -1963,61 +2033,32 @@ export async function mount(root, state) {
     else if (e.target.classList.contains("inp-erango-min")) r.min = parseFloat(e.target.value) || 0;
     else if (e.target.classList.contains("inp-erango-max")) r.max = parseFloat(e.target.value) || 0;
   });
-
-  root.querySelector("#listaEditorRangos").addEventListener("click", (e) => {
-    const row = e.target.closest("[data-erango-idx]");
-    if (!row || !draftConfigFiltros) return;
-    if (e.target.closest(".btn-rm-erango")) {
-      draftConfigFiltros.rangosTalla.splice(Number(row.dataset.erangoIdx), 1);
-      renderModalEditorFiltros();
-    }
-  });
-
-  root.querySelector("#btnRestaurarFiltrosDef").addEventListener("click", () => {
-    draftConfigFiltros = clonarConfigFiltros(CONFIG_FILTROS_DEFAULT);
-    renderModalEditorFiltros();
-  });
-
+  root.querySelector("#listaEditorRangos").addEventListener("click", (e) => { const row = e.target.closest("[data-erango-idx]"); if (row && draftConfigFiltros && e.target.closest(".btn-rm-erango")) { draftConfigFiltros.rangosTalla.splice(Number(row.dataset.erangoIdx), 1); renderModalEditorFiltros(); } });
+  root.querySelector("#btnRestaurarFiltrosDef").addEventListener("click", () => { draftConfigFiltros = clonarConfigFiltros(CONFIG_FILTROS_DEFAULT); renderModalEditorFiltros(); });
   root.querySelector("#btnGuardarConfigFiltros").addEventListener("click", async () => {
     if (!draftConfigFiltros) return;
     const btn = root.querySelector("#btnGuardarConfigFiltros");
     const limpia = clonarConfigFiltros(draftConfigFiltros);
     limpia.categorias = limpia.categorias.filter((c) => textoSeguro(c.nombre).trim().length > 0);
     if (!limpia.categorias.length) return alert("Deja al menos una categoría configurada.");
-    btn.disabled = true;
-    btn.textContent = "Guardando...";
+    btn.disabled = true; btn.textContent = "Guardando...";
     try {
       await setDoc(refs.empresaRef, { configFiltrosCatalogo: limpia, actualizadoEn: serverTimestamp() }, { merge: true });
       configFiltros = limpia;
       if (state.empresa) state.empresa.configFiltrosCatalogo = limpia;
-      catArbolActiva = "";
-      limpiarSeleccionSubniveles();
-      cerrarTodosModales();
-      render();
-    } catch (err) {
-      alert("Error guardando configuración de filtros: " + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "✓ Guardar";
-    }
+      catArbolActiva = ""; limpiarSeleccionSubniveles(); cerrarTodosModales(); render();
+    } catch (err) { alert("Error guardando configuración de filtros: " + err.message); }
+    finally { btn.disabled = false; btn.textContent = "✓ Guardar"; }
   });
 
   function renderSelectorModoExcel() {
     selectorModoExcelEl.querySelectorAll(".btn-modo-excel").forEach((btn) => {
       const activo = btn.dataset.modo === modoCargaExcel;
-      btn.className = activo
-        ? "btn-modo-excel p-2 rounded-xl border-2 text-left cursor-pointer transition bg-slate-950 text-white border-slate-950"
-        : "btn-modo-excel p-2 rounded-xl border text-left cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500";
+      btn.className = activo ? "btn-modo-excel p-2 rounded-xl border-2 text-left cursor-pointer transition bg-slate-950 text-white border-slate-950" : "btn-modo-excel p-2 rounded-xl border text-left cursor-pointer transition bg-white text-slate-700 border-slate-300 hover:border-slate-500";
     });
   }
 
-  selectorModoExcelEl.addEventListener("click", (e) => {
-    const btn = e.target.closest(".btn-modo-excel");
-    if (!btn) return;
-    modoCargaExcel = btn.dataset.modo || "normal";
-    modoCargaEditadoManual = true;
-    renderSelectorModoExcel();
-  });
+  selectorModoExcelEl.addEventListener("click", (e) => { const btn = e.target.closest(".btn-modo-excel"); if (btn) { modoCargaExcel = btn.dataset.modo || "normal"; modoCargaEditadoManual = true; renderSelectorModoExcel(); } });
 
   function obtenerUbicacionesUnicas() {
     const set = new Set();
@@ -2031,11 +2072,9 @@ export async function mount(root, state) {
     let sinUbic = 0;
     const provSel = usaDobleInventario ? provFilterEl.value : "";
     for (const p of productos) {
-      if (!p) continue;
-      if (provSel && textoSeguro(p.proveedor) !== provSel) continue;
+      if (!p || (provSel && textoSeguro(p.proveedor) !== provSel)) continue;
       const u = normalizarUbicacion(p.ubicacion);
-      if (!u) sinUbic++;
-      else conteo.set(u, (conteo.get(u) || 0) + 1);
+      if (!u) sinUbic++; else conteo.set(u, (conteo.get(u) || 0) + 1);
     }
     return { conteo, sinUbic };
   }
@@ -2062,31 +2101,19 @@ export async function mount(root, state) {
     const destino = normalizarUbicacion(destinoRaw);
     guardandoUbic = true;
     try {
-      if (destino) {
-        const actuales = obtenerUbicacionesUnicas();
-        if (!actuales.includes(destino)) await guardarListaUbicacionesEmpresa([...actuales, destino]);
-      }
+      if (destino) { const actuales = obtenerUbicacionesUnicas(); if (!actuales.includes(destino)) await guardarListaUbicacionesEmpresa([...actuales, destino]); }
       const colRef = refs.catalogo();
       for (let i = 0; i < ids.length; i += 400) {
         const batch = writeBatch(db);
-        for (const pid of ids.slice(i, i + 400)) {
-          batch.set(doc(colRef, pid), { ubicacion: destino, actualizadoEn: serverTimestamp() }, { merge: true });
-        }
+        for (const pid of ids.slice(i, i + 400)) batch.set(doc(colRef, pid), { ubicacion: destino, actualizadoEn: serverTimestamp() }, { merge: true });
         await batch.commit();
       }
       const idSet = new Set(ids);
       for (const p of productos) if (idSet.has(p.id)) p.ubicacion = destino;
-      seleccionados.clear();
-      modoSeleccion = false;
-      poblarFiltros();
-      render();
+      seleccionados.clear(); modoSeleccion = false; poblarFiltros(); render();
       return true;
-    } catch (err) {
-      alert("No se pudo mover la ubicación: " + err.message);
-      return false;
-    } finally {
-      guardandoUbic = false;
-    }
+    } catch (err) { alert("No se pudo mover la ubicación: " + err.message); return false; }
+    finally { guardandoUbic = false; }
   }
 
   function cerrarTodosModales() {
@@ -2095,6 +2122,7 @@ export async function mount(root, state) {
     cargaColoresPendiente = null;
     ordenFabricaDraft = null;
     productoEditandoId = null;
+    modeloEditandoCorrida = null;
     draftConfigFiltros = null;
     root.querySelector("#progExcelWrap")?.classList.add("hidden");
   }
@@ -2104,6 +2132,7 @@ export async function mount(root, state) {
     m?.addEventListener("click", (e) => { if (e.target === m) cerrarTodosModales(); });
   });
 
+  /* ===== MODAL INTELIGENTE DE PRODUCTO (CATEGORÍAS, COLORES CON MEMORIA Y CORRIDAS DE TALLA) ===== */
   function actualizarPreviewPreciosManual() {
     const costo = Math.max(0, parseFloat(root.querySelector("#pmCostoUsd").value || "0") || 0);
     const fijo = Math.max(0, parseFloat(root.querySelector("#pmPrecioVentaFijo").value || "0") || 0);
@@ -2126,35 +2155,439 @@ export async function mount(root, state) {
   root.querySelector("#pmCostoUsd").addEventListener("input", actualizarPreviewPreciosManual);
   root.querySelector("#pmPrecioVentaFijo").addEventListener("input", actualizarPreviewPreciosManual);
 
-  function abrirModalProductoManual(prodEditar = null) {
-    productoEditandoId = prodEditar ? prodEditar.id : null;
-    root.querySelector("#titModalProdManual").textContent = prodEditar ? `Editar / Ajustar Stock: ${prodEditar.codigo || prodEditar.id}` : "Nuevo Producto";
-    root.querySelector("#btnEliminarProdManual").classList.toggle("hidden", !prodEditar);
+  function renderChipsCategoriaModal() {
+    const catActual = textoSeguro(root.querySelector("#pmCategoria").value).trim().toUpperCase();
+    const tipoTalla = obtenerTipoTallaCategoria(catActual);
 
-    const sugCats = Array.from(new Set([...configFiltros.categorias.map((c) => c.id), "ZAPATOS", "CASUAL", "DEPORTIVO", "RUNNING", "BOTA", "CARTERAS", "RELOJES"]));
+    const lblBadge = root.querySelector("#lblTipoTallaCat");
+    if (lblBadge) {
+      if (tipoTalla === "calzado") {
+        lblBadge.textContent = "Tallas 35–45";
+        lblBadge.className = "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900";
+      } else if (tipoTalla === "ropa") {
+        lblBadge.textContent = "Tallas S–XXL";
+        lblBadge.className = "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900";
+      } else {
+        lblBadge.textContent = "Sin talla (Modelo, Marca y Color)";
+        lblBadge.className = "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700";
+      }
+    }
+
+    const cont = root.querySelector("#chipsCatModalProd");
+    if (!cont) return;
+    cont.innerHTML = CATEGORIAS_PREDEFINIDAS.map((c) => {
+      const act = normalizarTexto(catActual) === normalizarTexto(c.id);
+      return `
+        <button type="button" data-pmcat="${escaparHtml(c.id)}" class="btn-pick-pmcat px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${
+          act ? "bg-slate-950 text-white shadow-xs" : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+        }">
+          ${escaparHtml(c.label)}
+        </button>
+      `;
+    }).join("");
+
+    if (modoModalProd === "editar_unico") {
+      root.querySelector("#wrapPmTallaUnico")?.classList.toggle("hidden", tipoTalla === "ninguna" && !root.querySelector("#pmTalla").value.trim());
+    } else {
+      root.querySelector("#titBloquesColor").textContent = tipoTalla === "ninguna"
+        ? "2. Colores del producto"
+        : "2. Colores y Tallas que manejas";
+      root.querySelector("#subBloquesColor").textContent = tipoTalla === "ninguna"
+        ? "Selecciona o escribe uno o varios colores disponibles para este modelo."
+        : "Toca solo las tallas que te llegan. Si llegan colores con tallas distintas, pulsa '+ Agregar otro color'.";
+      renderBloquesColorLote();
+    }
+  }
+
+  function actualizarResumenVariantesLote() {
+    const resEl = root.querySelector("#resumenVariantesLote");
+    if (!resEl) return;
+    const catActual = root.querySelector("#pmCategoria").value.trim().toUpperCase();
+    const tipoTalla = obtenerTipoTallaCategoria(catActual);
+
+    if (modoModalProd === "editar_corrida") {
+      let activarCnt = 0;
+      let desactivarCnt = 0;
+      let nuevasCnt = 0;
+      for (const b of bloquesColorLote) {
+        const existentes = b.existentesPorTalla || new Map();
+        if (tipoTalla === "ninguna") {
+          if (existentes.size === 0) nuevasCnt++;
+          else activarCnt++;
+        } else {
+          for (const t of b.tallas) {
+            if (!existentes.has(t)) nuevasCnt++;
+            else activarCnt++;
+          }
+          for (const [tOld] of existentes.entries()) {
+            if (!b.tallas.has(tOld)) desactivarCnt++;
+          }
+        }
+      }
+      const partes = [];
+      if (nuevasCnt > 0) partes.push(`+${nuevasCnt} talla(s) nueva(s) en 0`);
+      if (activarCnt > 0) partes.push(`${activarCnt} activa(s) para factura`);
+      if (desactivarCnt > 0) partes.push(`${desactivarCnt} pausada(s) en futuras facturas (conserva stock previo)`);
+      resEl.textContent = partes.length ? `Resumen de corrida: ${partes.join(" • ")}.` : "Selecciona las tallas activas que llegarán en tus próximas facturas.";
+      return;
+    }
+
+    let totalVar = 0;
+    const coloresValidos = bloquesColorLote.filter((b) => Boolean(normalizarNombreColor(b.color))).length;
+    for (const b of bloquesColorLote) {
+      if (tipoTalla === "ninguna") totalVar += 1;
+      else totalVar += b.tallas.size;
+    }
+
+    if (tipoTalla !== "ninguna" && totalVar === 0) {
+      resEl.className = "p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] font-bold text-amber-950";
+      resEl.textContent = "⚠️ Selecciona al menos una talla en cada bloque de color para crear el producto.";
+    } else {
+      resEl.className = "p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] font-bold text-emerald-950";
+      resEl.textContent = `✓ Se crearán ${totalVar} variante(s) exacta(s) en ${bloquesColorLote.length} bloque(s) de color${coloresValidos ? ` (${coloresValidos} con color)` : ""}.`;
+    }
+  }
+
+  function renderBloquesColorLote() {
+    const cont = root.querySelector("#listaBloquesColorLote");
+    if (!cont) return;
+    const catActual = root.querySelector("#pmCategoria").value.trim().toUpperCase();
+    const tipoTalla = obtenerTipoTallaCategoria(catActual);
+    const tallasLista = obtenerTallasPorTipo(tipoTalla);
+    const todosColores = obtenerColoresDisponiblesCatalogo();
+
+    cont.innerHTML = bloquesColorLote.map((b, bIdx) => {
+      const colorNorm = normalizarNombreColor(b.color);
+      const existentes = b.existentesPorTalla || new Map();
+
+      let atajosHtml = "";
+      if (tipoTalla === "calzado") {
+        atajosHtml = `
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" data-bidx="${bIdx}" data-preset-t="35-40" class="btn-preset-talla px-2 py-0.5 rounded-lg bg-violet-50 border border-violet-200 hover:bg-violet-100 text-violet-900 text-[10px] font-extrabold cursor-pointer">35–40</button>
+            <button type="button" data-bidx="${bIdx}" data-preset-t="40-45" class="btn-preset-talla px-2 py-0.5 rounded-lg bg-violet-50 border border-violet-200 hover:bg-violet-100 text-violet-900 text-[10px] font-extrabold cursor-pointer">40–45</button>
+            <button type="button" data-bidx="${bIdx}" data-preset-t="todas" class="btn-preset-talla px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold cursor-pointer">35–45</button>
+            <button type="button" data-bidx="${bIdx}" data-preset-t="ninguna" class="btn-preset-talla px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-rose-600 text-[10px] font-bold cursor-pointer">Limpiar</button>
+          </div>
+        `;
+      } else if (tipoTalla === "ropa") {
+        atajosHtml = `
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" data-bidx="${bIdx}" data-preset-t="todas" class="btn-preset-talla px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-900 text-[10px] font-extrabold cursor-pointer">Todas (S–XXL)</button>
+            <button type="button" data-bidx="${bIdx}" data-preset-t="ninguna" class="btn-preset-talla px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-rose-600 text-[10px] font-bold cursor-pointer">Limpiar</button>
+          </div>
+        `;
+      }
+
+      const botonesTallasHtml = tipoTalla !== "ninguna"
+        ? `
+          <div class="space-y-1.5 pt-1">
+            <div class="flex flex-wrap items-center justify-between gap-1.5">
+              <span class="text-[10px] font-extrabold uppercase text-slate-500">Tallas para este color (${b.tallas.size}):</span>
+              ${atajosHtml}
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${tallasLista.map((t) => {
+                const sel = b.tallas.has(t);
+                const exObj = existentes.get(t);
+                const stPrev = exObj ? Math.max(0, Number(exObj.stockAlmacen || 0)) : 0;
+                return `
+                  <button type="button" data-bidx="${bIdx}" data-talla="${t}" class="btn-toggle-talla-lote min-w-[42px] px-2.5 py-1.5 rounded-xl border font-mono-ve text-xs font-extrabold cursor-pointer transition ${
+                    sel
+                      ? "bg-slate-950 border-slate-950 text-white shadow-xs"
+                      : (stPrev > 0
+                          ? "bg-amber-50 border-amber-300 text-amber-900"
+                          : "bg-white border-slate-300 hover:border-slate-900 text-slate-700")
+                  }">
+                    ${t}${stPrev > 0 ? `<span class="text-[9px] font-sans ml-0.5 ${sel ? "text-emerald-300" : "text-amber-700"}">(${stPrev})</span>` : ""}
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `
+        : "";
+
+      const dropdownColoresHtml = b.menuAbierto
+        ? `
+          <div class="p-2 rounded-xl bg-white border border-slate-300 shadow-lg max-h-40 overflow-y-auto flex flex-wrap gap-1.5">
+            ${todosColores.map((c) => {
+              const act = colorNorm === c;
+              return `
+                <button type="button" data-bidx="${bIdx}" data-col="${encodeURIComponent(c)}" class="btn-pick-color-drop px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition ${
+                  act ? "bg-slate-950 text-white" : "bg-slate-100 hover:bg-slate-200 text-slate-800"
+                }">
+                  ${escaparHtml(c)}
+                </button>
+              `;
+            }).join("")}
+          </div>
+        `
+        : "";
+
+      return `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" data-bidx="${bIdx}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-600">Color #${bIdx + 1}${b.esExistente ? " (Registrado)" : ""}</span>
+            ${bloquesColorLote.length > 1 && !b.esExistente ? `<button type="button" data-bidx="${bIdx}" class="btn-rm-bloque-color text-[11px] font-extrabold text-rose-600 hover:underline cursor-pointer">Quitar</button>` : ""}
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <input
+              type="text"
+              data-bidx="${bIdx}"
+              value="${escaparHtml(b.color)}"
+              placeholder="Escribe color o despliega la lista (ej: Negro, Blanco/Negro)..."
+              ${b.esExistente ? "readonly" : ""}
+              class="inp-color-bloque flex-1 min-w-0 ${b.esExistente ? "bg-slate-100 text-slate-700" : "bg-white"} border border-slate-300 focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-extrabold uppercase outline-none"
+            />
+            ${!b.esExistente ? `
+              <button type="button" data-bidx="${bIdx}" class="btn-toggle-drop-color px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-extrabold text-slate-800 cursor-pointer shrink-0">
+                Colores ${b.menuAbierto ? "▴" : "▾"}
+              </button>
+            ` : ""}
+          </div>
+
+          ${dropdownColoresHtml}
+          ${botonesTallasHtml}
+        </div>
+      `;
+    }).join("");
+
+    actualizarResumenVariantesLote();
+  }
+
+  root.querySelector("#chipsCatModalProd").addEventListener("click", (e) => {
+    const btn = e.target.closest(".btn-pick-pmcat");
+    if (!btn) return;
+    root.querySelector("#pmCategoria").value = btn.dataset.pmcat || "ZAPATOS";
+    const nuevoTipo = obtenerTipoTallaCategoria(root.querySelector("#pmCategoria").value);
+    const permitidas = new Set(obtenerTallasPorTipo(nuevoTipo));
+    for (const b of bloquesColorLote) {
+      b.tallas = new Set(Array.from(b.tallas).filter((t) => permitidas.has(t)));
+    }
+    renderChipsCategoriaModal();
+  });
+
+  root.querySelector("#pmCategoria").addEventListener("input", () => {
+    renderChipsCategoriaModal();
+  });
+
+  root.querySelector("#btnAddBloqueColor").addEventListener("click", () => {
+    bloquesColorLote.push({ color: "", tallas: new Set(), menuAbierto: true, esExistente: false, existentesPorTalla: new Map() });
+    renderBloquesColorLote();
+  });
+
+  root.querySelector("#listaBloquesColorLote").addEventListener("input", (e) => {
+    if (!e.target.classList.contains("inp-color-bloque")) return;
+    const idx = Number(e.target.dataset.bidx);
+    if (bloquesColorLote[idx]) {
+      bloquesColorLote[idx].color = e.target.value;
+      actualizarResumenVariantesLote();
+    }
+  });
+
+  root.querySelector("#listaBloquesColorLote").addEventListener("click", (e) => {
+    const btnRm = e.target.closest(".btn-rm-bloque-color");
+    if (btnRm) {
+      bloquesColorLote.splice(Number(btnRm.dataset.bidx), 1);
+      renderBloquesColorLote();
+      return;
+    }
+
+    const btnDrop = e.target.closest(".btn-toggle-drop-color");
+    if (btnDrop) {
+      const idx = Number(btnDrop.dataset.bidx);
+      const estaba = bloquesColorLote[idx]?.menuAbierto;
+      bloquesColorLote.forEach((b) => { b.menuAbierto = false; });
+      if (bloquesColorLote[idx]) bloquesColorLote[idx].menuAbierto = !estaba;
+      renderBloquesColorLote();
+      return;
+    }
+
+    const btnCol = e.target.closest(".btn-pick-color-drop");
+    if (btnCol) {
+      const idx = Number(btnCol.dataset.bidx);
+      if (bloquesColorLote[idx]) {
+        bloquesColorLote[idx].color = decodeURIComponent(btnCol.dataset.col || "");
+        bloquesColorLote[idx].menuAbierto = false;
+        renderBloquesColorLote();
+      }
+      return;
+    }
+
+    const btnPreset = e.target.closest(".btn-preset-talla");
+    if (btnPreset) {
+      const idx = Number(btnPreset.dataset.bidx);
+      const preset = btnPreset.dataset.presetT;
+      const b = bloquesColorLote[idx];
+      if (!b) return;
+      const catActual = root.querySelector("#pmCategoria").value.trim().toUpperCase();
+      const tallasPosibles = obtenerTallasPorTipo(obtenerTipoTallaCategoria(catActual));
+
+      if (preset === "ninguna") b.tallas.clear();
+      else if (preset === "todas") b.tallas = new Set(tallasPosibles);
+      else if (preset === "35-40") b.tallas = new Set(["35", "36", "37", "38", "39", "40"]);
+      else if (preset === "40-45") b.tallas = new Set(["40", "41", "42", "43", "44", "45"]);
+      renderBloquesColorLote();
+      return;
+    }
+
+    const btnTalla = e.target.closest(".btn-toggle-talla-lote");
+    if (btnTalla) {
+      const idx = Number(btnTalla.dataset.bidx);
+      const t = btnTalla.dataset.talla;
+      const b = bloquesColorLote[idx];
+      if (!b || !t) return;
+      if (b.tallas.has(t)) b.tallas.delete(t);
+      else b.tallas.add(t);
+      renderBloquesColorLote();
+    }
+  });
+
+  function poblarDatalistsModalProd() {
+    const sugCats = Array.from(new Set([...CATEGORIAS_PREDEFINIDAS.map((c) => c.id), ...configFiltros.categorias.map((c) => c.id)]));
     root.querySelector("#listaCategoriasSug").innerHTML = sugCats.map((c) => `<option value="${escaparHtml(c)}"></option>`).join("");
+
+    const marcas = Array.from(new Set([...productos.map((p) => textoSeguro(p?.marca).trim().toUpperCase()).filter((m) => m && m !== "GENÉRICO"), ...MARCAS_CALZADO_CONOCIDAS])).sort(ordenarNatural);
+    root.querySelector("#listaMarcasSug").innerHTML = marcas.map((m) => `<option value="${escaparHtml(m)}"></option>`).join("");
+
+    const colores = obtenerColoresDisponiblesCatalogo();
+    root.querySelector("#listaColoresSugGlobal").innerHTML = colores.map((c) => `<option value="${escaparHtml(c)}"></option>`).join("");
 
     const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p?.proveedor).filter(Boolean)])).sort(ordenarNatural);
     root.querySelector("#listaProvsManual").innerHTML = provs.map((pr) => `<option value="${escaparHtml(pr)}"></option>`).join("");
     root.querySelector("#listaUbicsManual").innerHTML = obtenerUbicacionesUnicas().map((u) => `<option value="${escaparHtml(u)}"></option>`).join("");
+  }
 
-    root.querySelector("#pmCodigo").value = prodEditar?.codigo || "";
-    root.querySelector("#pmDescripcion").value = prodEditar?.descripcion || "";
-    root.querySelector("#pmCategoria").value = prodEditar?.categoria && prodEditar.categoria !== "SIN CATEGORÍA" ? prodEditar.categoria : (esModoCalzado ? "ZAPATOS" : "");
-    root.querySelector("#pmMarca").value = prodEditar?.marca && prodEditar.marca !== "GENÉRICO" ? prodEditar.marca : "";
-    root.querySelector("#pmTalla").value = prodEditar?.talla || "";
-    root.querySelector("#pmColor").value = prodEditar?.colorProducto || "";
-    root.querySelector("#pmProveedor").value = usaDobleInventario ? (prodEditar?.proveedor || provFilterEl.value || "GENERAL") : "GENERAL";
-    root.querySelector("#pmUbicacion").value = usaDobleInventario ? (prodEditar?.ubicacion || (ubicFilterEl.value && ubicFilterEl.value !== "__SIN_UBIC__" ? ubicFilterEl.value : "")) : "";
-    root.querySelector("#pmCostoUsd").value = Number(prodEditar?.costoUsd || 0).toFixed(2);
-    const fijoVal = Number(prodEditar?.precioVentaUsdt || prodEditar?.precioVentaFijoUsd || 0);
-    root.querySelector("#pmPrecioVentaFijo").value = fijoVal > 0 ? fijoVal.toFixed(2) : "";
-    root.querySelector("#pmStockAlm").value = Number(prodEditar?.stockAlmacen || 0);
-    root.querySelector("#pmStockPla").value = usaDobleInventario ? Number(prodEditar?.stockPlanta || 0) : 0;
+  function abrirModalProductoManual(prodEditar = null, { prefillModelo = null, modoCorridaModelo = null } = {}) {
+    poblarDatalistsModalProd();
 
+    if (modoCorridaModelo) {
+      modoModalProd = "editar_corrida";
+      productoEditandoId = null;
+      modeloEditandoCorrida = modoCorridaModelo;
+
+      root.querySelector("#subModalProdManual").textContent = "Editar Corrida de Tallas y Colores Activos";
+      root.querySelector("#titModalProdManual").textContent = `Corrida: ${modoCorridaModelo.nombre}`;
+      root.querySelector("#btnEliminarProdManual").classList.add("hidden");
+      root.querySelector("#wrapModoLote").classList.remove("hidden");
+      root.querySelector("#wrapModoUnico").classList.add("hidden");
+      root.querySelector("#wrapPmStockInicialLote").classList.add("hidden");
+      root.querySelector("#lblPmCodigo").textContent = "Código / SKU Base (para tallas nuevas)";
+      root.querySelector("#btnGuardarProdManual").textContent = "✓ Guardar Corrida y Precios";
+
+      const primero = modoCorridaModelo.items[0] || {};
+      const codBase = textoSeguro(primero.codigo).replace(/-T[A-Z0-9.]+$/i, "").replace(/-[A-Z]{2,6}$/i, "");
+      root.querySelector("#pmCategoria").value = primero.categoria && primero.categoria !== "SIN CATEGORÍA" ? primero.categoria : "ZAPATOS";
+      root.querySelector("#pmMarca").value = primero.marca && primero.marca !== "GENÉRICO" ? primero.marca : "";
+      root.querySelector("#pmDescripcion").value = modoCorridaModelo.nombre || "";
+      root.querySelector("#pmCodigo").value = codBase;
+      root.querySelector("#pmProveedor").value = usaDobleInventario ? (primero.proveedor || "GENERAL") : "GENERAL";
+      root.querySelector("#pmUbicacion").value = usaDobleInventario ? (primero.ubicacion || "") : "";
+      root.querySelector("#pmCostoUsd").value = Number(modoCorridaModelo.costoUsd || 0).toFixed(2);
+      const fijoVal = Number(modoCorridaModelo.precioUsdt || 0);
+      root.querySelector("#pmPrecioVentaFijo").value = fijoVal > 0 ? fijoVal.toFixed(2) : "";
+
+      const porColor = new Map();
+      for (const it of modoCorridaModelo.items) {
+        const colKey = normalizarNombreColor(it.colorProducto) || "ESTÁNDAR";
+        if (!porColor.has(colKey)) {
+          porColor.set(colKey, { color: colKey, tallas: new Set(), menuAbierto: false, esExistente: true, existentesPorTalla: new Map() });
+        }
+        const blk = porColor.get(colKey);
+        const t = textoSeguro(it.talla).trim().toUpperCase();
+        if (t) {
+          blk.existentesPorTalla.set(t, it);
+          if (it.activoParaFactura !== false) blk.tallas.add(t);
+        } else {
+          blk.existentesPorTalla.set("__UNICA__", it);
+        }
+      }
+      bloquesColorLote = Array.from(porColor.values());
+      if (!bloquesColorLote.length) {
+        bloquesColorLote = [{ color: "", tallas: new Set(), menuAbierto: false, esExistente: false, existentesPorTalla: new Map() }];
+      }
+
+      renderChipsCategoriaModal();
+      actualizarPreviewPreciosManual();
+      modalProdManual.classList.remove("hidden");
+      return;
+    }
+
+    if (prodEditar) {
+      modoModalProd = "editar_unico";
+      productoEditandoId = prodEditar.id;
+      modeloEditandoCorrida = null;
+
+      root.querySelector("#subModalProdManual").textContent = "Ajuste Individual de Variante";
+      root.querySelector("#titModalProdManual").textContent = `Editar: ${prodEditar.codigo || prodEditar.id}`;
+      root.querySelector("#btnEliminarProdManual").classList.remove("hidden");
+      root.querySelector("#wrapModoLote").classList.add("hidden");
+      root.querySelector("#wrapModoUnico").classList.remove("hidden");
+      root.querySelector("#wrapPmStockInicialLote").classList.add("hidden");
+      root.querySelector("#lblPmCodigo").textContent = "Código / SKU";
+      root.querySelector("#btnGuardarProdManual").textContent = "✓ Guardar Cambios";
+
+      root.querySelector("#pmCodigo").value = prodEditar.codigo || "";
+      root.querySelector("#pmDescripcion").value = prodEditar.descripcion || "";
+      root.querySelector("#pmCategoria").value = prodEditar.categoria && prodEditar.categoria !== "SIN CATEGORÍA" ? prodEditar.categoria : "ZAPATOS";
+      root.querySelector("#pmMarca").value = prodEditar.marca && prodEditar.marca !== "GENÉRICO" ? prodEditar.marca : "";
+      root.querySelector("#pmTalla").value = prodEditar.talla || "";
+      root.querySelector("#pmColor").value = prodEditar.colorProducto || "";
+      root.querySelector("#pmActivoFactura").checked = prodEditar.activoParaFactura !== false;
+      root.querySelector("#pmProveedor").value = usaDobleInventario ? (prodEditar.proveedor || provFilterEl.value || "GENERAL") : "GENERAL";
+      root.querySelector("#pmUbicacion").value = usaDobleInventario ? (prodEditar.ubicacion || "") : "";
+      root.querySelector("#pmCostoUsd").value = Number(prodEditar.costoUsd || 0).toFixed(2);
+      const fijoVal = Number(prodEditar.precioVentaUsdt || prodEditar.precioVentaFijoUsd || 0);
+      root.querySelector("#pmPrecioVentaFijo").value = fijoVal > 0 ? fijoVal.toFixed(2) : "";
+      root.querySelector("#pmStockAlm").value = Number(prodEditar.stockAlmacen || 0);
+      root.querySelector("#pmStockPla").value = usaDobleInventario ? Number(prodEditar.stockPlanta || 0) : 0;
+
+      renderChipsCategoriaModal();
+      actualizarPreviewPreciosManual();
+      modalProdManual.classList.remove("hidden");
+      return;
+    }
+
+    // MODO NUEVO LOTE (o "+ Color" sobre un modelo existente)
+    modoModalProd = "nuevo_lote";
+    productoEditandoId = null;
+    modeloEditandoCorrida = null;
+
+    root.querySelector("#subModalProdManual").textContent = prefillModelo ? "Agregar Nuevo Color / Tallas al Modelo" : "Registro Inteligente por Categoría";
+    root.querySelector("#titModalProdManual").textContent = prefillModelo ? `+ Color para ${prefillModelo.nombre}` : "Nuevo Producto";
+    root.querySelector("#btnEliminarProdManual").classList.add("hidden");
+    root.querySelector("#wrapModoLote").classList.remove("hidden");
+    root.querySelector("#wrapModoUnico").classList.add("hidden");
+    root.querySelector("#wrapPmStockInicialLote").classList.remove("hidden");
+    root.querySelector("#lblPmCodigo").textContent = "Código / SKU Base (opcional)";
+    root.querySelector("#btnGuardarProdManual").textContent = "✓ Guardar Producto";
+
+    const baseItem = prefillModelo?.items?.[0] || null;
+    const catDefault = baseItem?.categoria && baseItem.categoria !== "SIN CATEGORÍA"
+      ? baseItem.categoria
+      : (catArbolActiva || "ZAPATOS");
+
+    root.querySelector("#pmCategoria").value = catDefault;
+    root.querySelector("#pmMarca").value = baseItem?.marca && baseItem.marca !== "GENÉRICO" ? baseItem.marca : "";
+    root.querySelector("#pmDescripcion").value = prefillModelo?.nombre || "";
+    root.querySelector("#pmCodigo").value = baseItem?.codigo ? textoSeguro(baseItem.codigo).replace(/-T[A-Z0-9.]+$/i, "").replace(/-[A-Z]{2,6}$/i, "") : "";
+    root.querySelector("#pmStockInicialLote").value = "0";
+    root.querySelector("#pmProveedor").value = usaDobleInventario ? (baseItem?.proveedor || provFilterEl.value || "GENERAL") : "GENERAL";
+    root.querySelector("#pmUbicacion").value = usaDobleInventario ? (baseItem?.ubicacion || (ubicFilterEl.value && ubicFilterEl.value !== "__SIN_UBIC__" ? ubicFilterEl.value : "")) : "";
+    root.querySelector("#pmCostoUsd").value = Number(prefillModelo?.costoUsd || 0).toFixed(2);
+    const pFijoPre = Number(prefillModelo?.precioUsdt || 0);
+    root.querySelector("#pmPrecioVentaFijo").value = pFijoPre > 0 ? pFijoPre.toFixed(2) : "";
+
+    bloquesColorLote = [{ color: "", tallas: new Set(), menuAbierto: Boolean(prefillModelo), esExistente: false, existentesPorTalla: new Map() }];
+
+    renderChipsCategoriaModal();
     actualizarPreviewPreciosManual();
     modalProdManual.classList.remove("hidden");
-    setTimeout(() => root.querySelector("#pmDescripcion").focus(), 40);
+    setTimeout(() => {
+      if (!prefillModelo) root.querySelector("#pmDescripcion").focus();
+    }, 40);
   }
 
   btnNuevoProdManual.addEventListener("click", () => abrirModalProductoManual(null));
@@ -2167,10 +2600,7 @@ export async function mount(root, state) {
     const stPla = Math.max(0, Number(prod.stockPlanta || 0));
 
     if (stAlm > 0 || stPla > 0) {
-      const okStock = confirm(
-        `⚠️ Esta variante todavía tiene stock registrado (${stAlm} en ${lblAlmTitulo}${usaDobleInventario ? `, ${stPla} en ${lblPlaTitulo}` : ""}).\n\n¿Seguro que deseas eliminar "${prod.codigo || prod.descripcion}" de forma permanente?`
-      );
-      if (!okStock) return;
+      if (!confirm(`⚠️ Esta variante todavía tiene stock registrado (${stAlm} en ${lblAlmTitulo}${usaDobleInventario ? `, ${stPla} en ${lblPlaTitulo}` : ""}).\n\n¿Seguro que deseas eliminar "${prod.codigo || prod.descripcion}" de forma permanente?`)) return;
     } else if (!confirm(`¿Eliminar "${prod.codigo || prod.descripcion}" del catálogo?`)) {
       return;
     }
@@ -2216,90 +2646,239 @@ export async function mount(root, state) {
     if (guardandoManual) return;
     const btn = root.querySelector("#btnGuardarProdManual");
     const descripcion = root.querySelector("#pmDescripcion").value.trim();
-    if (!descripcion) return alert("Escribe la descripción o modelo del producto.");
+    if (!descripcion) return alert("Escribe el modelo o descripción del producto.");
 
+    const categoria = (root.querySelector("#pmCategoria").value.trim() || "ZAPATOS").toUpperCase();
+    const tipoTalla = obtenerTipoTallaCategoria(categoria);
     const inferido = inferirMarcaYColorDesdeNombre(descripcion);
-    const codigoInp = root.querySelector("#pmCodigo").value.trim().toUpperCase();
-    const talla = root.querySelector("#pmTalla").value.trim().toUpperCase();
-    const codigoFinal = codigoInp || `${limpiarDocId(descripcion).slice(0, 14)}${talla ? `-T${talla}` : `-${String(Date.now()).slice(-4)}`}`;
-    const categoria = (root.querySelector("#pmCategoria").value.trim() || "SIN CATEGORÍA").toUpperCase();
     const marca = (root.querySelector("#pmMarca").value.trim() || inferido.marca || "GENÉRICO").toUpperCase();
-    const colorProducto = normalizarNombreColor(root.querySelector("#pmColor").value) || inferido.color || "";
     const provNombre = usaDobleInventario ? ((root.querySelector("#pmProveedor").value.trim() || "GENERAL").toUpperCase()) : "GENERAL";
     const provId = normalizarIdProveedor(provNombre) || "GENERAL";
     const ubicacion = usaDobleInventario ? normalizarUbicacion(root.querySelector("#pmUbicacion").value) : "";
     const costoUsd = Number(Math.max(0, parseFloat(root.querySelector("#pmCostoUsd").value || "0") || 0).toFixed(2));
     const precioVentaFijoUsd = Number(Math.max(0, parseFloat(root.querySelector("#pmPrecioVentaFijo").value || "0") || 0).toFixed(2));
-    const stockAlmacen = Math.max(0, parseInt(root.querySelector("#pmStockAlm").value || "0", 10) || 0);
-    const stockPlanta = usaDobleInventario ? Math.max(0, parseInt(root.querySelector("#pmStockPla").value || "0", 10) || 0) : 0;
-    const targetId = productoEditandoId || limpiarDocId(`${provId}__${limpiarDocId(codigoFinal)}`);
-
-    const codNormNuevo = normalizarCodigoClave(codigoFinal);
-    const descNormNuevo = normalizarTexto(descripcion);
-    const duplicado = productos.find((p) => {
-      if (!p || p.id === targetId) return false;
-      if (usaDobleInventario && normalizarIdProveedor(p.proveedor) !== provId) return false;
-      const mismaTalla = textoSeguro(p.talla).trim().toUpperCase() === talla;
-      const mismoColor = normalizarNombreColor(p.colorProducto) === colorProducto;
-      if (!mismaTalla || !mismoColor) return false;
-      const mismoCod = codNormNuevo && normalizarCodigoClave(p.codigo || p.id) === codNormNuevo;
-      const mismaDesc = descNormNuevo && normalizarTexto(p.descripcion) === descNormNuevo;
-      return mismoCod || mismoDesc;
-    });
-
-    if (duplicado) {
-      return alert(
-        `Ya existe una variante igual en el catálogo:\n\n` +
-        `• Código: ${duplicado.codigo || duplicado.id}\n` +
-        `• Modelo: ${duplicado.descripcion || "---"}\n` +
-        `${talla ? `• Talla: ${talla}\n` : ""}${colorProducto ? `• Color: ${colorProducto}\n` : ""}\n` +
-        `Edita esa variante directamente en vez de crear un duplicado.`
-      );
-    }
+    const precioVentaUsdt = precioVentaFijoUsd > 0 ? precioVentaFijoUsd : costoUsd;
+    const precioVentaBcvUsd = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 10).toFixed(2)) : 0;
+    const precioVentaEurBcv = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 5).toFixed(2)) : 0;
 
     const ventaReferencia = precioVentaFijoUsd > 0 ? precioVentaFijoUsd : (esModoCalzado ? 0 : costoUsd * fDetal);
     if (costoUsd > 0 && ventaReferencia > 0 && ventaReferencia < costoUsd - 0.009) {
-      const okPerdida = confirm(
-        `⚠️ El precio de venta ($${ventaReferencia.toFixed(2)}) es menor que el costo ($${costoUsd.toFixed(2)}).\n\n¿Deseas guardarlo así de todas formas?`
-      );
-      if (!okPerdida) return;
+      if (!confirm(`⚠️ El precio de venta ($${ventaReferencia.toFixed(2)}) es menor que el costo ($${costoUsd.toFixed(2)}).\n\n¿Deseas guardarlo así de todas formas?`)) return;
     }
+
+    /* ===== RAMA 1: CREACIÓN EN LOTE O EDICIÓN DE CORRIDA (MULTICOLOR / MULTITALLA) ===== */
+    if (modoModalProd === "nuevo_lote" || modoModalProd === "editar_corrida") {
+      const esCorrida = modoModalProd === "editar_corrida";
+      const stockInicialLote = esCorrida ? 0 : Math.max(0, parseInt(root.querySelector("#pmStockInicialLote").value || "0", 10) || 0);
+      const skuBaseRaw = root.querySelector("#pmCodigo").value.trim().toUpperCase();
+      const skuBase = skuBaseRaw || limpiarDocId(descripcion).slice(0, 12);
+
+      const operaciones = [];
+      const coloresUsados = [];
+      const cambiosAud = [];
+      let totalNuevas = 0;
+      let totalPausadas = 0;
+
+      for (const b of bloquesColorLote) {
+        const colNom = normalizarNombreColor(b.color);
+        const colMostrar = colNom && colNom !== "ESTÁNDAR" ? colNom : "";
+        if (colMostrar) coloresUsados.push(colMostrar);
+        const colAbrev = abreviarColorSku(colMostrar);
+        const existentesMap = b.existentesPorTalla || new Map();
+
+        if (tipoTalla === "ninguna") {
+          const prev = existentesMap.get("__UNICA__") || productos.find((p) =>
+            normalizarTexto(p.descripcion) === normalizarTexto(descripcion) &&
+            normalizarNombreColor(p.colorProducto) === colMostrar &&
+            !textoSeguro(p.talla).trim()
+          );
+
+          const codFin = prev?.codigo || (colAbrev ? `${skuBase}-${colAbrev}` : `${skuBase}-${String(Date.now()).slice(-3)}`);
+          const targetId = prev?.id || limpiarDocId(`${provId}__${limpiarDocId(descripcion)}${colMostrar ? `__C_${limpiarDocId(colMostrar)}` : ""}`);
+          if (!prev) totalNuevas++;
+
+          const payload = {
+            codigo: codFin, descripcion, categoria, marca, talla: "", colorProducto: colMostrar,
+            proveedor: provNombre, proveedorId: provId, ubicacion: prev?.ubicacion || ubicacion,
+            costoUsd, precioVentaFijoUsd, precioVentaUsdt, precioVentaBcvUsd, precioVentaEurBcv,
+            activoParaFactura: true, actualizadoEn: serverTimestamp()
+          };
+          if (!prev) {
+            payload.stockAlmacen = stockInicialLote;
+            payload.stockPlanta = 0;
+            payload.stockInicialCiclo = stockInicialLote;
+            payload.plantaSinStock = false;
+            payload.contado = false;
+          }
+          operaciones.push({ id: targetId, payload });
+          if (cambiosAud.length < 25) {
+            cambiosAud.push({
+              campo: `${codFin}${colMostrar ? ` (${colMostrar})` : ""}`,
+              antes: prev ? `Existente (${Number(prev.stockAlmacen || 0)} und)` : "Nuevo producto",
+              despues: prev ? `Actualizado • Venta $${precioVentaUsdt.toFixed(2)}` : `Creado (${stockInicialLote} und • Venta $${precioVentaUsdt.toFixed(2)})`
+            });
+          }
+          continue;
+        }
+
+        // Con tallas (Calzado o Ropa)
+        const tallasElegidas = Array.from(b.tallas).sort(ordenarNatural);
+        if (!esCorrida && !tallasElegidas.length) {
+          return alert(`Selecciona al menos una talla para el color ${colMostrar || `#${bloquesColorLote.indexOf(b) + 1}`}.`);
+        }
+
+        for (const talla of tallasElegidas) {
+          const prev = existentesMap.get(talla) || productos.find((p) =>
+            normalizarTexto(p.descripcion) === normalizarTexto(descripcion) &&
+            normalizarNombreColor(p.colorProducto) === colMostrar &&
+            textoSeguro(p.talla).trim().toUpperCase() === talla
+          );
+
+          const codFin = prev?.codigo || `${skuBase}${colAbrev ? `-${colAbrev}` : ""}-T${talla}`;
+          const targetId = prev?.id || limpiarDocId(`${provId}__${limpiarDocId(descripcion)}${colMostrar ? `__C_${limpiarDocId(colMostrar)}` : ""}__T_${talla}`);
+          if (!prev) totalNuevas++;
+
+          const payload = {
+            codigo: codFin, descripcion, categoria, marca, talla, colorProducto: colMostrar,
+            proveedor: provNombre, proveedorId: provId, ubicacion: prev?.ubicacion || ubicacion,
+            costoUsd, precioVentaFijoUsd, precioVentaUsdt, precioVentaBcvUsd, precioVentaEurBcv,
+            activoParaFactura: true, actualizadoEn: serverTimestamp()
+          };
+          if (!prev) {
+            payload.stockAlmacen = stockInicialLote;
+            payload.stockPlanta = 0;
+            payload.stockInicialCiclo = stockInicialLote;
+            payload.plantaSinStock = false;
+            payload.contado = false;
+          }
+          operaciones.push({ id: targetId, payload });
+          if (cambiosAud.length < 25 && (!prev || prev.activoParaFactura === false)) {
+            cambiosAud.push({
+              campo: `${codFin} (${colMostrar || "Estándar"} • ${talla})`,
+              antes: prev ? "Pausada para factura" : "Nueva variante",
+              despues: prev ? "Reactivada en factura" : `Creada (${stockInicialLote} und)`
+            });
+          }
+        }
+
+        // En edición de corrida: desmarcar tallas viejas las pausa para futuras facturas sin borrar su stock previo
+        if (esCorrida) {
+          for (const [tOld, prevOld] of existentesMap.entries()) {
+            if (tOld === "__UNICA__" || b.tallas.has(tOld)) continue;
+            totalPausadas++;
+            operaciones.push({
+              id: prevOld.id,
+              payload: {
+                descripcion, categoria, marca, costoUsd, precioVentaFijoUsd,
+                precioVentaUsdt, precioVentaBcvUsd, precioVentaEurBcv,
+                activoParaFactura: false, actualizadoEn: serverTimestamp()
+              }
+            });
+            if (cambiosAud.length < 25) {
+              cambiosAud.push({
+                campo: `${prevOld.codigo || prevOld.id} (${tOld})`,
+                antes: `Activa (${Number(prevOld.stockAlmacen || 0)} und)`,
+                despues: "Pausada en nuevas facturas (conserva stock)"
+              });
+            }
+          }
+        }
+      }
+
+      if (!operaciones.length) return alert("No hay variantes seleccionadas para guardar.");
+
+      const auth = await solicitarAutorizacionPin(state, {
+        modulo: "catalogo",
+        accion: esCorrida ? `Editar corrida: ${descripcion}` : `Crear ${operaciones.length} variante(s): ${descripcion}`,
+        detalle: `${categoria} • ${marca} • Venta $${precioVentaUsdt.toFixed(2)} • Nuevas: ${totalNuevas}${totalPausadas ? ` • Pausadas: ${totalPausadas}` : ""}`,
+        permitirLote: true
+      });
+      if (!auth.autorizado) return;
+
+      guardandoManual = true;
+      btn.disabled = true;
+      btn.textContent = "Guardando...";
+
+      try {
+        await setDoc(doc(refs.proveedores(), provId), { id: provId, nombre: provNombre, actualizadoEn: serverTimestamp() }, { merge: true });
+        if (ubicacion) {
+          const actuales = obtenerUbicacionesUnicas();
+          if (!actuales.includes(ubicacion)) await guardarListaUbicacionesEmpresa([...actuales, ubicacion]);
+        }
+
+        const colRef = refs.catalogo();
+        for (let i = 0; i < operaciones.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const op of operaciones.slice(i, i + 400)) {
+            batch.set(doc(colRef, op.id), op.payload, { merge: true });
+          }
+          await batch.commit();
+        }
+
+        await recordarColoresEnEmpresa(coloresUsados);
+
+        await registrarEventoAuditoria(state, {
+          modulo: "catalogo",
+          categoria: "inventario",
+          accion: esCorrida
+            ? `Corrida actualizada: ${descripcion}`
+            : `Producto creado (${operaciones.length} variante${operaciones.length === 1 ? "" : "s"})`,
+          resumen: `${descripcion} • ${categoria} • ${marca} • Costo $${costoUsd.toFixed(2)} / Venta $${precioVentaUsdt.toFixed(2)}${totalPausadas ? ` • ${totalPausadas} talla(s) pausadas` : ""}.`,
+          entidadId: operaciones[0].id,
+          entidadCodigo: skuBase,
+          entidadNombre: descripcion,
+          cambios: cambiosAud,
+          firmante: auth.firmante
+        });
+
+        modalProdManual.classList.add("hidden");
+        modeloEditandoCorrida = null;
+        if (modeloModalClave) {
+          modeloModalClave = textoSeguro(descripcion).trim().toUpperCase();
+          renderModalDetalleModelo();
+        }
+      } catch (err) {
+        alert("Error guardando producto: " + err.message);
+      } finally {
+        guardandoManual = false;
+        if (root.isConnected) {
+          btn.disabled = false;
+          btn.textContent = esCorrida ? "✓ Guardar Corrida y Precios" : "✓ Guardar Producto";
+        }
+      }
+      return;
+    }
+
+    /* ===== RAMA 2: EDICIÓN INDIVIDUAL DE UNA VARIANTE ===== */
+    const codigoInp = root.querySelector("#pmCodigo").value.trim().toUpperCase();
+    const talla = root.querySelector("#pmTalla").value.trim().toUpperCase();
+    const codigoFinal = codigoInp || `${limpiarDocId(descripcion).slice(0, 14)}${talla ? `-T${talla}` : `-${String(Date.now()).slice(-4)}`}`;
+    const colorProducto = normalizarNombreColor(root.querySelector("#pmColor").value) || inferido.color || "";
+    const activoParaFactura = Boolean(root.querySelector("#pmActivoFactura").checked);
+    const stockAlmacen = Math.max(0, parseInt(root.querySelector("#pmStockAlm").value || "0", 10) || 0);
+    const stockPlanta = usaDobleInventario ? Math.max(0, parseInt(root.querySelector("#pmStockPla").value || "0", 10) || 0) : 0;
+    const targetId = productoEditandoId;
 
     const prevProd = productos.find((x) => x.id === targetId);
     const stockAnterior = Number(prevProd?.stockAlmacen || 0);
     const stockPlaAnterior = Number(prevProd?.stockPlanta || 0);
     const costoAnterior = Number(prevProd?.costoUsd || 0);
     const precioAnterior = Number(prevProd?.precioVentaUsdt || prevProd?.precioVentaFijoUsd || 0);
-    const precioNuevoEfec = precioVentaFijoUsd > 0 ? precioVentaFijoUsd : costoUsd;
 
     const cambioPrecio = Boolean(prevProd) && (
       Math.abs(costoAnterior - costoUsd) > 0.005 ||
-      Math.abs(precioAnterior - precioNuevoEfec) > 0.005
-    );
-    const cambioStock = Boolean(prevProd) && (
-      stockAnterior !== stockAlmacen ||
-      (usaDobleInventario && stockPlaAnterior !== stockPlanta)
+      Math.abs(precioAnterior - precioVentaUsdt) > 0.005
     );
 
     const auth = await solicitarAutorizacionPin(state, {
       modulo: "catalogo",
-      accion: !prevProd
-        ? `Crear producto ${codigoFinal}`
-        : (cambioPrecio ? `Ajustar precio/stock: ${codigoFinal}` : `Ajustar stock: ${codigoFinal}`),
-      detalle: !prevProd
-        ? `${descripcion}${talla ? ` • T${talla}` : ""} • Stock: ${stockAlmacen} • Precio: $${precioNuevoEfec.toFixed(2)}`
-        : `${descripcion}${talla ? ` • T${talla}` : ""} • Stock ${stockAnterior} → ${stockAlmacen}${cambioPrecio ? ` • Precio $${precioAnterior.toFixed(2)} → $${precioNuevoEfec.toFixed(2)}` : ""}`,
+      accion: cambioPrecio ? `Ajustar precio/stock: ${codigoFinal}` : `Ajustar stock: ${codigoFinal}`,
+      detalle: `${descripcion}${talla ? ` • ${talla}` : ""} • Stock ${stockAnterior} → ${stockAlmacen}${cambioPrecio ? ` • Precio $${precioAnterior.toFixed(2)} → $${precioVentaUsdt.toFixed(2)}` : ""}`,
       permitirLote: true
     });
     if (!auth.autorizado) return;
 
-    const baseCiclo = stockAlmacen > stockAnterior
-      ? stockAlmacen
-      : Math.max(Number(prevProd?.stockInicialCiclo || 0), stockAlmacen);
-
-    const precioVentaUsdt = precioNuevoEfec;
-    const precioVentaBcvUsd = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 10).toFixed(2)) : 0;
-    const precioVentaEurBcv = precioVentaUsdt > 0 ? Number((precioVentaUsdt + 5).toFixed(2)) : 0;
+    const baseCiclo = stockAlmacen > stockAnterior ? stockAlmacen : Math.max(Number(prevProd?.stockInicialCiclo || 0), stockAlmacen);
 
     guardandoManual = true;
     btn.disabled = true;
@@ -2315,38 +2894,24 @@ export async function mount(root, state) {
         codigo: codigoFinal, descripcion, categoria, marca, talla, colorProducto,
         proveedor: provNombre, proveedorId: provId, ubicacion, costoUsd, precioVentaFijoUsd,
         precioVentaUsdt, precioVentaBcvUsd, precioVentaEurBcv,
-        stockAlmacen, stockPlanta, stockInicialCiclo: baseCiclo, actualizadoEn: serverTimestamp()
+        stockAlmacen, stockPlanta, stockInicialCiclo: baseCiclo,
+        activoParaFactura, actualizadoEn: serverTimestamp()
       };
-      if (!productoEditandoId) { payload.plantaSinStock = false; payload.contado = false; }
 
       await setDoc(doc(refs.catalogo(), targetId), payload, { merge: true });
+      if (colorProducto) await recordarColoresEnEmpresa([colorProducto]);
 
       const cambiosAud = [];
-      if (!prevProd) {
-        cambiosAud.push({ campo: "Stock inicial", antes: "0 und", despues: `${stockAlmacen} und` });
-        cambiosAud.push({ campo: "Precio / Costo", antes: "—", despues: `Venta $${precioVentaUsdt.toFixed(2)} • Costo $${costoUsd.toFixed(2)}` });
-      } else {
-        if (Math.abs(precioAnterior - precioVentaUsdt) > 0.005) {
-          cambiosAud.push({ campo: "Precio Venta", antes: `$${precioAnterior.toFixed(2)}`, despues: `$${precioVentaUsdt.toFixed(2)}` });
-        }
-        if (Math.abs(costoAnterior - costoUsd) > 0.005) {
-          cambiosAud.push({ campo: "Costo Unitario", antes: `$${costoAnterior.toFixed(2)}`, despues: `$${costoUsd.toFixed(2)}` });
-        }
-        if (stockAnterior !== stockAlmacen) {
-          cambiosAud.push({ campo: `Stock ${lblAlmTitulo}`, antes: `${stockAnterior} und`, despues: `${stockAlmacen} und` });
-        }
-        if (usaDobleInventario && stockPlaAnterior !== stockPlanta) {
-          cambiosAud.push({ campo: `Stock ${lblPlaTitulo}`, antes: `${stockPlaAnterior} und`, despues: `${stockPlanta} und` });
-        }
-      }
+      if (Math.abs(precioAnterior - precioVentaUsdt) > 0.005) cambiosAud.push({ campo: "Precio Venta", antes: `$${precioAnterior.toFixed(2)}`, despues: `$${precioVentaUsdt.toFixed(2)}` });
+      if (Math.abs(costoAnterior - costoUsd) > 0.005) cambiosAud.push({ campo: "Costo Unitario", antes: `$${costoAnterior.toFixed(2)}`, despues: `$${costoUsd.toFixed(2)}` });
+      if (stockAnterior !== stockAlmacen) cambiosAud.push({ campo: `Stock ${lblAlmTitulo}`, antes: `${stockAnterior} und`, despues: `${stockAlmacen} und` });
+      if (usaDobleInventario && stockPlaAnterior !== stockPlanta) cambiosAud.push({ campo: `Stock ${lblPlaTitulo}`, antes: `${stockPlaAnterior} und`, despues: `${stockPlanta} und` });
 
-      const varTxt = [talla ? `Talla ${talla}` : "", colorProducto || ""].filter(Boolean).join(" • ");
+      const varTxt = [talla || "", colorProducto || ""].filter(Boolean).join(" • ");
       await registrarEventoAuditoria(state, {
         modulo: "catalogo",
         categoria: cambioPrecio ? "precios" : "inventario",
-        accion: !prevProd
-          ? `Producto creado: ${codigoFinal}`
-          : (cambioPrecio ? `Precio actualizado: ${codigoFinal}` : `Stock ajustado: ${codigoFinal}`),
+        accion: cambioPrecio ? `Precio actualizado: ${codigoFinal}` : `Stock ajustado: ${codigoFinal}`,
         resumen: `${descripcion}${varTxt ? ` (${varTxt})` : ""} • ${marca}`,
         entidadId: targetId,
         entidadCodigo: codigoFinal,
@@ -2364,7 +2929,7 @@ export async function mount(root, state) {
       guardandoManual = false;
       if (root.isConnected) {
         btn.disabled = false;
-        btn.textContent = "✓ Guardar Producto";
+        btn.textContent = "✓ Guardar Cambios";
       }
     }
   });
@@ -2385,9 +2950,7 @@ export async function mount(root, state) {
       const prod = productos.find((p) => p.id === moverObjetivosIds[0]);
       const ubicActual = normalizarUbicacion(prod?.ubicacion);
       subEl.textContent = descripcionTitulo || `${prod?.codigo || prod?.id || ""} — ${prod?.descripcion || ""}${ubicActual ? ` (Actual: ${ubicActual})` : ""}`;
-    } else {
-      subEl.textContent = `${moverObjetivosIds.length} producto(s) seleccionado(s)`;
-    }
+    } else subEl.textContent = `${moverObjetivosIds.length} producto(s) seleccionado(s)`;
 
     inpNuevaUbicMover.value = "";
     const ubicaciones = obtenerUbicacionesUnicas();
@@ -2431,34 +2994,11 @@ export async function mount(root, state) {
       return true;
     }).sort((a, b) => Number(b.stockAlmacen || 0) - Number(a.stockAlmacen || 0) || ordenarNatural(a.descripcion, b.descripcion));
 
-    if (!filtrados.length) {
-      listaModalAnadir.innerHTML = `<div class="text-xs text-slate-400 font-bold text-center py-8">No hay productos para mostrar con estos filtros.</div>`;
-      return;
-    }
+    if (!filtrados.length) { listaModalAnadir.innerHTML = `<div class="text-xs text-slate-400 font-bold text-center py-8">No hay productos para mostrar con estos filtros.</div>`; return; }
 
     listaModalAnadir.innerHTML = filtrados.slice(0, 100).map((p) => {
-      const checked = seleccionadosModalAnadir.has(p.id);
-      const ubicActual = normalizarUbicacion(p.ubicacion);
-      const stockAlm = Number(p.stockAlmacen || 0);
-      return `
-        <label data-mpid="${encodeURIComponent(p.id)}" class="fila-modal-anadir flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer select-none transition ${checked ? "bg-emerald-50 border-emerald-400" : "bg-slate-50 border-slate-200 hover:bg-slate-100"}">
-          <input type="checkbox" class="chk-modal-prod w-4 h-4 cursor-pointer shrink-0" ${checked ? "checked" : ""} />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
-              ${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : ""}
-              ${p.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
-              ${p.proveedor ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
-              ${ubicActual ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Actual: ${escaparHtml(ubicActual)}</span>` : ""}
-            </div>
-            <div class="text-[11px] font-semibold text-slate-700 truncate mt-0.5">${escaparHtml(p.descripcion || "")}</div>
-          </div>
-          <div class="text-right shrink-0">
-            <div class="text-[9px] font-extrabold uppercase text-slate-400">Stock</div>
-            <div class="font-mono-ve text-xs font-extrabold ${stockAlm > 0 ? "text-emerald-700" : "text-slate-400"}">${stockAlm}</div>
-          </div>
-        </label>
-      `;
+      const checked = seleccionadosModalAnadir.has(p.id), ubicActual = normalizarUbicacion(p.ubicacion), stockAlm = Number(p.stockAlmacen || 0);
+      return `<label data-mpid="${encodeURIComponent(p.id)}" class="fila-modal-anadir flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer select-none transition ${checked ? "bg-emerald-50 border-emerald-400" : "bg-slate-50 border-slate-200 hover:bg-slate-100"}"><input type="checkbox" class="chk-modal-prod w-4 h-4 cursor-pointer shrink-0" ${checked ? "checked" : ""} /><div class="min-w-0 flex-1"><div class="flex items-center gap-1.5 flex-wrap"><span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>${p.talla ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900">${escaparHtml(p.talla)}</span>` : ""}${p.colorProducto ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}${p.proveedor ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}${ubicActual ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Actual: ${escaparHtml(ubicActual)}</span>` : ""}</div><div class="text-[11px] font-semibold text-slate-700 truncate mt-0.5">${escaparHtml(p.descripcion || "")}</div></div><div class="text-right shrink-0"><div class="text-[9px] font-extrabold uppercase text-slate-400">Stock</div><div class="font-mono-ve text-xs font-extrabold ${stockAlm > 0 ? "text-emerald-700" : "text-slate-400"}">${stockAlm}</div></div></label>`;
     }).join("") + (filtrados.length > 100 ? `<div class="text-[11px] text-center text-slate-400 font-bold py-2">Mostrando 100 de ${filtrados.length}. Usa el buscador.</div>` : "");
   }
 
@@ -2468,15 +3008,10 @@ export async function mount(root, state) {
     if (!ubicDestinoAnadir) return;
     seleccionadosModalAnadir.clear();
     root.querySelector("#titModalAnadirUbic").textContent = `📍 ${ubicDestinoAnadir}`;
-    busqModalAnadir.value = "";
-    chkModalSoloStock.checked = false;
-    chkModalSoloSinUbic.checked = false;
+    busqModalAnadir.value = ""; chkModalSoloStock.checked = false; chkModalSoloSinUbic.checked = false;
     const provs = Array.from(new Set([...proveedores.map((pr) => pr.nombre), ...productos.map((p) => p?.proveedor).filter(Boolean)])).sort(ordenarNatural);
-    provModalAnadir.innerHTML = `<option value="">Todos los Proveedores (${provs.length})</option>` +
-      provs.map((pr) => `<option value="${escaparHtml(pr)}" ${pr === provFilterEl.value ? "selected" : ""}>${escaparHtml(pr)}</option>`).join("");
-    actualizarFooterModalAnadir();
-    renderListaModalAnadir();
-    modalAnadirProds.classList.remove("hidden");
+    provModalAnadir.innerHTML = `<option value="">Todos los Proveedores (${provs.length})</option>` + provs.map((pr) => `<option value="${escaparHtml(pr)}" ${pr === provFilterEl.value ? "selected" : ""}>${escaparHtml(pr)}</option>`).join("");
+    actualizarFooterModalAnadir(); renderListaModalAnadir(); modalAnadirProds.classList.remove("hidden");
     setTimeout(() => busqModalAnadir.focus(), 40);
   }
 
@@ -2484,38 +3019,15 @@ export async function mount(root, state) {
     if (!cargaColoresPendiente) return;
     const { resumenColores, itemsExcel } = cargaColoresPendiente;
     let dispCount = 0, ocultosCount = 0;
-    for (const c of resumenColores) {
-      if (coloresElegidosModal.has(c.grupo)) dispCount += c.cantidad;
-      else ocultosCount += c.cantidad;
-    }
+    for (const c of resumenColores) { if (coloresElegidosModal.has(c.grupo)) dispCount += c.cantidad; else ocultosCount += c.cantidad; }
     root.querySelector("#resumenModalColores").innerHTML = `<span class="text-emerald-800">Disponibles: ${dispCount}</span><span class="text-slate-500">Ocultos (0): ${ocultosCount}</span><span class="text-slate-900">Total: ${itemsExcel.length}</span>`;
   }
 
   function renderModalColoresExcel() {
     if (!cargaColoresPendiente) return;
     listaColoresExcel.innerHTML = cargaColoresPendiente.resumenColores.map((c) => {
-      const checked = coloresElegidosModal.has(c.grupo);
-      const etiquetaVal = coloresEtiquetasModal.get(c.grupo) ?? c.nombre;
-      return `
-        <div data-color-grupo="${c.grupo}" class="fila-color-excel p-3 rounded-xl border-2 space-y-2 transition ${checked ? "bg-emerald-50/70 border-emerald-500" : "bg-slate-50 border-slate-200"}">
-          <div class="flex items-center justify-between gap-2">
-            <label class="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1">
-              <input type="checkbox" class="chk-color-excel w-4 h-4 cursor-pointer shrink-0" ${checked ? "checked" : ""} />
-              <span class="w-5 h-5 rounded-md border border-slate-300 shrink-0 shadow-xs" style="background:${c.hex}"></span>
-              <span class="text-xs font-extrabold text-slate-900 truncate">${escaparHtml(c.nombre)}</span>
-            </label>
-            <span class="font-mono-ve text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${checked ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}">${c.cantidad} ítems</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="text-[10px] font-extrabold uppercase text-slate-500 shrink-0">Significa:</span>
-            <input type="text" maxlength="36" value="${escaparHtml(etiquetaVal)}" class="inp-etiqueta-color flex-1 min-w-0 bg-white border border-slate-300 focus:border-slate-950 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-slate-900 outline-none" />
-          </div>
-          <div class="flex items-center justify-between gap-2 text-[10px]">
-            <span class="font-bold ${checked ? "text-emerald-800" : "text-slate-500"}">${checked ? "✓ Disponible en Caja y Cotizaciones" : "✕ Quedará en 0 (oculto en Caja)"}</span>
-            <span class="text-slate-400 truncate max-w-[50%]">Ej: ${escaparHtml(c.ejemplo)}</span>
-          </div>
-        </div>
-      `;
+      const checked = coloresElegidosModal.has(c.grupo), etiquetaVal = coloresEtiquetasModal.get(c.grupo) ?? c.nombre;
+      return `<div data-color-grupo="${c.grupo}" class="fila-color-excel p-3 rounded-xl border-2 space-y-2 transition ${checked ? "bg-emerald-50/70 border-emerald-500" : "bg-slate-50 border-slate-200"}"><div class="flex items-center justify-between gap-2"><label class="flex items-center gap-2.5 cursor-pointer select-none min-w-0 flex-1"><input type="checkbox" class="chk-color-excel w-4 h-4 cursor-pointer shrink-0" ${checked ? "checked" : ""} /><span class="w-5 h-5 rounded-md border border-slate-300 shrink-0 shadow-xs" style="background:${c.hex}"></span><span class="text-xs font-extrabold text-slate-900 truncate">${escaparHtml(c.nombre)}</span></label><span class="font-mono-ve text-[11px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${checked ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}">${c.cantidad} ítems</span></div><div class="flex items-center gap-2"><span class="text-[10px] font-extrabold uppercase text-slate-500 shrink-0">Significa:</span><input type="text" maxlength="36" value="${escaparHtml(etiquetaVal)}" class="inp-etiqueta-color flex-1 min-w-0 bg-white border border-slate-300 focus:border-slate-950 rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-slate-900 outline-none" /></div><div class="flex items-center justify-between gap-2 text-[10px]"><span class="font-bold ${checked ? "text-emerald-800" : "text-slate-500"}">${checked ? "✓ Disponible en Caja y Cotizaciones" : "✕ Quedará en 0 (oculto en Caja)"}</span><span class="text-slate-400 truncate max-w-[50%]">Ej: ${escaparHtml(c.ejemplo)}</span></div></div>`;
     }).join("");
     actualizarResumenModalColores();
   }
@@ -2525,109 +3037,53 @@ export async function mount(root, state) {
     const provReg = proveedores.find((p) => normalizarIdProveedor(p.nombre || p.id) === contexto.provId);
     const guardadosDisp = Array.isArray(provReg?.coloresDisponibles) ? provReg.coloresDisponibles : null;
     const guardadosEtiq = provReg?.coloresEtiquetas && typeof provReg.coloresEtiquetas === "object" ? provReg.coloresEtiquetas : {};
-    coloresElegidosModal = new Set();
-    coloresEtiquetasModal = new Map();
+    coloresElegidosModal = new Set(); coloresEtiquetasModal = new Map();
     for (const c of contexto.resumenColores) {
       const def = LEYENDA_DEFAULT_COLORES[c.grupo] || { etiqueta: c.nombre, disponible: c.grupo !== "SIN_COLOR" };
       if (guardadosDisp ? guardadosDisp.includes(c.grupo) : def.disponible) coloresElegidosModal.add(c.grupo);
       coloresEtiquetasModal.set(c.grupo, textoSeguro(guardadosEtiq[c.grupo]).trim() || def.etiqueta || c.nombre);
     }
     root.querySelector("#titModalColores").textContent = `${contexto.provNombre} • ${textoSeguro(contexto.file?.name)}`;
-    renderModalColoresExcel();
-    modalColoresExcel.classList.remove("hidden");
+    renderModalColoresExcel(); modalColoresExcel.classList.remove("hidden");
   }
 
-  listaColoresExcel.addEventListener("change", (e) => {
-    if (!e.target.classList.contains("chk-color-excel")) return;
-    const grp = e.target.closest(".fila-color-excel")?.dataset.colorGrupo;
-    if (!grp) return;
-    if (e.target.checked) coloresElegidosModal.add(grp);
-    else coloresElegidosModal.delete(grp);
-    actualizarResumenModalColores();
-  });
-
-  listaColoresExcel.addEventListener("input", (e) => {
-    if (!e.target.classList.contains("inp-etiqueta-color")) return;
-    const grp = e.target.closest(".fila-color-excel")?.dataset.colorGrupo;
-    if (grp) coloresEtiquetasModal.set(grp, e.target.value);
-  });
-
+  listaColoresExcel.addEventListener("change", (e) => { if (!e.target.classList.contains("chk-color-excel")) return; const grp = e.target.closest(".fila-color-excel")?.dataset.colorGrupo; if (grp) { if (e.target.checked) coloresElegidosModal.add(grp); else coloresElegidosModal.delete(grp); actualizarResumenModalColores(); } });
+  listaColoresExcel.addEventListener("input", (e) => { if (e.target.classList.contains("inp-etiqueta-color")) { const grp = e.target.closest(".fila-color-excel")?.dataset.colorGrupo; if (grp) coloresEtiquetasModal.set(grp, e.target.value); } });
   root.querySelector("#btnConfirmarColoresExcel").addEventListener("click", async () => {
     if (!cargaColoresPendiente) return;
-    const ctx = cargaColoresPendiente;
-    const elegidos = new Set(coloresElegidosModal);
-    const etiquetasFinales = {};
+    const ctx = cargaColoresPendiente, elegidos = new Set(coloresElegidosModal), etiquetasFinales = {};
     for (const c of ctx.resumenColores) etiquetasFinales[c.grupo] = textoSeguro(coloresEtiquetasModal.get(c.grupo)).trim() || c.nombre;
-    cargaColoresPendiente = null;
-    modalColoresExcel.classList.add("hidden");
+    cargaColoresPendiente = null; modalColoresExcel.classList.add("hidden");
     await ejecutarGuardadoExcel({ ...ctx, modoLista: "colores", noIncluyeStock: true, usaColores: true, coloresDisponiblesSet: elegidos, coloresEtiquetasObj: etiquetasFinales });
   });
 
   btnNuevaUbic.addEventListener("click", abrirModalCrearUbicacion);
-  root.querySelector("#btnGuardarSoloUbic").addEventListener("click", async () => {
-    try {
-      const nombre = await crearUbicacionSiNoExiste(inpNombreNuevaUbic.value);
-      cerrarTodosModales();
-      poblarFiltros();
-      ubicFilterEl.value = nombre;
-      render();
-    } catch (err) { alert(err.message); }
-  });
-  root.querySelector("#btnGuardarUbicYAnadir").addEventListener("click", async () => {
-    try {
-      const nombre = await crearUbicacionSiNoExiste(inpNombreNuevaUbic.value);
-      cerrarTodosModales();
-      poblarFiltros();
-      ubicFilterEl.value = nombre;
-      render();
-      abrirModalAnadirProductos(nombre);
-    } catch (err) { alert(err.message); }
-  });
+  root.querySelector("#btnGuardarSoloUbic").addEventListener("click", async () => { try { const nombre = await crearUbicacionSiNoExiste(inpNombreNuevaUbic.value); cerrarTodosModales(); poblarFiltros(); ubicFilterEl.value = nombre; render(); } catch (err) { alert(err.message); } });
+  root.querySelector("#btnGuardarUbicYAnadir").addEventListener("click", async () => { try { const nombre = await crearUbicacionSiNoExiste(inpNombreNuevaUbic.value); cerrarTodosModales(); poblarFiltros(); ubicFilterEl.value = nombre; render(); abrirModalAnadirProductos(nombre); } catch (err) { alert(err.message); } });
   inpNombreNuevaUbic.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); root.querySelector("#btnGuardarUbicYAnadir").click(); } });
-
-  listaDestinosMover.addEventListener("click", async (e) => {
-    const btn = e.target.closest(".btn-elegir-destino");
-    if (!btn) return;
-    if (await moverProductosAUbicacion(moverObjetivosIds, decodeURIComponent(btn.dataset.destinoUbic || ""))) cerrarTodosModales();
-  });
-  root.querySelector("#btnCrearYMoverModal").addEventListener("click", async () => {
-    const nombre = normalizarUbicacion(inpNuevaUbicMover.value);
-    if (!nombre || nombre.length < 2) return alert("Escribe el nombre de la nueva ubicación.");
-    if (await moverProductosAUbicacion(moverObjetivosIds, nombre)) cerrarTodosModales();
-  });
+  listaDestinosMover.addEventListener("click", async (e) => { const btn = e.target.closest(".btn-elegir-destino"); if (btn && await moverProductosAUbicacion(moverObjetivosIds, decodeURIComponent(btn.dataset.destinoUbic || ""))) cerrarTodosModales(); });
+  root.querySelector("#btnCrearYMoverModal").addEventListener("click", async () => { const nombre = normalizarUbicacion(inpNuevaUbicMover.value); if (!nombre || nombre.length < 2) return alert("Escribe el nombre de la nueva ubicación."); if (await moverProductosAUbicacion(moverObjetivosIds, nombre)) cerrarTodosModales(); });
   inpNuevaUbicMover.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); root.querySelector("#btnCrearYMoverModal").click(); } });
-
   busqModalAnadir.addEventListener("input", renderListaModalAnadir);
   provModalAnadir.addEventListener("change", renderListaModalAnadir);
   chkModalSoloStock.addEventListener("change", renderListaModalAnadir);
   chkModalSoloSinUbic.addEventListener("change", renderListaModalAnadir);
-
   listaModalAnadir.addEventListener("change", (e) => {
     if (!e.target.classList.contains("chk-modal-prod")) return;
     const row = e.target.closest(".fila-modal-anadir");
     if (!row) return;
     const pid = decodeURIComponent(row.dataset.mpid || "");
-    if (e.target.checked) {
-      seleccionadosModalAnadir.add(pid);
-      row.className = "fila-modal-anadir flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer select-none transition bg-emerald-50 border-emerald-400";
-    } else {
-      seleccionadosModalAnadir.delete(pid);
-      row.className = "fila-modal-anadir flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer select-none transition bg-slate-50 border-slate-200 hover:bg-slate-100";
-    }
+    if (e.target.checked) { seleccionadosModalAnadir.add(pid); row.className = "fila-modal-anadir flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer select-none transition bg-emerald-50 border-emerald-400"; }
+    else { seleccionadosModalAnadir.delete(pid); row.className = "fila-modal-anadir flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer select-none transition bg-slate-50 border-slate-200 hover:bg-slate-100"; }
     actualizarFooterModalAnadir();
   });
-
   root.querySelector("#btnConfirmarMoverModalAnadir").addEventListener("click", async () => {
     const ids = Array.from(seleccionadosModalAnadir);
     if (!ids.length) return;
     const btn = root.querySelector("#btnConfirmarMoverModalAnadir");
-    btn.disabled = true;
-    btn.textContent = "Moviendo...";
-    if (await moverProductosAUbicacion(ids, ubicDestinoAnadir)) {
-      ubicFilterEl.value = ubicDestinoAnadir;
-      cerrarTodosModales();
-      render();
-    } else actualizarFooterModalAnadir();
+    btn.disabled = true; btn.textContent = "Moviendo...";
+    if (await moverProductosAUbicacion(ids, ubicDestinoAnadir)) { ubicFilterEl.value = ubicDestinoAnadir; cerrarTodosModales(); render(); }
+    else actualizarFooterModalAnadir();
   });
 
   function actualizarBarraSeleccion() {
@@ -2647,27 +3103,18 @@ export async function mount(root, state) {
   root.querySelector("#btnLimpiarSeleccion").addEventListener("click", () => { seleccionados.clear(); modoSeleccion = false; render(); });
   root.querySelector("#btnMoverSeleccionados").addEventListener("click", () => { if (seleccionados.size) abrirModalMover(Array.from(seleccionados)); });
   root.querySelector("#btnAnadirProdsUbicActiva").addEventListener("click", () => { const u = ubicFilterEl.value; if (u && u !== "__SIN_UBIC__") abrirModalAnadirProductos(u); });
-
   root.querySelector("#btnEliminarUbicActiva").addEventListener("click", async () => {
     const u = ubicFilterEl.value;
     if (!u || u === "__SIN_UBIC__") return;
     const afectados = productos.filter((p) => normalizarUbicacion(p?.ubicacion) === u);
-    const msg = afectados.length
-      ? `¿Eliminar la ubicación "${u}"?\n\nLos ${afectados.length} producto(s) asignados quedarán como "Sin ubicación".`
-      : `¿Eliminar la ubicación "${u}"?`;
-    if (!confirm(msg)) return;
-    try {
-      if (afectados.length) await moverProductosAUbicacion(afectados.map((p) => p.id), "");
-      await guardarListaUbicacionesEmpresa(obtenerUbicacionesUnicas().filter((x) => x !== u));
-      ubicFilterEl.value = "";
-      poblarFiltros();
-      render();
-    } catch (err) { alert("No se pudo eliminar la ubicación: " + err.message); }
+    if (!confirm(afectados.length ? `¿Eliminar la ubicación "${u}"? Los ${afectados.length} producto(s) quedarán sin ubicación.` : `¿Eliminar la ubicación "${u}"?`)) return;
+    try { if (afectados.length) await moverProductosAUbicacion(afectados.map((p) => p.id), ""); await guardarListaUbicacionesEmpresa(obtenerUbicacionesUnicas().filter((x) => x !== u)); ubicFilterEl.value = ""; poblarFiltros(); render(); }
+    catch (err) { alert("No se pudo eliminar la ubicación: " + err.message); }
   });
-
   chipsUbicEl.addEventListener("click", (e) => { const chip = e.target.closest("[data-chip-ubic]"); if (chip) { ubicFilterEl.value = decodeURIComponent(chip.dataset.chipUbic || ""); render(); } });
   chipsColoresPlantaEl.addEventListener("click", (e) => { const chip = e.target.closest("[data-chip-color]"); if (chip) { colorFiltroPlanta = decodeURIComponent(chip.dataset.chipColor || ""); render(); } });
 
+  /* ===== MODAL DETALLE DE MODELO (CON BOTONES "+ COLOR" Y "EDITAR CORRIDA") ===== */
   function renderModalDetalleModelo() {
     if (!modeloModalClave) return;
     const esAlm = !usaDobleInventario || origen === "almacen";
@@ -2675,12 +3122,10 @@ export async function mount(root, state) {
     const modelos = agruparModelosCalzado(filtrados, esAlm);
     const m = modelos.find((x) => x.clave === modeloModalClave);
 
-    if (!m) {
-      modalDetalleModelo.classList.add("hidden");
-      modeloModalClave = "";
-      return;
-    }
+    if (!m) { modalDetalleModelo.classList.add("hidden"); modeloModalClave = ""; return; }
 
+    const tipoT = obtenerTipoTallaCategoria(m.categoria);
+    const undLbl = tipoT === "calzado" ? "pares" : "und";
     const tallasOrdenadas = Array.from(m.tallasMap.values()).sort((a, b) => ordenarNatural(a.talla, b.talla));
     let tallaActiva = tallaSeleccionadaPorModelo.get(m.clave);
     if (!tallaActiva || !m.tallasMap.has(tallaActiva)) {
@@ -2689,64 +3134,51 @@ export async function mount(root, state) {
       tallaSeleccionadaPorModelo.set(m.clave, tallaActiva);
     }
     const tallaObjActiva = tallasOrdenadas.find((t) => t.talla === tallaActiva) || tallasOrdenadas[0] || null;
-
     const pUsdt = m.precioUsdt > 0 ? m.precioUsdt : m.costoUsd;
     const pBcv = m.precioBcv > 0 ? m.precioBcv : (pUsdt > 0 ? pUsdt + 10 : 0);
     const pEur = m.precioEur > 0 ? m.precioEur : (pUsdt > 0 ? pUsdt + 5 : 0);
     const idsStr = m.items.map((x) => x.id).join(",");
 
     const fotoHtml = m.foto
-      ? `
-        <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto" class="btn-foto-modelo w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white">
-          <img src="${escaparHtml(m.foto)}" alt="${escaparHtml(m.nombre)}" class="w-full h-full object-cover" />
-          <span class="absolute inset-0 bg-slate-950/55 text-white text-[10px] font-extrabold opacity-0 group-hover:opacity-100 flex items-center justify-center transition">📷</span>
-        </button>
-      `
-      : `
-        <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Subir foto" class="btn-foto-modelo w-16 h-16 rounded-2xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-50 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition">
-          <span class="text-base leading-none">📷</span>
-          <span class="text-[8px] font-extrabold uppercase mt-0.5">Foto</span>
-        </button>
-      `;
+      ? `<button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto" class="btn-foto-modelo w-16 h-16 rounded-2xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white"><img src="${escaparHtml(m.foto)}" alt="${escaparHtml(m.nombre)}" class="w-full h-full object-cover" /><span class="absolute inset-0 bg-slate-950/55 text-white text-[10px] font-extrabold opacity-0 group-hover:opacity-100 flex items-center justify-center transition">📷</span></button>`
+      : `<button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Subir foto" class="btn-foto-modelo w-16 h-16 rounded-2xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-50 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition"><span class="text-base leading-none">📷</span><span class="text-[8px] font-extrabold uppercase mt-0.5">Foto</span></button>`;
 
-    const botonesTallas = tallasOrdenadas.map((t) => {
-      const sel = t.talla === tallaObjActiva?.talla;
-      const sinStock = t.stockTalla <= 0;
-      return `
-        <button type="button" data-mkey="${encodeURIComponent(m.clave)}" data-talla="${encodeURIComponent(t.talla)}" class="btn-pick-talla-modelo px-3 py-1.5 rounded-xl border text-xs font-mono-ve font-extrabold cursor-pointer transition flex items-center gap-1.5 ${
-          sel
-            ? "bg-slate-950 border-slate-950 text-white shadow-xs"
-            : sinStock
-              ? "bg-slate-50 border-slate-200 text-slate-400"
-              : "bg-white border-slate-300 hover:border-slate-950 text-slate-800"
-        }">
-          <span>T${escaparHtml(t.talla)}</span>
-          <span class="text-[10px] font-sans ${sel ? "text-emerald-300" : (sinStock ? "text-slate-400" : "text-emerald-700")}">(${t.stockTalla})</span>
-        </button>
-      `;
-    }).join("");
+    const botonesTallas = tipoT !== "ninguna" || tallasOrdenadas.length > 1
+      ? tallasOrdenadas.map((t) => {
+          const sel = t.talla === tallaObjActiva?.talla;
+          const sinStock = t.stockTalla <= 0;
+          const todaPausada = t.variantes.every((v) => v.activoParaFactura === false);
+          return `
+            <button type="button" data-mkey="${encodeURIComponent(m.clave)}" data-talla="${encodeURIComponent(t.talla)}" class="btn-pick-talla-modelo px-3 py-1.5 rounded-xl border text-xs font-mono-ve font-extrabold cursor-pointer transition flex items-center gap-1.5 ${
+              sel ? "bg-slate-950 border-slate-950 text-white shadow-xs" : (sinStock ? "bg-slate-50 border-slate-200 text-slate-400" : "bg-white border-slate-300 hover:border-slate-950 text-slate-800")
+            }">
+              <span>${escaparHtml(t.talla)}</span>
+              <span class="text-[10px] font-sans ${sel ? "text-emerald-300" : (sinStock ? "text-slate-400" : "text-emerald-700")}">(${t.stockTalla})</span>
+              ${todaPausada ? `<span class="text-[9px] font-sans opacity-75">⏸</span>` : ""}
+            </button>
+          `;
+        }).join("")
+      : "";
 
     const listaColoresTalla = tallaObjActiva
       ? tallaObjActiva.variantes.map((v) => {
           const stVar = Math.max(0, Number(esAlm ? (v.stockAlmacen || 0) : (v.stockPlanta || 0)));
           const colorTxt = normalizarNombreColor(v.colorProducto) || "ESTÁNDAR / ÚNICO";
           const ubicVar = normalizarUbicacion(v.ubicacion);
+          const pausada = v.activoParaFactura === false;
           return `
-            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 ${pausada ? "opacity-75" : ""}">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-xs font-extrabold text-slate-900">${escaparHtml(colorTxt)}</span>
                   <span class="font-mono-ve text-[10px] text-slate-400">${escaparHtml(v.codigo || "")}</span>
+                  ${pausada ? `<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-900">Pausada en facturas</span>` : ""}
                   ${usaDobleInventario && esAlm && ubicVar ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">📍 ${escaparHtml(ubicVar)}</span>` : ""}
                 </div>
-                <div class="text-[11px] text-slate-500 font-semibold mt-0.5">
-                  Costo: $${Number(v.costoUsd || 0).toFixed(2)} • Venta: $${Number(v.precioVentaUsdt || v.precioVentaFijoUsd || pUsdt).toFixed(2)}
-                </div>
+                <div class="text-[11px] text-slate-500 font-semibold mt-0.5">Costo: $${Number(v.costoUsd || 0).toFixed(2)} • Venta: $${Number(v.precioVentaUsdt || v.precioVentaFijoUsd || pUsdt).toFixed(2)}</div>
               </div>
               <div class="flex items-center gap-2 shrink-0">
-                <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-lg ${stVar > 0 ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}">
-                  ${stVar} par(es)
-                </span>
+                <span class="font-mono-ve text-xs font-extrabold px-2.5 py-1 rounded-lg ${stVar > 0 ? "bg-emerald-100 text-emerald-900" : "bg-slate-200 text-slate-600"}">${stVar} ${undLbl}</span>
                 <button type="button" data-pid="${encodeURIComponent(v.id)}" class="btn-edit-prod px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 text-[11px] font-extrabold cursor-pointer transition">✎ Ajustar</button>
               </div>
             </div>
@@ -2761,7 +3193,8 @@ export async function mount(root, state) {
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               ${m.marca && m.marca !== "GENÉRICO" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${escaparHtml(m.marca)}</span>` : ""}
-              <span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded-full ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-500"}">${m.stockTotal} pares</span>
+              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(m.categoria)}</span>
+              <span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded-full ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-500"}">${m.stockTotal} ${undLbl}</span>
             </div>
             <h3 class="text-base font-extrabold text-slate-950 leading-snug mt-1">${escaparHtml(m.nombre)}</h3>
           </div>
@@ -2769,106 +3202,76 @@ export async function mount(root, state) {
         <button type="button" id="btnCerrarModalDetalleMod" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-600 flex items-center justify-center cursor-pointer shrink-0">✕</button>
       </div>
 
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" data-mkey="${encodeURIComponent(m.clave)}" class="btn-editar-corrida-modelo flex-1 px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer">
+          ✎ Editar Corrida / Tallas
+        </button>
+        <button type="button" data-mkey="${encodeURIComponent(m.clave)}" class="btn-add-color-modelo px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
+          + Nuevo Color
+        </button>
+      </div>
+
       <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
-          <div class="text-[9px] font-extrabold uppercase text-emerald-700">USDT</div>
-          <div class="font-mono-ve text-xs font-extrabold text-emerald-950">$${pUsdt.toFixed(2)}</div>
-        </div>
-        <div class="p-2 rounded-xl bg-sky-50/70 border border-sky-200/80">
-          <div class="text-[9px] font-extrabold uppercase text-sky-700">BCV (+10)</div>
-          <div class="font-mono-ve text-xs font-extrabold text-sky-950">$${pBcv.toFixed(2)}</div>
-        </div>
-        <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200/80">
-          <div class="text-[9px] font-extrabold uppercase text-violet-700">EUR (+5)</div>
-          <div class="font-mono-ve text-xs font-extrabold text-violet-950">€${pEur.toFixed(2)}</div>
-        </div>
+        <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80"><div class="text-[9px] font-extrabold uppercase text-emerald-700">USDT</div><div class="font-mono-ve text-xs font-extrabold text-emerald-950">$${pUsdt.toFixed(2)}</div></div>
+        <div class="p-2 rounded-xl bg-sky-50/70 border border-sky-200/80"><div class="text-[9px] font-extrabold uppercase text-sky-700">BCV (+10)</div><div class="font-mono-ve text-xs font-extrabold text-sky-950">$${pBcv.toFixed(2)}</div></div>
+        <div class="p-2 rounded-xl bg-violet-50/70 border border-violet-200/80"><div class="text-[9px] font-extrabold uppercase text-violet-700">EUR (+5)</div><div class="font-mono-ve text-xs font-extrabold text-violet-950">€${pEur.toFixed(2)}</div></div>
       </div>
 
-      <div class="space-y-2">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Selecciona una talla:</div>
-        <div class="flex flex-wrap gap-1.5">${botonesTallas}</div>
-      </div>
+      ${botonesTallas ? `<div class="space-y-2"><div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Selecciona una talla:</div><div class="flex flex-wrap gap-1.5">${botonesTallas}</div></div>` : ""}
 
-      ${tallaObjActiva ? `
-        <div class="space-y-2">
-          <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-            <span>2. Colores en talla ${escaparHtml(tallaObjActiva.talla)}</span>
-            <span class="text-slate-900">${tallaObjActiva.stockTalla} pares</span>
-          </div>
-          <div class="space-y-1.5">${listaColoresTalla}</div>
-        </div>
-      ` : ""}
+      ${tallaObjActiva ? `<div class="space-y-2"><div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-slate-500"><span>${botonesTallas ? `2. Colores en talla ${escaparHtml(tallaObjActiva.talla)}` : "Colores y variantes"}</span><span class="text-slate-900">${tallaObjActiva.stockTalla} ${undLbl}</span></div><div class="space-y-1.5">${listaColoresTalla}</div></div>` : ""}
     `;
 
     modalDetalleModelo.classList.remove("hidden");
   }
 
   bodyModalDetalleModelo.addEventListener("click", (e) => {
-    if (e.target.closest("#btnCerrarModalDetalleMod")) {
-      modalDetalleModelo.classList.add("hidden");
-      modeloModalClave = "";
-      return;
-    }
+    if (e.target.closest("#btnCerrarModalDetalleMod")) { modalDetalleModelo.classList.add("hidden"); modeloModalClave = ""; return; }
     const btnFoto = e.target.closest(".btn-foto-modelo");
     if (btnFoto) {
-      e.preventDefault();
-      e.stopPropagation();
+      e.preventDefault(); e.stopPropagation();
       const ids = decodeURIComponent(btnFoto.dataset.mids || "").split(",").filter(Boolean);
-      const nombreMod = decodeURIComponent(btnFoto.dataset.mnom || "Modelo");
-      if (ids.length) {
-        modeloFotoTarget = { ids, nombreModelo: nombreMod };
-        fileFotoModeloEl.click();
-      }
+      if (ids.length) { modeloFotoTarget = { ids, nombreModelo: decodeURIComponent(btnFoto.dataset.mnom || "Modelo") }; fileFotoModeloEl.click(); }
+      return;
+    }
+    const btnCorrida = e.target.closest(".btn-editar-corrida-modelo");
+    if (btnCorrida) {
+      const mkey = decodeURIComponent(btnCorrida.dataset.mkey || "");
+      const modelos = agruparModelosCalzado(obtenerFiltrados(), !usaDobleInventario || origen === "almacen");
+      const m = modelos.find((x) => x.clave === mkey);
+      if (m) abrirModalProductoManual(null, { modoCorridaModelo: m });
+      return;
+    }
+    const btnAddCol = e.target.closest(".btn-add-color-modelo");
+    if (btnAddCol) {
+      const mkey = decodeURIComponent(btnAddCol.dataset.mkey || "");
+      const modelos = agruparModelosCalzado(obtenerFiltrados(), !usaDobleInventario || origen === "almacen");
+      const m = modelos.find((x) => x.clave === mkey);
+      if (m) abrirModalProductoManual(null, { prefillModelo: m });
       return;
     }
     const btnPickTalla = e.target.closest(".btn-pick-talla-modelo");
     if (btnPickTalla) {
       const mkey = decodeURIComponent(btnPickTalla.dataset.mkey || "");
-      const talla = decodeURIComponent(btnPickTalla.dataset.talla || "");
-      if (mkey) {
-        tallaSeleccionadaPorModelo.set(mkey, talla);
-        renderModalDetalleModelo();
-      }
+      if (mkey) { tallaSeleccionadaPorModelo.set(mkey, decodeURIComponent(btnPickTalla.dataset.talla || "")); renderModalDetalleModelo(); }
       return;
     }
     const btnEdit = e.target.closest(".btn-edit-prod");
-    if (btnEdit) {
-      const prod = productos.find((p) => p.id === decodeURIComponent(btnEdit.dataset.pid || ""));
-      if (prod) abrirModalProductoManual(prod);
-    }
+    if (btnEdit) { const prod = productos.find((p) => p.id === decodeURIComponent(btnEdit.dataset.pid || "")); if (prod) abrirModalProductoManual(prod); }
   });
 
   contEl.addEventListener("click", (e) => {
     const btnFoto = e.target.closest(".btn-foto-modelo");
     if (btnFoto) {
-      e.preventDefault();
-      e.stopPropagation();
-      const idsRaw = decodeURIComponent(btnFoto.dataset.mids || "");
-      const nombreMod = decodeURIComponent(btnFoto.dataset.mnom || "Modelo");
-      const ids = idsRaw.split(",").filter(Boolean);
-      if (ids.length) {
-        modeloFotoTarget = { ids, nombreModelo: nombreMod };
-        fileFotoModeloEl.click();
-      }
-      return;
-    }
-
-    const btnToggleMod = e.target.closest(".btn-toggle-modelo-card");
-    if (btnToggleMod) {
-      e.preventDefault();
-      e.stopPropagation();
-      modeloModalClave = decodeURIComponent(btnToggleMod.dataset.mkey || "");
-      renderModalDetalleModelo();
-      return;
-    }
-
-    const btnEditProd = e.target.closest(".btn-edit-prod");
-    if (btnEditProd) {
       e.preventDefault(); e.stopPropagation();
-      const prod = productos.find((p) => p.id === decodeURIComponent(btnEditProd.dataset.pid || ""));
-      if (prod) abrirModalProductoManual(prod);
+      const ids = decodeURIComponent(btnFoto.dataset.mids || "").split(",").filter(Boolean);
+      if (ids.length) { modeloFotoTarget = { ids, nombreModelo: decodeURIComponent(btnFoto.dataset.mnom || "Modelo") }; fileFotoModeloEl.click(); }
       return;
     }
+    const btnToggleMod = e.target.closest(".btn-toggle-modelo-card");
+    if (btnToggleMod) { e.preventDefault(); e.stopPropagation(); modeloModalClave = decodeURIComponent(btnToggleMod.dataset.mkey || ""); renderModalDetalleModelo(); return; }
+    const btnEditProd = e.target.closest(".btn-edit-prod");
+    if (btnEditProd) { e.preventDefault(); e.stopPropagation(); const prod = productos.find((p) => p.id === decodeURIComponent(btnEditProd.dataset.pid || "")); if (prod) abrirModalProductoManual(prod); return; }
     const btnAddGrupo = e.target.closest(".btn-add-ubic-grupo");
     if (btnAddGrupo) { e.preventDefault(); e.stopPropagation(); abrirModalAnadirProductos(decodeURIComponent(btnAddGrupo.dataset.ubic || "")); return; }
     const btnMoverUno = e.target.closest(".btn-mover-prod");
@@ -2885,153 +3288,78 @@ export async function mount(root, state) {
   });
 
   function renderSugerenciasProveedor() {
-    if (!usaDobleInventario) {
-      sugProv.classList.add("hidden");
-      return;
-    }
-    const raw = inpProv.value.trim();
-    const norm = normalizarTexto(raw);
+    if (!usaDobleInventario) { sugProv.classList.add("hidden"); return; }
+    const raw = inpProv.value.trim(), norm = normalizarTexto(raw);
     const exacto = proveedores.find((p) => normalizarTexto(p?.nombre) === norm);
     const coincidencias = norm ? proveedores.filter((p) => normalizarTexto(p?.nombre).includes(norm)) : proveedores;
-    if (!modoCargaEditadoManual) {
-      modoCargaExcel = inferirModoProveedor(raw, exacto || null);
-      renderSelectorModoExcel();
-    }
-    if (!raw) {
-      estadoProv.textContent = proveedores.length ? `Tienes ${proveedores.length} proveedor(es) registrado(s).` : "Escribe el nombre (ej. GENERAL) para crear el primero.";
-      estadoProv.className = "text-[11px] font-bold text-slate-500";
-    } else if (exacto) {
-      estadoProv.textContent = `✓ Proveedor registrado: ${exacto.nombre} (${modoCargaExcel === "colores" ? "por colores" : (modoCargaExcel === "sin_stock" ? "sin stock" : "con stock")}).`;
-      estadoProv.className = "text-[11px] font-extrabold text-emerald-700";
-    } else {
-      estadoProv.textContent = `✦ Nuevo proveedor: "${raw.toUpperCase()}". Se creará automáticamente al subir el Excel.`;
-      estadoProv.className = "text-[11px] font-extrabold text-sky-700";
-    }
+    if (!modoCargaEditadoManual) { modoCargaExcel = inferirModoProveedor(raw, exacto || null); renderSelectorModoExcel(); }
+    if (!raw) { estadoProv.textContent = proveedores.length ? `Tienes ${proveedores.length} proveedor(es) registrado(s).` : "Escribe el nombre (ej. GENERAL) para crear el primero."; estadoProv.className = "text-[11px] font-bold text-slate-500"; }
+    else if (exacto) { estadoProv.textContent = `✓ Proveedor registrado: ${exacto.nombre}.`; estadoProv.className = "text-[11px] font-extrabold text-emerald-700"; }
+    else { estadoProv.textContent = `✦ Nuevo proveedor: "${raw.toUpperCase()}".`; estadoProv.className = "text-[11px] font-extrabold text-sky-700"; }
     if (!coincidencias.length) { sugProv.classList.add("hidden"); return; }
-    sugProv.innerHTML = coincidencias.slice(0, 12).map((p) => {
-      const m = inferirModoProveedor(p.nombre, p);
-      return `<button type="button" class="btn-pick-prov w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100 flex items-center justify-between cursor-pointer" data-nombre="${encodeURIComponent(p.nombre)}"><span>${escaparHtml(p.nombre)}</span><span class="text-[10px] font-bold ${m !== "normal" ? "text-sky-700" : "text-emerald-700"}">${m === "colores" ? "Por colores" : (m === "sin_stock" ? "Sin stock" : "Con stock")}</span></button>`;
-    }).join("");
+    sugProv.innerHTML = coincidencias.slice(0, 12).map((p) => `<button type="button" class="btn-pick-prov w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-100 flex items-center justify-between cursor-pointer" data-nombre="${encodeURIComponent(p.nombre)}"><span>${escaparHtml(p.nombre)}</span></button>`).join("");
     sugProv.classList.remove("hidden");
   }
 
   btnAbrirExcel.addEventListener("click", () => {
-    if (!usaDobleInventario) {
-      proveedorActivoSubida = "GENERAL";
-      modoCargaExcel = "normal";
-      fileInput.click();
-      return;
-    }
+    if (!usaDobleInventario) { proveedorActivoSubida = "GENERAL"; modoCargaExcel = "normal"; fileInput.click(); return; }
     panelProv.classList.toggle("hidden");
     if (!panelProv.classList.contains("hidden")) {
-      root.querySelector("#titPanelExcelProv").textContent = esModoCalzado && origen === "almacen"
-        ? `1. Selecciona o crea el Proveedor para cargar en ${lblAlmTitulo}`
-        : `1. Selecciona o crea el Proveedor de la lista de ${lblPlaTitulo}`;
+      root.querySelector("#titPanelExcelProv").textContent = esModoCalzado && origen === "almacen" ? `1. Selecciona o crea el Proveedor para cargar en ${lblAlmTitulo}` : `1. Selecciona o crea el Proveedor de la lista de ${lblPlaTitulo}`;
       proveedorActivoSubida = "";
       if (esModoCalzado && !inpProv.value.trim()) inpProv.value = "GENERAL";
-      modoCargaEditadoManual = false;
-      inpProv.focus();
-      renderSugerenciasProveedor();
+      modoCargaEditadoManual = false; inpProv.focus(); renderSugerenciasProveedor();
     }
   });
   root.querySelector("#btnCerrarPanelExcel").addEventListener("click", () => panelProv.classList.add("hidden"));
-  inpProv.addEventListener("input", () => {
-    proveedorActivoSubida = "";
-    modoCargaEditadoManual = false;
-    renderSugerenciasProveedor();
-  });
+  inpProv.addEventListener("input", () => { proveedorActivoSubida = ""; modoCargaEditadoManual = false; renderSugerenciasProveedor(); });
   inpProv.addEventListener("focus", renderSugerenciasProveedor);
   sugProv.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-pick-prov");
     if (!btn) return;
     const nomSel = decodeURIComponent(btn.dataset.nombre || "");
-    inpProv.value = nomSel;
-    proveedorActivoSubida = nomSel;
-    modoCargaEditadoManual = false;
+    inpProv.value = nomSel; proveedorActivoSubida = nomSel; modoCargaEditadoManual = false;
     modoCargaExcel = inferirModoProveedor(nomSel, proveedores.find((p) => p.nombre === nomSel) || null);
-    renderSelectorModoExcel();
-    renderSugerenciasProveedor();
-    sugProv.classList.add("hidden");
+    renderSelectorModoExcel(); renderSugerenciasProveedor(); sugProv.classList.add("hidden");
   });
-
   root.querySelector("#btnConfirmarSubirExcel").addEventListener("click", () => {
     const nombreLimpio = (inpProv.value.trim() || (!usaDobleInventario ? "GENERAL" : "")).toUpperCase();
     if (!nombreLimpio || nombreLimpio.length < 2) return alert("Escribe o selecciona el nombre del proveedor antes de cargar el Excel.");
-    if (usaDobleInventario) {
-      const norm = normalizarTexto(nombreLimpio);
-      const existente = proveedores.find((p) => normalizarTexto(p?.nombre) === norm);
-      if (!existente) {
-        const parecido = proveedores.find((p) => { const np = normalizarTexto(p?.nombre); return np && (np.includes(norm) || norm.includes(np)); });
-        if (parecido && confirm(`¿Te refieres al proveedor ya registrado "${parecido.nombre}"?\n\nACEPTAR para usarlo o CANCELAR para crear "${nombreLimpio}".`)) {
-          inpProv.value = parecido.nombre;
-          if (!modoCargaEditadoManual) { modoCargaExcel = inferirModoProveedor(parecido.nombre, parecido); renderSelectorModoExcel(); }
-          proveedorActivoSubida = parecido.nombre;
-          fileInput.click();
-          return;
-        }
-      }
-      proveedorActivoSubida = existente ? existente.nombre : nombreLimpio;
-    } else {
-      proveedorActivoSubida = "GENERAL";
-    }
+    proveedorActivoSubida = usaDobleInventario ? nombreLimpio : "GENERAL";
     fileInput.click();
   });
 
   function actualizarTabsUI() {
     if (!usaDobleInventario) {
-      origen = "almacen";
-      tituloInv.textContent = "Inventario General";
-      btnAbrirExcel.classList.remove("hidden");
-      btnNuevaUbic.classList.add("hidden");
-      btnModoSel.classList.add("hidden");
-      ubicFilterEl.classList.add("hidden");
-      bloqueUbicAlmacen.classList.add("hidden");
-      bloqueColoresPlanta.classList.add("hidden");
-      actualizarBarraSeleccion();
-      return;
+      origen = "almacen"; tituloInv.textContent = "Inventario General";
+      btnAbrirExcel.classList.remove("hidden"); btnNuevaUbic.classList.add("hidden"); btnModoSel.classList.add("hidden");
+      ubicFilterEl.classList.add("hidden"); bloqueUbicAlmacen.classList.add("hidden"); bloqueColoresPlanta.classList.add("hidden");
+      actualizarBarraSeleccion(); return;
     }
-
     const esAlm = origen === "almacen";
     tabAlm.className = esAlm ? "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-slate-950 text-white border-slate-950" : "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
     tabPla.className = !esAlm ? "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-sky-900 text-white border-sky-900" : "p-3 rounded-2xl border-2 text-left transition cursor-pointer bg-white text-slate-800 border-slate-200 hover:border-slate-400";
     tituloInv.textContent = esAlm ? `Inventario ${lblAlmTitulo}` : `Inventario ${lblPlaTitulo} (Por Proveedor)`;
     btnAbrirExcel.classList.toggle("hidden", !esModoCalzado && esAlm);
-    btnNuevaUbic.classList.toggle("hidden", !esAlm);
-    btnModoSel.classList.toggle("hidden", !esAlm);
-    ubicFilterEl.classList.toggle("hidden", !esAlm);
-    bloqueUbicAlmacen.classList.toggle("hidden", !esAlm);
+    btnNuevaUbic.classList.toggle("hidden", !esAlm); btnModoSel.classList.toggle("hidden", !esAlm);
+    ubicFilterEl.classList.toggle("hidden", !esAlm); bloqueUbicAlmacen.classList.toggle("hidden", !esAlm);
     if (esAlm) { if (!esModoCalzado) panelProv.classList.add("hidden"); bloqueColoresPlanta.classList.add("hidden"); }
     else { modoSeleccion = false; seleccionados.clear(); }
     actualizarBarraSeleccion();
   }
 
   function renderBarraUbicaciones() {
-    if (!usaDobleInventario || origen !== "almacen") {
-      bloqueUbicAlmacen.classList.add("hidden");
-      return;
-    }
-    const ubicaciones = obtenerUbicacionesUnicas();
-    const { conteo, sinUbic } = contarProductosPorUbicacion();
-    const sel = ubicFilterEl.value;
+    if (!usaDobleInventario || origen !== "almacen") { bloqueUbicAlmacen.classList.add("hidden"); return; }
+    const ubicaciones = obtenerUbicacionesUnicas(), { conteo, sinUbic } = contarProductosPorUbicacion(), sel = ubicFilterEl.value;
     const btnCls = (act) => act ? "px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer bg-slate-950 text-white border border-slate-950" : "px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer bg-white text-slate-700 border border-slate-300 hover:border-slate-950";
-    chipsUbicEl.innerHTML = [
-      `<button type="button" data-chip-ubic="" class="${btnCls(sel === "")}">Todas</button>`,
-      `<button type="button" data-chip-ubic="${encodeURIComponent("__SIN_UBIC__")}" class="${btnCls(sel === "__SIN_UBIC__")}">Sin ubicación (${sinUbic})</button>`,
-      ...ubicaciones.map((u) => `<button type="button" data-chip-ubic="${encodeURIComponent(u)}" class="${btnCls(sel === u)}">📍 ${escaparHtml(u)} (${conteo.get(u) || 0})</button>`)
-    ].join("");
-    if (sel && sel !== "__SIN_UBIC__") {
-      root.querySelector("#txtBannerUbicNombre").textContent = sel;
-      root.querySelector("#txtBannerUbicCount").textContent = provFilterEl.value
-        ? `• ${conteo.get(sel) || 0} ítem(s) de ${provFilterEl.value}`
-        : `• ${conteo.get(sel) || 0} ítem(s) en total`;
-      bannerUbicEl.classList.remove("hidden");
-    } else bannerUbicEl.classList.add("hidden");
+    chipsUbicEl.innerHTML = [`<button type="button" data-chip-ubic="" class="${btnCls(sel === "")}">Todas</button>`, `<button type="button" data-chip-ubic="${encodeURIComponent("__SIN_UBIC__")}" class="${btnCls(sel === "__SIN_UBIC__")}">Sin ubicación (${sinUbic})</button>`, ...ubicaciones.map((u) => `<button type="button" data-chip-ubic="${encodeURIComponent(u)}" class="${btnCls(sel === u)}">📍 ${escaparHtml(u)} (${conteo.get(u) || 0})</button>`)].join("");
+    if (sel && sel !== "__SIN_UBIC__") { root.querySelector("#txtBannerUbicNombre").textContent = sel; root.querySelector("#txtBannerUbicCount").textContent = `• ${conteo.get(sel) || 0} ítem(s)`; bannerUbicEl.classList.remove("hidden"); }
+    else bannerUbicEl.classList.add("hidden");
   }
 
   function renderBarraColoresPlanta() {
     if (!usaDobleInventario || origen !== "planta") { bloqueColoresPlanta.classList.add("hidden"); return; }
-    const provSel = provFilterEl.value;
-    const mapa = new Map();
+    const provSel = provFilterEl.value, mapa = new Map();
     let totalConColor = 0;
     for (const p of productos) {
       if (provSel && textoSeguro(p?.proveedor) !== provSel) continue;
@@ -3045,8 +3373,7 @@ export async function mount(root, state) {
     if (colorFiltroPlanta && !mapa.has(colorFiltroPlanta)) colorFiltroPlanta = "";
     const lista = Array.from(mapa.values()).sort((a, b) => (a.grupo === "SIN_COLOR" ? 1 : b.grupo === "SIN_COLOR" ? -1 : b.cantidad - a.cantidad));
     const btnCls = (act) => act ? "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer bg-slate-950 text-white border border-slate-950" : "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer bg-white text-slate-700 border border-slate-300 hover:border-slate-950";
-    chipsColoresPlantaEl.innerHTML = `<button type="button" data-chip-color="" class="${btnCls(colorFiltroPlanta === "")}">Todos (${totalConColor})</button>` +
-      lista.map((c) => `<button type="button" data-chip-color="${encodeURIComponent(c.grupo)}" class="${btnCls(colorFiltroPlanta === c.grupo)}"><span class="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block shrink-0" style="background:${escaparHtml(c.hex)}"></span><span>${escaparHtml(c.nombre)} (${c.cantidad})</span></button>`).join("");
+    chipsColoresPlantaEl.innerHTML = `<button type="button" data-chip-color="" class="${btnCls(colorFiltroPlanta === "")}">Todos (${totalConColor})</button>` + lista.map((c) => `<button type="button" data-chip-color="${encodeURIComponent(c.grupo)}" class="${btnCls(colorFiltroPlanta === c.grupo)}"><span class="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block shrink-0" style="background:${escaparHtml(c.hex)}"></span><span>${escaparHtml(c.nombre)} (${c.cantidad})</span></button>`).join("");
     bloqueColoresPlanta.classList.remove("hidden");
   }
 
@@ -3057,61 +3384,36 @@ export async function mount(root, state) {
     panelCambios.classList.remove("hidden");
 
     root.querySelector("#tabsReportesProv").innerHTML = usaDobleInventario && listaReportes.length > 1
-      ? listaReportes.map((rep) => {
-          const activo = rep.proveedorId === provReporteActivo;
-          return `<button type="button" class="btn-tab-rep px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${activo ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"}" data-provid="${rep.proveedorId}">${escaparHtml(rep.proveedor || rep.proveedorId)}</button>`;
-        }).join("")
+      ? listaReportes.map((rep) => `<button type="button" class="btn-tab-rep px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer ${rep.proveedorId === provReporteActivo ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"}" data-provid="${rep.proveedorId}">${escaparHtml(rep.proveedor || rep.proveedorId)}</button>`).join("")
       : "";
 
     const r = reportesPorProv.get(provReporteActivo);
-    const boxInicial = root.querySelector("#boxCargaInicial");
-    const boxDetalle = root.querySelector("#boxCambiosDetalle");
-    const hintEl = root.querySelector("#hintReporteBotones");
-    const botonesEl = root.querySelector("#botonesReporteCambios");
-    const detalleEl = root.querySelector("#detalleReporteActivo");
-    const esSinStock = Boolean(r.noIncluyeStock) && !Boolean(r.usaColores);
-    const cruces = Number(r.crucesInteligentes || 0);
-    root.querySelector("#metaUltimaAct").textContent = usaDobleInventario
-      ? `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"}${cruces > 0 ? ` • ${cruces} cruce(s)` : ""}`
-      : `${r.archivo || "Excel"} • ${r.fechaIso || "---"}`;
+    const boxInicial = root.querySelector("#boxCargaInicial"), boxDetalle = root.querySelector("#boxCambiosDetalle"), hintEl = root.querySelector("#hintReporteBotones"), botonesEl = root.querySelector("#botonesReporteCambios"), detalleEl = root.querySelector("#detalleReporteActivo");
+    root.querySelector("#metaUltimaAct").textContent = usaDobleInventario ? `${r.proveedor || "GENERAL"} • ${r.archivo || "Excel"} • ${r.fechaIso || "---"}` : `${r.archivo || "Excel"} • ${r.fechaIso || "---"}`;
 
     if (r.esCargaInicial) {
-      boxInicial.classList.remove("hidden");
-      boxDetalle.classList.add("hidden");
-      boxInicial.innerHTML = `<div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial completada (${escaparHtml(r.archivo || "Excel")})</div><div>Se registraron <strong>${r.totalCargados || 0} variantes</strong>. En la próxima actualización aparecerán aquí alzas de precio, modelos nuevos y agotados.</div>`;
+      boxInicial.classList.remove("hidden"); boxDetalle.classList.add("hidden");
+      boxInicial.innerHTML = `<div class="font-extrabold text-emerald-800 mb-1">✓ Carga Inicial completada (${escaparHtml(r.archivo || "Excel")})</div><div>Se registraron <strong>${r.totalCargados || 0} variantes</strong>.</div>`;
       return;
     }
 
-    boxInicial.classList.add("hidden");
-    boxDetalle.classList.remove("hidden");
+    boxInicial.classList.add("hidden"); boxDetalle.classList.remove("hidden");
     const secciones = [
       { key: "nuevos", count: r.totalNuevos ?? (r.nuevos || []).length, items: r.nuevos || [], label: "Productos Nuevos", titulo: "✦ Productos Nuevos", icono: "✦", clsInactivo: "bg-emerald-50 border-emerald-300 text-emerald-900", clsActivo: "bg-emerald-700 border-emerald-700 text-white", hdrCls: "bg-emerald-50 border-emerald-200 text-emerald-950" },
       { key: "precios", count: r.totalSubieronPrecio ?? (r.subieronPrecio || []).length, items: r.subieronPrecio || [], label: "Cambio de Precio", titulo: "📈 Cambio de Precio Costo", icono: "📈", clsInactivo: "bg-amber-50 border-amber-300 text-amber-900", clsActivo: "bg-amber-600 border-amber-600 text-white", hdrCls: "bg-amber-50 border-amber-200 text-amber-950" },
-      { key: "llegaron", count: r.totalLlegaron ?? (r.llegaron || []).length, items: r.llegaron || [], label: esSinStock ? "Reincorporados" : "Agotados ya Disponibles", titulo: "↑ Disponibles de Nuevo", icono: "↑", clsInactivo: "bg-sky-50 border-sky-300 text-sky-900", clsActivo: "bg-sky-700 border-sky-700 text-white", hdrCls: "bg-sky-50 border-sky-200 text-sky-950" },
-      { key: "agotados", count: r.totalAgotados ?? (r.agotados || []).length, items: r.agotados || [], label: esSinStock ? "Retirados" : "Disponibles ya Agotados", titulo: "↓ Agotados", icono: "↓", clsInactivo: "bg-rose-50 border-rose-300 text-rose-900", clsActivo: "bg-rose-600 border-rose-600 text-white", hdrCls: "bg-rose-50 border-rose-200 text-rose-950" }
+      { key: "llegaron", count: r.totalLlegaron ?? (r.llegaron || []).length, items: r.llegaron || [], label: "Agotados ya Disponibles", titulo: "↑ Disponibles de Nuevo", icono: "↑", clsInactivo: "bg-sky-50 border-sky-300 text-sky-900", clsActivo: "bg-sky-700 border-sky-700 text-white", hdrCls: "bg-sky-50 border-sky-200 text-sky-950" },
+      { key: "agotados", count: r.totalAgotados ?? (r.agotados || []).length, items: r.agotados || [], label: "Disponibles ya Agotados", titulo: "↓ Agotados", icono: "↓", clsInactivo: "bg-rose-50 border-rose-300 text-rose-900", clsActivo: "bg-rose-600 border-rose-600 text-white", hdrCls: "bg-rose-50 border-rose-200 text-rose-950" }
     ].filter((s) => s.count > 0);
 
-    if (!secciones.length) {
-      seccionReporteActiva = null;
-      hintEl.classList.add("hidden");
-      botonesEl.innerHTML = `<div class="w-full p-2.5 rounded-xl bg-white border border-emerald-200 text-xs font-bold text-emerald-800">✓ Sin cambios detectados respecto a la actualización anterior.</div>`;
-      detalleEl.classList.add("hidden");
-      return;
-    }
-
+    if (!secciones.length) { seccionReporteActiva = null; hintEl.classList.add("hidden"); botonesEl.innerHTML = `<div class="w-full p-2.5 rounded-xl bg-white border border-emerald-200 text-xs font-bold text-emerald-800">✓ Sin cambios detectados respecto a la actualización anterior.</div>`; detalleEl.classList.add("hidden"); return; }
     if (seccionReporteActiva && !secciones.some((s) => s.key === seccionReporteActiva)) seccionReporteActiva = null;
     hintEl.classList.remove("hidden");
-    botonesEl.innerHTML = secciones.map((s) => {
-      const activo = seccionReporteActiva === s.key;
-      return `<button type="button" data-rep-sec="${s.key}" class="btn-sec-rep inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer ${activo ? s.clsActivo : s.clsInactivo}"><span>${s.icono}</span><span>${s.label}</span><span class="font-mono-ve px-1.5 py-0.5 rounded-full text-[10px] ${activo ? "bg-white/20 text-white" : "bg-white/80 text-slate-900"}">${s.count}</span><span>${activo ? "▲" : "▼"}</span></button>`;
-    }).join("");
+    botonesEl.innerHTML = secciones.map((s) => `<button type="button" data-rep-sec="${s.key}" class="btn-sec-rep inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer ${seccionReporteActiva === s.key ? s.clsActivo : s.clsInactivo}"><span>${s.icono}</span><span>${s.label}</span><span class="font-mono-ve px-1.5 py-0.5 rounded-full text-[10px] ${seccionReporteActiva === s.key ? "bg-white/20 text-white" : "bg-white/80 text-slate-900"}">${s.count}</span><span>${seccionReporteActiva === s.key ? "▲" : "▼"}</span></button>`).join("");
 
     if (!seccionReporteActiva) { detalleEl.classList.add("hidden"); return; }
     const secActiva = secciones.find((s) => s.key === seccionReporteActiva);
-    if (!secActiva) { detalleEl.classList.add("hidden"); return; }
-
     const filasHtml = secActiva.key === "precios"
-      ? secActiva.items.slice(0, 150).map((x) => `<div class="py-2 px-3 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-[11px]"><div class="min-w-0"><strong class="font-mono-ve text-slate-900">${escaparHtml(x.codigo)}</strong> — ${escaparHtml(x.descripcion)}</div><div class="font-mono-ve text-right shrink-0 text-amber-900 font-extrabold">$${Number(x.costoAnterior || 0).toFixed(2)} → $${Number(x.costoNuevo || 0).toFixed(2)} <span class="text-rose-600">(+${Number(x.pctSubida || 0).toFixed(1)}%)</span></div></div>`).join("")
+      ? secActiva.items.slice(0, 150).map((x) => `<div class="py-2 px-3 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-[11px]"><div class="min-w-0"><strong class="font-mono-ve text-slate-900">${escaparHtml(x.codigo)}</strong> — ${escaparHtml(x.descripcion)}</div><div class="font-mono-ve text-right shrink-0 text-amber-900 font-extrabold">$${Number(x.costoAnterior || 0).toFixed(2)} → $${Number(x.costoNuevo || 0).toFixed(2)}</div></div>`).join("")
       : secActiva.items.slice(0, 150).map((x) => `<div class="py-2 px-3 border-b border-slate-100 last:border-0 flex items-center justify-between gap-2 text-[11px]"><div class="min-w-0"><strong class="font-mono-ve text-slate-900">${escaparHtml(x.codigo)}</strong> — ${escaparHtml(x.descripcion)}</div>${secActiva.key !== "agotados" && x.costoUsd !== undefined ? `<span class="font-mono-ve font-extrabold text-slate-800 shrink-0">$${Number(x.costoUsd || 0).toFixed(2)}</span>` : ""}</div>`).join("");
 
     detalleEl.innerHTML = `<div class="px-3 py-2 border-b flex items-center justify-between gap-2 ${secActiva.hdrCls}"><span class="text-xs font-extrabold">${secActiva.titulo} (${secActiva.count})</span><button type="button" id="btnCerrarDetalleRep" class="text-[11px] font-extrabold cursor-pointer">Ocultar ✕</button></div><div class="max-h-64 overflow-y-auto">${filasHtml}</div>`;
@@ -3123,8 +3425,7 @@ export async function mount(root, state) {
   root.querySelector("#detalleReporteActivo").addEventListener("click", (e) => { if (e.target.closest("#btnCerrarDetalleRep")) { seccionReporteActiva = null; renderPanelCambios(); } });
 
   function poblarFiltros() {
-    const provActual = provFilterEl.value;
-    const ubicActual = ubicFilterEl.value;
+    const provActual = provFilterEl.value, ubicActual = ubicFilterEl.value;
     const provs = Array.from(new Set([...proveedores.map((pr) => pr?.nombre).filter(Boolean), ...productos.map((p) => p?.proveedor).filter(Boolean)])).sort(ordenarNatural);
     provFilterEl.innerHTML = `<option value="">Proveedores (${provs.length})</option>` + provs.map((pr) => `<option value="${escaparHtml(pr)}" ${pr === provActual ? "selected" : ""}>${escaparHtml(pr)}</option>`).join("");
     const ubics = obtenerUbicacionesUnicas();
@@ -3132,7 +3433,8 @@ export async function mount(root, state) {
   }
 
   function obtenerFiltrados() {
-    const q = busqEl.value.trim().toLowerCase();
+    const q = normalizarTexto(busqEl.value);
+    const terminos = q ? q.split(/\s+/).filter(Boolean) : [];
     const prov = usaDobleInventario ? provFilterEl.value : "";
     const ubicSel = (usaDobleInventario && origen === "almacen") ? ubicFilterEl.value : "";
     const colorSel = (usaDobleInventario && origen === "planta") ? colorFiltroPlanta : "";
@@ -3159,7 +3461,10 @@ export async function mount(root, state) {
       if (selTallas.size > 0 && !selTallas.has(textoSeguro(p.talla).trim().toUpperCase())) return false;
       if (selColores.size > 0 && !selColores.has(normalizarNombreColor(p.colorProducto))) return false;
       if (selMarcas.size > 0 && !selMarcas.has(textoSeguro(p.marca).trim().toUpperCase())) return false;
-      if (q && !`${p.codigo || ""} ${p.descripcion || ""} ${p.categoria || ""} ${p.marca || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.proveedor || ""} ${p.ubicacion || ""} ${p.colorPlantaNombre || ""}`.toLowerCase().includes(q)) return false;
+      if (terminos.length) {
+        const txt = normalizarTexto(`${p.codigo || ""} ${p.descripcion || ""} ${p.categoria || ""} ${p.marca || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.proveedor || ""} ${p.ubicacion || ""}`);
+        if (!terminos.every((t) => txt.includes(t))) return false;
+      }
       return true;
     }).sort((a, b) => ordenarNatural(a.descripcion, b.descripcion) || ordenarNatural(a.talla, b.talla));
   }
@@ -3170,68 +3475,50 @@ export async function mount(root, state) {
       const nombreMod = textoSeguro(p.descripcion || p.codigo || "SIN MODELO").trim().toUpperCase();
       if (!mapa.has(nombreMod)) {
         mapa.set(nombreMod, {
-          clave: nombreMod,
-          nombre: p.descripcion || p.codigo || "Sin Modelo",
-          marca: p.marca || "GENÉRICO",
-          categoria: p.categoria || "ZAPATOS",
-          foto: p.fotoUrl || p.fotoBase64 || "",
-          costoUsd: Number(p.costoUsd || 0),
-          precioUsdt: Number(p.precioVentaUsdt || p.precioVentaFijoUsd || p.costoUsd || 0),
-          precioBcv: Number(p.precioVentaBcvUsd || 0),
-          precioEur: Number(p.precioVentaEurBcv || 0),
-          items: [],
-          tallasMap: new Map(),
-          stockTotal: 0
+          clave: nombreMod, nombre: p.descripcion || p.codigo || "Sin Modelo", marca: p.marca || "GENÉRICO",
+          categoria: p.categoria || "ZAPATOS", foto: p.fotoUrl || p.fotoBase64 || "",
+          costoUsd: Number(p.costoUsd || 0), precioUsdt: Number(p.precioVentaUsdt || p.precioVentaFijoUsd || p.costoUsd || 0),
+          precioBcv: Number(p.precioVentaBcvUsd || 0), precioEur: Number(p.precioVentaEurBcv || 0),
+          items: [], tallasMap: new Map(), coloresSet: new Set(), stockTotal: 0
         });
       }
       const mod = mapa.get(nombreMod);
       mod.items.push(p);
-      if (!mod.foto && (p.fotoUrl || p.fotoBase64)) {
-        mod.foto = p.fotoUrl || p.fotoBase64;
-      }
-      if (mod.marca === "GENÉRICO" && p.marca && p.marca !== "GENÉRICO") {
-        mod.marca = p.marca;
-      }
+      if (!mod.foto && (p.fotoUrl || p.fotoBase64)) mod.foto = p.fotoUrl || p.fotoBase64;
+      if (mod.marca === "GENÉRICO" && p.marca && p.marca !== "GENÉRICO") mod.marca = p.marca;
+      const colN = normalizarNombreColor(p.colorProducto);
+      if (colN) mod.coloresSet.add(colN);
       const st = Math.max(0, Number(esAlm ? (p.stockAlmacen || 0) : (p.stockPlanta || 0)));
       mod.stockTotal += st;
 
       const tallaKey = textoSeguro(p.talla || "ÚNICA").trim().toUpperCase();
-      if (!mod.tallasMap.has(tallaKey)) {
-        mod.tallasMap.set(tallaKey, { talla: tallaKey, variantes: [], stockTalla: 0 });
-      }
+      if (!mod.tallasMap.has(tallaKey)) mod.tallasMap.set(tallaKey, { talla: tallaKey, variantes: [], stockTalla: 0 });
       const tObj = mod.tallasMap.get(tallaKey);
       tObj.variantes.push(p);
       tObj.stockTalla += st;
     }
-
     return Array.from(mapa.values()).sort((a, b) => ordenarNatural(a.nombre, b.nombre));
   }
 
   function renderCuadriculaCalzado(filtrados, esAlm) {
     const modelos = agruparModelosCalzado(filtrados, esAlm);
-
     return `
       <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
         ${modelos.map((m) => {
+          const tipoT = obtenerTipoTallaCategoria(m.categoria);
+          const undLbl = tipoT === "calzado" ? "pares" : "und";
           const tallasOrdenadas = Array.from(m.tallasMap.values()).sort((a, b) => ordenarNatural(a.talla, b.talla));
+          const subMeta = tipoT === "ninguna"
+            ? `${m.coloresSet.size || m.items.length} color(es)`
+            : `${tallasOrdenadas.length} talla(s)${m.coloresSet.size > 1 ? ` • ${m.coloresSet.size} col.` : ""}`;
           const pUsdt = m.precioUsdt > 0 ? m.precioUsdt : m.costoUsd;
           const pBcv = m.precioBcv > 0 ? m.precioBcv : (pUsdt > 0 ? pUsdt + 10 : 0);
           const pEur = m.precioEur > 0 ? m.precioEur : (pUsdt > 0 ? pUsdt + 5 : 0);
           const idsStr = m.items.map((x) => x.id).join(",");
 
           const cuadritoFotoHtml = m.foto
-            ? `
-              <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto del zapato" class="btn-foto-modelo w-14 h-14 rounded-2xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white">
-                <img src="${escaparHtml(m.foto)}" alt="${escaparHtml(m.nombre)}" class="w-full h-full object-cover" />
-                <span class="absolute inset-0 bg-slate-950/55 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 flex items-center justify-center transition">📷</span>
-              </button>
-            `
-            : `
-              <button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Agregar foto opcional" class="btn-foto-modelo w-14 h-14 rounded-2xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-50 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition">
-                <span class="text-sm leading-none">📷</span>
-                <span class="text-[8px] font-extrabold uppercase mt-0.5">Foto</span>
-              </button>
-            `;
+            ? `<button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Cambiar foto" class="btn-foto-modelo w-14 h-14 rounded-2xl overflow-hidden border border-slate-200 hover:border-slate-950 shrink-0 relative group cursor-pointer bg-white"><img src="${escaparHtml(m.foto)}" alt="${escaparHtml(m.nombre)}" class="w-full h-full object-cover" /><span class="absolute inset-0 bg-slate-950/55 text-white text-[9px] font-extrabold opacity-0 group-hover:opacity-100 flex items-center justify-center transition">📷</span></button>`
+            : `<button type="button" data-mids="${encodeURIComponent(idsStr)}" data-mnom="${encodeURIComponent(m.nombre)}" title="Agregar foto opcional" class="btn-foto-modelo w-14 h-14 rounded-2xl border-2 border-dashed border-slate-300 hover:border-slate-950 hover:bg-slate-50 text-slate-400 hover:text-slate-900 flex flex-col items-center justify-center shrink-0 cursor-pointer transition"><span class="text-sm leading-none">📷</span><span class="text-[8px] font-extrabold uppercase mt-0.5">Foto</span></button>`;
 
           return `
             <div class="ve-card p-3.5 bg-white border border-slate-200/90 hover:border-slate-400 hover:shadow-md rounded-2xl transition flex flex-col justify-between gap-3">
@@ -3241,34 +3528,22 @@ export async function mount(root, state) {
                   <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-1.5 min-w-0">
                       ${m.marca && m.marca !== "GENÉRICO" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 truncate">${escaparHtml(m.marca)}</span>` : ""}
-                      <span class="text-[10px] font-bold text-slate-400 shrink-0">${tallasOrdenadas.length} tallas</span>
+                      <span class="text-[10px] font-bold text-slate-400 shrink-0">${subMeta}</span>
                     </div>
-                    <span class="font-mono-ve text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0 ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-500"}">
-                      ${m.stockTotal} pares
-                    </span>
+                    <span class="font-mono-ve text-[11px] font-extrabold px-2.5 py-0.5 rounded-full shrink-0 ${m.stockTotal > 0 ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-slate-100 text-slate-500"}">${m.stockTotal} ${undLbl}</span>
                   </div>
                   <div class="text-sm font-extrabold text-slate-950 leading-snug mt-1.5 line-clamp-2">${escaparHtml(m.nombre)}</div>
                 </button>
               </div>
-
               <button type="button" data-mkey="${encodeURIComponent(m.clave)}" class="btn-toggle-modelo-card w-full text-left cursor-pointer space-y-2">
                 <div class="grid grid-cols-3 gap-1.5 text-center">
-                  <div class="py-1.5 px-1 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
-                    <div class="text-[9px] font-extrabold uppercase text-emerald-700 leading-none">USDT</div>
-                    <div class="font-mono-ve text-xs font-extrabold text-emerald-950 mt-0.5">$${pUsdt.toFixed(2)}</div>
-                  </div>
-                  <div class="py-1.5 px-1 rounded-xl bg-sky-50/70 border border-sky-200/70">
-                    <div class="text-[9px] font-extrabold uppercase text-sky-700 leading-none">BCV</div>
-                    <div class="font-mono-ve text-xs font-extrabold text-sky-950 mt-0.5">$${pBcv.toFixed(2)}</div>
-                  </div>
-                  <div class="py-1.5 px-1 rounded-xl bg-violet-50/70 border border-violet-200/70">
-                    <div class="text-[9px] font-extrabold uppercase text-violet-700 leading-none">EUR</div>
-                    <div class="font-mono-ve text-xs font-extrabold text-violet-950 mt-0.5">€${pEur.toFixed(2)}</div>
-                  </div>
+                  <div class="py-1.5 px-1 rounded-xl bg-emerald-50/70 border border-emerald-200/70"><div class="text-[9px] font-extrabold uppercase text-emerald-700 leading-none">USDT</div><div class="font-mono-ve text-xs font-extrabold text-emerald-950 mt-0.5">$${pUsdt.toFixed(2)}</div></div>
+                  <div class="py-1.5 px-1 rounded-xl bg-sky-50/70 border border-sky-200/70"><div class="text-[9px] font-extrabold uppercase text-sky-700 leading-none">BCV</div><div class="font-mono-ve text-xs font-extrabold text-sky-950 mt-0.5">$${pBcv.toFixed(2)}</div></div>
+                  <div class="py-1.5 px-1 rounded-xl bg-violet-50/70 border border-violet-200/70"><div class="text-[9px] font-extrabold uppercase text-violet-700 leading-none">EUR</div><div class="font-mono-ve text-xs font-extrabold text-violet-950 mt-0.5">€${pEur.toFixed(2)}</div></div>
                 </div>
                 <div class="flex items-center justify-between text-[11px] font-extrabold text-slate-600 pt-0.5">
-                  <span class="text-slate-400 font-semibold">Toca para ver stock por talla</span>
-                  <span class="text-slate-900">Ver tallas →</span>
+                  <span class="text-slate-400 font-semibold">${tipoT === "ninguna" ? "Ver colores / editar" : "Ver stock por talla / editar"}</span>
+                  <span class="text-slate-900">Abrir →</span>
                 </div>
               </button>
             </div>
@@ -3279,44 +3554,11 @@ export async function mount(root, state) {
   }
 
   function filaProductoHTML(p) {
-    const costo = Number(p.costoUsd || 0);
-    const precioFijo = Number(p.precioVentaFijoUsd || 0);
-    const pMayor = (costo * fMayor).toFixed(2);
-    const pVentaDirecto = (precioFijo > 0 ? precioFijo : costo).toFixed(2);
-    const pDetal = (precioFijo > 0 ? precioFijo : costo * fDetal).toFixed(2);
-    const lblDetalTxt = precioFijo > 0 ? "Venta:" : "Detal:";
-    const esAlm = !usaDobleInventario || origen === "almacen";
-    const mostrarUbic = usaDobleInventario && esAlm;
-    const esSinStockPlanta = !esAlm && Boolean(p.plantaSinStock);
-    const stock = esAlm ? (p.stockAlmacen ?? 0) : (p.stockPlanta ?? 0);
-    const colorStock = stock > 0 ? (esAlm ? "text-emerald-700" : "text-sky-700") : "text-slate-400";
-    const ubic = normalizarUbicacion(p.ubicacion);
-    const estaSel = mostrarUbic && modoSeleccion && seleccionados.has(p.id);
-
-    const badgeCat = esModoCalzado && p.categoria && p.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(p.categoria)}</span>` : "";
-    const badgeTalla = p.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900">Talla: ${escaparHtml(p.talla)}</span>` : "";
-    const badgeColorProd = p.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : "";
-    const badgeColorPlanta = !esAlm && p.colorPlantaNombre ? `<span class="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700"><span class="w-2.5 h-2.5 rounded-full border border-slate-400 inline-block" style="background:${escaparHtml(p.colorPlantaHex || "#FFFFFF")}"></span>${escaparHtml(p.colorPlantaNombre)}</span>` : "";
-
-    const lblColStock = !usaDobleInventario ? "Pares" : (esAlm ? lblAlmTitulo : lblPlaTitulo);
-    const bloqueStock = esSinStockPlanta
-      ? `<div><div class="text-[9px] font-extrabold uppercase text-slate-400">${lblPlaTitulo}</div><div class="text-[11px] font-extrabold text-sky-700 whitespace-nowrap">Sin stock</div></div>`
-      : `<div><div class="text-[9px] font-extrabold uppercase text-slate-400">${lblColStock}</div><div class="font-mono-ve text-sm font-extrabold ${colorStock}">${stock}</div></div>`;
-
-    const bloquePrecios = esModoCalzado
-      ? `
-        <div class="pl-2 border-l border-slate-200">
-          <div class="text-[10px] font-bold text-indigo-800">Venta: <span class="font-mono-ve text-indigo-950 font-extrabold">$${pVentaDirecto}</span></div>
-          <div class="text-[10px] font-bold text-slate-400">Costo: <span class="font-mono-ve text-slate-700">$${costo.toFixed(2)}</span></div>
-        </div>
-      `
-      : `
-        <div class="pl-2 border-l border-slate-200">
-          <div class="text-[10px] font-bold ${precioFijo > 0 ? "text-indigo-800" : "text-slate-500"}">${lblDetalTxt} <span class="font-mono-ve ${precioFijo > 0 ? "text-indigo-950" : "text-slate-900"} font-extrabold">$${pDetal}</span></div>
-          <div class="text-[10px] font-bold text-slate-400">Mayor: <span class="font-mono-ve text-slate-700">$${pMayor}</span></div>
-        </div>
-      `;
-
+    const costo = Number(p.costoUsd || 0), precioFijo = Number(p.precioVentaFijoUsd || 0);
+    const pMayor = (costo * fMayor).toFixed(2), pVentaDirecto = (precioFijo > 0 ? precioFijo : costo).toFixed(2), pDetal = (precioFijo > 0 ? precioFijo : costo * fDetal).toFixed(2);
+    const esAlm = !usaDobleInventario || origen === "almacen", mostrarUbic = usaDobleInventario && esAlm;
+    const stock = esAlm ? (p.stockAlmacen ?? 0) : (p.stockPlanta ?? 0), ubic = normalizarUbicacion(p.ubicacion), estaSel = mostrarUbic && modoSeleccion && seleccionados.has(p.id);
+    const pausada = p.activoParaFactura === false;
     return `
       <div class="fila-prod-cat p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 ${estaSel ? "ring-2 ring-emerald-500 bg-emerald-50/50" : ""}">
         <div class="flex items-start gap-2.5 min-w-0 flex-1">
@@ -3324,20 +3566,20 @@ export async function mount(root, state) {
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-xs font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
-              ${badgeCat}
+              ${esModoCalzado && p.categoria && p.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(p.categoria)}</span>` : ""}
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escaparHtml(p.marca || "GENÉRICO")}</span>
-              ${badgeTalla}${badgeColorProd}
+              ${p.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900">${escaparHtml(p.talla)}</span>` : ""}
+              ${p.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-900">${escaparHtml(p.colorProducto)}</span>` : ""}
+              ${pausada ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Pausada</span>` : ""}
               ${usaDobleInventario && p.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(p.proveedor)}</span>` : ""}
-              ${!esModoCalzado ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">Costo: $${costo.toFixed(2)}</span>` : ""}
-              ${badgeColorPlanta}
-              ${mostrarUbic ? (ubic ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-400">Sin ubicación</span>`) : ""}
+              ${mostrarUbic && ubic ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">📍 ${escaparHtml(ubic)}</span>` : ""}
             </div>
             <div class="text-xs font-semibold text-slate-800 mt-0.5">${escaparHtml(p.descripcion || "")}</div>
           </div>
         </div>
         <div class="flex items-center gap-2.5 text-right">
-          ${bloqueStock}
-          ${bloquePrecios}
+          <div><div class="text-[9px] font-extrabold uppercase text-slate-400">Stock</div><div class="font-mono-ve text-sm font-extrabold ${stock > 0 ? "text-emerald-700" : "text-slate-400"}">${stock}</div></div>
+          <div class="pl-2 border-l border-slate-200">${esModoCalzado ? `<div class="text-[10px] font-bold text-indigo-800">Venta: <span class="font-mono-ve text-indigo-950 font-extrabold">$${pVentaDirecto}</span></div><div class="text-[10px] font-bold text-slate-400">Costo: <span class="font-mono-ve text-slate-700">$${costo.toFixed(2)}</span></div>` : `<div class="text-[10px] font-bold text-slate-500">Detal: <span class="font-mono-ve text-slate-900 font-extrabold">$${pDetal}</span></div><div class="text-[10px] font-bold text-slate-400">Mayor: <span class="font-mono-ve text-slate-700">$${pMayor}</span></div>`}</div>
           <button type="button" data-pid="${encodeURIComponent(p.id)}" title="Editar producto y stock" class="btn-edit-prod w-8 h-8 rounded-xl bg-white hover:bg-sky-900 hover:text-white border border-slate-300 text-slate-700 flex items-center justify-center text-xs font-extrabold cursor-pointer transition shrink-0">✎</button>
           ${mostrarUbic ? `<button type="button" data-pid="${encodeURIComponent(p.id)}" title="Mover a ubicación" class="btn-mover-prod w-8 h-8 rounded-xl bg-white hover:bg-slate-950 hover:text-white border border-slate-300 text-slate-800 flex items-center justify-center text-sm font-extrabold cursor-pointer transition shrink-0">➜</button>` : ""}
         </div>
@@ -3357,103 +3599,51 @@ export async function mount(root, state) {
     const totalUnidadesFilt = filtrados.reduce((acc, p) => acc + Math.max(0, Number((!usaDobleInventario || origen === "almacen") ? (p.stockAlmacen || 0) : (p.stockPlanta || 0))), 0);
     root.querySelector("#subResumenCat").textContent = !usaDobleInventario
       ? `${filtrados.length} variantes • ${totalUnidadesFilt} und en stock`
-      : (origen === "almacen"
-          ? `${filtrados.length} variantes en ${lblAlmTitulo} • ${obtenerUbicacionesUnicas().length} ubicación(es)`
-          : `${filtrados.length} variantes en ${lblPlaTitulo} • ${proveedores.length} proveedor(es)`);
+      : (origen === "almacen" ? `${filtrados.length} variantes en ${lblAlmTitulo}` : `${filtrados.length} variantes en ${lblPlaTitulo}`);
 
     if (!filtrados.length) {
-      const ubicSel = (usaDobleInventario && origen === "almacen") ? ubicFilterEl.value : "";
-      if (usaDobleInventario && origen === "almacen" && ubicSel && ubicSel !== "__SIN_UBIC__") {
-        contEl.innerHTML = `<div class="ve-card text-center py-10 space-y-2.5"><div class="text-xs text-slate-600 font-bold">No hay productos en <strong>📍 ${escaparHtml(ubicSel)}</strong>.</div><button type="button" data-ubic="${encodeURIComponent(ubicSel)}" class="btn-add-ubic-grupo px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">+ Añadir productos a ${escaparHtml(ubicSel)}</button></div>`;
-        return;
-      }
-      contEl.innerHTML = `<div class="ve-card text-center py-10 space-y-2.5"><div class="text-xs text-slate-500 font-bold">No hay productos registrados con estos filtros.</div>${(!usaDobleInventario || esModoCalzado) ? `<div class="flex flex-wrap items-center justify-center gap-2"><button type="button" id="btnVacioNuevoProd" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">+ Registrar producto</button><button type="button" id="btnVacioSubirExcel" class="px-4 py-2 rounded-xl bg-sky-900 text-white text-xs font-extrabold cursor-pointer">↑ Subir Excel</button></div>` : ""}</div>`;
+      contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 space-y-2.5"><div class="text-xs text-slate-500 font-bold">No hay productos registrados con estos filtros.</div><div class="flex flex-wrap items-center justify-center gap-2"><button type="button" id="btnVacioNuevoProd" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">+ Registrar producto</button><button type="button" id="btnVacioSubirExcel" class="px-4 py-2 rounded-xl bg-sky-900 text-white text-xs font-extrabold cursor-pointer">↑ Subir Excel</button></div></div>`;
       contEl.querySelector("#btnVacioNuevoProd")?.addEventListener("click", () => abrirModalProductoManual(null));
       contEl.querySelector("#btnVacioSubirExcel")?.addEventListener("click", () => btnAbrirExcel.click());
       return;
     }
 
     const esAlmacen = !usaDobleInventario || origen === "almacen";
-
-    if (esModoCalzado && !modoSeleccion) {
-      contEl.innerHTML = renderCuadriculaCalzado(filtrados, esAlmacen);
-      return;
-    }
+    if (esModoCalzado && !modoSeleccion) { contEl.innerHTML = renderCuadriculaCalzado(filtrados, esAlmacen); return; }
 
     const grupos = new Map();
     for (const p of filtrados) {
-      let clave = "";
-      if (!usaDobleInventario) {
-        clave = esModoCalzado
-          ? textoSeguro(p.descripcion || "SIN MODELO").toUpperCase()
-          : textoSeguro(p.categoria || "GENERAL").toUpperCase();
-      } else if (esAlmacen) {
-        clave = normalizarUbicacion(p.ubicacion) || (esModoCalzado ? textoSeguro(p.descripcion || "SIN UBICACIÓN").toUpperCase() : "SIN UBICACIÓN");
-      } else {
-        clave = textoSeguro(p.proveedor || "SIN PROVEEDOR").trim().toUpperCase() || "SIN PROVEEDOR";
-      }
+      const clave = !usaDobleInventario ? textoSeguro(p.categoria || "GENERAL").toUpperCase() : (esAlmacen ? (normalizarUbicacion(p.ubicacion) || "SIN UBICACIÓN") : (textoSeguro(p.proveedor || "SIN PROVEEDOR").toUpperCase()));
       if (!grupos.has(clave)) grupos.set(clave, []);
       grupos.get(clave).push(p);
     }
-
     const clavesOrdenadas = Array.from(grupos.keys()).sort((a, b) => (a === "SIN UBICACIÓN" ? 1 : b === "SIN UBICACIÓN" ? -1 : ordenarNatural(a, b)));
     const ubicSet = new Set(obtenerUbicacionesUnicas());
 
     contEl.innerHTML = clavesOrdenadas.map((clave) => {
       const items = grupos.get(clave);
       const esGrupoUbicReal = usaDobleInventario && esAlmacen && ubicSet.has(clave);
-      const tituloGrupo = !usaDobleInventario
-        ? (esModoCalzado ? `👟 ${escaparHtml(clave)}` : `📦 ${escaparHtml(clave)}`)
-        : (esAlmacen ? (esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : (esModoCalzado ? `👟 ${escaparHtml(clave)}` : escaparHtml(clave))) : `🏭 ${escaparHtml(clave)}`);
-      return `
-        <details class="ve-card p-3" open>
-          <summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
-            <span>${tituloGrupo}</span>
-            <div class="flex items-center gap-2">
-              ${esGrupoUbicReal ? `<button type="button" data-ubic="${encodeURIComponent(clave)}" class="btn-add-ubic-grupo px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold cursor-pointer">+ Añadir</button>` : ""}
-              <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px]">${items.length} ítems</span>
-            </div>
-          </summary>
-          <div class="mt-3 space-y-2">
-            ${items.slice(0, 120).map(filaProductoHTML).join("")}
-            ${items.length > 120 ? `<div class="text-[11px] text-center text-slate-400 font-bold">Mostrando 120 de ${items.length}. Usa el buscador para filtrar.</div>` : ""}
-          </div>
-        </details>
-      `;
+      return `<details class="ve-card p-3 bg-white" open><summary class="cursor-pointer flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900"><span>${esGrupoUbicReal ? `📍 ${escaparHtml(clave)}` : `📦 ${escaparHtml(clave)}`}</span><div class="flex items-center gap-2">${esGrupoUbicReal ? `<button type="button" data-ubic="${encodeURIComponent(clave)}" class="btn-add-ubic-grupo px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold cursor-pointer">+ Añadir</button>` : ""}<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px]">${items.length} ítems</span></div></summary><div class="mt-3 space-y-2">${items.slice(0, 120).map(filaProductoHTML).join("")}</div></details>`;
     }).join("");
   }
 
-  async function ejecutarGuardadoExcel({
-    file, provNombre, provId, itemsExcel, modoLista = "normal", noIncluyeStock = false,
-    usaColores = false, coloresDisponiblesSet = null, coloresEtiquetasObj = null, destinoStockExcel = "planta"
-  }) {
+  async function ejecutarGuardadoExcel({ file, provNombre, provId, itemsExcel, modoLista = "normal", noIncluyeStock = false, usaColores = false, coloresDisponiblesSet = null, coloresEtiquetasObj = null, destinoStockExcel = "planta" }) {
     if (guardandoExcel) return;
-
     const esDestinoAlmacen = !usaDobleInventario || destinoStockExcel === "almacen";
     const campoStock = esDestinoAlmacen ? "stockAlmacen" : "stockPlanta";
 
     const auth = await solicitarAutorizacionPin(state, {
-      modulo: "catalogo",
-      accion: `Carga Excel (${itemsExcel.length} variantes)`,
-      detalle: `Proveedor: ${provNombre} • Destino: ${esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo} • Archivo: ${textoSeguro(file?.name)}`,
-      permitirLote: true
+      modulo: "catalogo", accion: `Carga Excel (${itemsExcel.length} variantes)`,
+      detalle: `Proveedor: ${provNombre} • Archivo: ${textoSeguro(file?.name)}`, permitirLote: true
     });
     if (!auth.autorizado) return;
 
     guardandoExcel = true;
-    const progWrap = root.querySelector("#progExcelWrap");
-    const progBar = root.querySelector("#progExcelBar");
-    const progPct = root.querySelector("#progExcelPct");
-    const progTxt = root.querySelector("#progExcelTxt");
-    progWrap.classList.remove("hidden");
-    progBar.style.width = "0%";
-    progPct.textContent = "0%";
-    progTxt.textContent = `Preparando actualización...`;
+    const progWrap = root.querySelector("#progExcelWrap"), progBar = root.querySelector("#progExcelBar"), progPct = root.querySelector("#progExcelPct"), progTxt = root.querySelector("#progExcelTxt");
+    progWrap.classList.remove("hidden"); progBar.style.width = "0%"; progPct.textContent = "0%"; progTxt.textContent = "Preparando actualización...";
 
     try {
-      const productosDelProveedor = usaDobleInventario
-        ? productos.filter((p) => normalizarIdProveedor(p?.proveedor) === provId || p?.proveedorId === provId)
-        : productos;
+      const productosDelProveedor = usaDobleInventario ? productos.filter((p) => normalizarIdProveedor(p?.proveedor) === provId || p?.proveedorId === provId) : productos;
       const esCargaInicial = productosDelProveedor.length === 0;
       const fechaLocalHoy = obtenerFechaLocalIso();
 
@@ -3463,53 +3653,39 @@ export async function mount(root, state) {
       await setDoc(doc(refs.proveedores(), provId), provPayload, { merge: true });
 
       const indice = crearIndiceExistentes(productosDelProveedor);
-      const idsVistosEnExcel = new Set();
-      const operaciones = [], nuevos = [], llegaron = [], agotados = [], subieronPrecio = [], cambiosAud = [];
+      const idsVistosEnExcel = new Set(), operaciones = [], nuevos = [], llegaron = [], agotados = [], subieronPrecio = [], cambiosAud = [], coloresUsados = [];
       let crucesInteligentes = 0, totalDisponiblesColor = 0, totalOcultosColor = 0;
 
       for (const it of itemsExcel) {
+        if (it.colorProducto) coloresUsados.push(it.colorProducto);
         const match = indice.buscarCoincidencia(it, idsVistosEnExcel);
         const prev = match ? match.prod : null;
         const targetId = prev ? prev.id : it.id;
         idsVistosEnExcel.add(targetId);
         if (match && (match.metodo === "medidas_nombre" || match.metodo === "parecido_extremo")) crucesInteligentes++;
 
-        const prevCosto = Number(prev?.costoUsd || 0);
-        const nuevoCosto = Number(it.costoUsd || 0);
-        const prevPrecio = Number(prev?.precioVentaUsdt || prev?.precioVentaFijoUsd || prevCosto || 0);
-        const nuevoPrecio = Number(it.precioVentaUsdt || it.precioVentaFijoUsd || nuevoCosto || 0);
+        const prevCosto = Number(prev?.costoUsd || 0), nuevoCosto = Number(it.costoUsd || 0);
+        const prevPrecio = Number(prev?.precioVentaUsdt || prev?.precioVentaFijoUsd || prevCosto || 0), nuevoPrecio = Number(it.precioVentaUsdt || it.precioVentaFijoUsd || nuevoCosto || 0);
         const prevStockCampo = Number(prev?.[campoStock] || 0);
         const prevDisponible = esDestinoAlmacen ? Number(prev?.stockAlmacen || 0) > 0 : (Boolean(prev?.plantaSinStock) || Number(prev?.stockPlanta || 0) > 0);
         const etiqColor = usaColores ? (coloresEtiquetasObj?.[it.colorGrupo] || it.colorNombre || "") : "";
 
         let nuevoStock = 0, nuevoPlantaSinStock = false;
-        if (!esDestinoAlmacen && usaColores && coloresDisponiblesSet) {
-          const dispPorColor = coloresDisponiblesSet.has(it.colorGrupo);
-          nuevoPlantaSinStock = dispPorColor;
-          if (dispPorColor) totalDisponiblesColor++; else totalOcultosColor++;
-        } else if (!esDestinoAlmacen && noIncluyeStock) {
-          nuevoPlantaSinStock = true;
-        } else {
-          nuevoStock = it.stockPlanta;
-        }
+        if (!esDestinoAlmacen && usaColores && coloresDisponiblesSet) { nuevoPlantaSinStock = coloresDisponiblesSet.has(it.colorGrupo); if (nuevoPlantaSinStock) totalDisponiblesColor++; else totalOcultosColor++; }
+        else if (!esDestinoAlmacen && noIncluyeStock) nuevoPlantaSinStock = true;
+        else nuevoStock = it.stockPlanta;
 
         const nuevoDisponible = (!esDestinoAlmacen && nuevoPlantaSinStock) || nuevoStock > 0;
-        const labelVar = it.talla ? `${it.descripcion} (Talla ${it.talla})` : it.descripcion;
+        const labelVar = it.talla ? `${it.descripcion} (${it.talla})` : it.descripcion;
 
         if (!esCargaInicial) {
-          if (!prev) {
-            nuevos.push({ codigo: it.codigo, descripcion: labelVar, costoUsd: nuevoCosto, colorNombre: etiqColor, colorHex: usaColores ? it.colorHex : "" });
-          } else {
-            if (prevCosto > 0 && nuevoCosto > prevCosto + 0.009) {
-              subieronPrecio.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar || prev.descripcion, costoAnterior: prevCosto, costoNuevo: nuevoCosto, pctSubida: Number((((nuevoCosto - prevCosto) / prevCosto) * 100).toFixed(1)) });
-            }
-            if (Math.abs(prevPrecio - nuevoPrecio) > 0.009 && cambiosAud.length < 25) {
-              cambiosAud.push({ campo: `Precio ${it.codigo}`, antes: `$${prevPrecio.toFixed(2)}`, despues: `$${nuevoPrecio.toFixed(2)}` });
-            } else if (prevStockCampo !== nuevoStock && cambiosAud.length < 25) {
-              cambiosAud.push({ campo: `Stock ${it.codigo}`, antes: `${prevStockCampo} und`, despues: `${nuevoStock} und` });
-            }
-            if (!prevDisponible && nuevoDisponible) llegaron.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar || prev.descripcion, costoUsd: nuevoCosto, colorNombre: etiqColor, colorHex: usaColores ? it.colorHex : "" });
-            else if (prevDisponible && !nuevoDisponible) agotados.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar || prev.descripcion });
+          if (!prev) nuevos.push({ codigo: it.codigo, descripcion: labelVar, costoUsd: nuevoCosto });
+          else {
+            if (prevCosto > 0 && nuevoCosto > prevCosto + 0.009) subieronPrecio.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar, costoAnterior: prevCosto, costoNuevo: nuevoCosto, pctSubida: Number((((nuevoCosto - prevCosto) / prevCosto) * 100).toFixed(1)) });
+            if (Math.abs(prevPrecio - nuevoPrecio) > 0.009 && cambiosAud.length < 25) cambiosAud.push({ campo: `Precio ${it.codigo}`, antes: `$${prevPrecio.toFixed(2)}`, despues: `$${nuevoPrecio.toFixed(2)}` });
+            else if (prevStockCampo !== nuevoStock && cambiosAud.length < 25) cambiosAud.push({ campo: `Stock ${it.codigo}`, antes: `${prevStockCampo} und`, despues: `${nuevoStock} und` });
+            if (!prevDisponible && nuevoDisponible) llegaron.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar, costoUsd: nuevoCosto });
+            else if (prevDisponible && !nuevoDisponible) agotados.push({ codigo: prev.codigo || it.codigo, descripcion: labelVar });
           }
         }
         operaciones.push({ targetId, prev, it, nuevoStock, nuevoPlantaSinStock, etiqColor });
@@ -3519,31 +3695,18 @@ export async function mount(root, state) {
       if (!esCargaInicial) {
         for (const prev of productosDelProveedor) {
           const prevDisp = esDestinoAlmacen ? Number(prev.stockAlmacen || 0) > 0 : (Boolean(prev.plantaSinStock) || Number(prev.stockPlanta || 0) > 0);
-          if (!idsVistosEnExcel.has(prev.id) && prevDisp) {
-            faltantesEnExcel.push(prev);
-            agotados.push({ codigo: prev.codigo || prev.id, descripcion: prev.talla ? `${prev.descripcion} (Talla ${prev.talla})` : (prev.descripcion || "") });
-          }
+          if (!idsVistosEnExcel.has(prev.id) && prevDisp) { faltantesEnExcel.push(prev); agotados.push({ codigo: prev.codigo || prev.id, descripcion: prev.descripcion || "" }); }
         }
       }
 
-      subieronPrecio.sort((a, b) => b.pctSubida - a.pctSubida);
-      const colRef = refs.catalogo();
-      const totalOps = Math.max(1, operaciones.length + faltantesEnExcel.length);
+      const colRef = refs.catalogo(), totalOps = Math.max(1, operaciones.length + faltantesEnExcel.length);
       let hechas = 0;
-      const actualizarProgreso = () => {
-        const pct = Math.min(100, Math.round((hechas / totalOps) * 100));
-        progBar.style.width = `${pct}%`; progPct.textContent = `${pct}%`; progTxt.textContent = `Guardando ${hechas} de ${totalOps}...`;
-      };
-
       for (let i = 0; i < operaciones.length; i += 400) {
-        const slice = operaciones.slice(i, i + 400);
-        const batch = writeBatch(db);
+        const slice = operaciones.slice(i, i + 400), batch = writeBatch(db);
         for (const { targetId, prev, it, nuevoStock, nuevoPlantaSinStock, etiqColor } of slice) {
           const payload = {
-            codigo: it.sinCodigo && prev?.codigo ? prev.codigo : it.codigo,
-            descripcion: it.descripcion, categoria: it.categoria, marca: it.marca,
-            proveedor: provNombre, proveedorId: provId, costoUsd: it.costoUsd,
-            [campoStock]: nuevoStock, actualizadoEn: serverTimestamp()
+            codigo: it.sinCodigo && prev?.codigo ? prev.codigo : it.codigo, descripcion: it.descripcion, categoria: it.categoria, marca: it.marca,
+            proveedor: provNombre, proveedorId: provId, costoUsd: it.costoUsd, [campoStock]: nuevoStock, activoParaFactura: true, actualizadoEn: serverTimestamp()
           };
           if (it.talla) payload.talla = it.talla;
           if (it.colorProducto) payload.colorProducto = it.colorProducto;
@@ -3551,89 +3714,49 @@ export async function mount(root, state) {
           if (it.precioVentaUsdt > 0) payload.precioVentaUsdt = it.precioVentaUsdt;
           if (it.precioVentaBcvUsd > 0) payload.precioVentaBcvUsd = it.precioVentaBcvUsd;
           if (it.precioVentaEurBcv > 0) payload.precioVentaEurBcv = it.precioVentaEurBcv;
-
-          if (esDestinoAlmacen && nuevoStock > 0) {
-            const prevAlm = Number(prev?.stockAlmacen || 0);
-            const prevBase = Number(prev?.stockInicialCiclo || 0);
-            payload.stockInicialCiclo = nuevoStock > prevAlm ? nuevoStock : Math.max(prevBase, nuevoStock);
-          }
-
-          if (!esDestinoAlmacen) {
-            payload.plantaSinStock = nuevoPlantaSinStock;
-            payload.colorPlantaGrupo = usaColores ? it.colorGrupo : "";
-            payload.colorPlantaNombre = etiqColor;
-            payload.colorPlantaHex = usaColores ? it.colorHex : "";
-            if (!prev) { payload.stockAlmacen = 0; payload.contado = false; payload.ubicacion = ""; }
-          } else if (!prev) {
-            payload.stockPlanta = 0; payload.plantaSinStock = false; payload.contado = false; payload.ubicacion = "";
-          }
+          if (esDestinoAlmacen && nuevoStock > 0) payload.stockInicialCiclo = nuevoStock > Number(prev?.stockAlmacen || 0) ? nuevoStock : Math.max(Number(prev?.stockInicialCiclo || 0), nuevoStock);
+          if (!esDestinoAlmacen) { payload.plantaSinStock = nuevoPlantaSinStock; payload.colorPlantaGrupo = usaColores ? it.colorGrupo : ""; payload.colorPlantaNombre = etiqColor; payload.colorPlantaHex = usaColores ? it.colorHex : ""; if (!prev) { payload.stockAlmacen = 0; payload.contado = false; payload.ubicacion = ""; } }
+          else if (!prev) { payload.stockPlanta = 0; payload.plantaSinStock = false; payload.contado = false; payload.ubicacion = ""; }
           batch.set(doc(colRef, targetId), payload, { merge: true });
         }
         await batch.commit();
         hechas += slice.length;
-        actualizarProgreso();
+        const pct = Math.min(100, Math.round((hechas / totalOps) * 100));
+        progBar.style.width = `${pct}%`; progPct.textContent = `${pct}%`; progTxt.textContent = `Guardando ${hechas} de ${totalOps}...`;
       }
 
       for (let i = 0; i < faltantesEnExcel.length; i += 400) {
-        const slice = faltantesEnExcel.slice(i, i + 400);
         const batch = writeBatch(db);
-        for (const p of slice) {
-          const upd = { [campoStock]: 0, actualizadoEn: serverTimestamp() };
-          if (!esDestinoAlmacen) { upd.plantaSinStock = false; upd.colorPlantaGrupo = ""; upd.colorPlantaNombre = ""; upd.colorPlantaHex = ""; }
-          batch.set(doc(colRef, p.id), upd, { merge: true });
-        }
+        for (const p of faltantesEnExcel.slice(i, i + 400)) batch.set(doc(colRef, p.id), { [campoStock]: 0, actualizadoEn: serverTimestamp() }, { merge: true });
         await batch.commit();
-        hechas += slice.length;
-        actualizarProgreso();
       }
 
+      await recordarColoresEnEmpresa(coloresUsados);
+
       const reportePayload = {
-        archivo: textoSeguro(file?.name), proveedor: provNombre, proveedorId: provId, fechaIso: fechaLocalHoy,
-        actualizadoTs: Date.now(), origenActualizado: esDestinoAlmacen ? "almacen" : "planta", modoLista,
-        noIncluyeStock: Boolean(noIncluyeStock), usaColores: Boolean(usaColores),
-        totalDisponiblesColor, totalOcultosColor, esCargaInicial, totalCargados: itemsExcel.length,
-        crucesInteligentes, totalNuevos: nuevos.length, totalLlegaron: llegaron.length,
-        totalAgotados: agotados.length, totalSubieronPrecio: subieronPrecio.length,
-        nuevos: nuevos.slice(0, 250), llegaron: llegaron.slice(0, 250),
-        agotados: agotados.slice(0, 250), subieronPrecio: subieronPrecio.slice(0, 250),
-        actualizadoEn: serverTimestamp()
+        archivo: textoSeguro(file?.name), proveedor: provNombre, proveedorId: provId, fechaIso: fechaLocalHoy, actualizadoTs: Date.now(),
+        origenActualizado: esDestinoAlmacen ? "almacen" : "planta", modoLista, noIncluyeStock: Boolean(noIncluyeStock), usaColores: Boolean(usaColores),
+        totalDisponiblesColor, totalOcultosColor, esCargaInicial, totalCargados: itemsExcel.length, crucesInteligentes,
+        totalNuevos: nuevos.length, totalLlegaron: llegaron.length, totalAgotados: agotados.length, totalSubieronPrecio: subieronPrecio.length,
+        nuevos: nuevos.slice(0, 250), llegaron: llegaron.slice(0, 250), agotados: agotados.slice(0, 250), subieronPrecio: subieronPrecio.slice(0, 250), actualizadoEn: serverTimestamp()
       };
       await setDoc(doc(refs.historialNovedades(), `prov_${provId}`), reportePayload);
       reportesPorProv.set(provId, reportePayload);
-      provReporteActivo = provId;
-      seccionReporteActiva = null;
-      panelProv.classList.add("hidden");
-      progWrap.classList.add("hidden");
+      provReporteActivo = provId; seccionReporteActiva = null; panelProv.classList.add("hidden"); progWrap.classList.add("hidden");
 
       await registrarEventoAuditoria(state, {
-        modulo: "catalogo",
-        categoria: subieronPrecio.length > 0 ? "precios" : "inventario",
-        accion: esCargaInicial
-          ? `Carga inicial Excel (${itemsExcel.length} variantes)`
-          : `Actualización Excel (${provNombre})`,
+        modulo: "catalogo", categoria: subieronPrecio.length > 0 ? "precios" : "inventario",
+        accion: esCargaInicial ? `Carga inicial Excel (${itemsExcel.length} variantes)` : `Actualización Excel (${provNombre})`,
         resumen: `Archivo: ${textoSeguro(file?.name)} • Nuevos: ${nuevos.length} • Cambios precio: ${subieronPrecio.length} • Agotados: ${agotados.length}.`,
-        entidadId: provId,
-        entidadCodigo: provNombre,
-        entidadNombre: textoSeguro(file?.name),
-        cambios: cambiosAud,
-        loteId: `LOTE-XLS-${Date.now()}`,
-        loteTotal: itemsExcel.length,
-        firmante: auth.firmante
+        entidadId: provId, entidadCodigo: provNombre, entidadNombre: textoSeguro(file?.name),
+        cambios: cambiosAud, loteId: `LOTE-XLS-${Date.now()}`, loteTotal: itemsExcel.length, firmante: auth.firmante
       });
 
       const destinoNombre = esDestinoAlmacen ? lblAlmTitulo : lblPlaTitulo;
-      const detalleNuevosTxt = nuevos.length ? resumenItemsAlerta(nuevos, 5) : "";
-      alert(esCargaInicial
-        ? `¡Carga inicial en ${destinoNombre} lista!\n• ${itemsExcel.length} variantes registradas.`
-        : `¡${destinoNombre} actualizado!\n• Nuevos: ${nuevos.length}${detalleNuevosTxt}\n• Cambio de precio: ${subieronPrecio.length}\n• Disponibles de nuevo: ${llegaron.length}\n• Agotados: ${agotados.length}`);
-
+      alert(esCargaInicial ? `¡Carga inicial en ${destinoNombre} lista! (${itemsExcel.length} variantes).` : `¡${destinoNombre} actualizado!\n• Nuevos: ${nuevos.length}${resumenItemsAlerta(nuevos, 5)}\n• Cambio de precio: ${subieronPrecio.length}\n• Agotados: ${agotados.length}`);
       render();
-    } catch (err) {
-      progWrap.classList.add("hidden");
-      alert("Error actualizando Excel: " + err.message);
-    } finally {
-      guardandoExcel = false;
-    }
+    } catch (err) { progWrap.classList.add("hidden"); alert("Error actualizando Excel: " + err.message); }
+    finally { guardandoExcel = false; }
   }
 
   fileInput.addEventListener("change", async (e) => {
@@ -3646,41 +3769,28 @@ export async function mount(root, state) {
 
     const progWrap = root.querySelector("#progExcelWrap");
     progWrap.classList.remove("hidden");
-    root.querySelector("#progExcelBar").style.width = "15%";
-    root.querySelector("#progExcelPct").textContent = "15%";
-    root.querySelector("#progExcelTxt").textContent = `Leyendo datos de ${file.name}...`;
+    root.querySelector("#progExcelBar").style.width = "15%"; root.querySelector("#progExcelPct").textContent = "15%"; root.querySelector("#progExcelTxt").textContent = `Leyendo datos de ${file.name}...`;
 
     try {
       const XLSX = await cargarSheetJS();
       const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellStyles: true });
-
       const modelosFabrica = detectarYExtraerOrdenFabrica(XLSX, wb);
       if (modelosFabrica.length > 0) {
         progWrap.classList.add("hidden");
-        const modelosEnriquecidos = modelosFabrica.map((m) => {
-          const prefijo = `${m.codigoModelo}-T`;
-          const existente = productos.find((p) => textoSeguro(p.codigo).toUpperCase().startsWith(prefijo));
-          return {
-            ...m,
-            yaExiste: Boolean(existente),
-            marca: existente?.marca && existente.marca !== "GENÉRICO" ? existente.marca : "",
-            descripcion: existente?.descripcion || "",
-            colorProducto: existente?.colorProducto || "",
-            categoria: existente?.categoria || "ZAPATOS"
-          };
-        });
-        ordenFabricaDraft = { file, provNombre, provId, destinoStockExcel, modelos: modelosEnriquecidos };
-        renderModalOrdenFabrica();
-        modalOrdenFabrica.classList.remove("hidden");
-        return;
+        ordenFabricaDraft = {
+          file, provNombre, provId, destinoStockExcel,
+          modelos: modelosFabrica.map((m) => {
+            const existente = productos.find((p) => textoSeguro(p.codigo).toUpperCase().startsWith(`${m.codigoModelo}-T`));
+            return { ...m, yaExiste: Boolean(existente), marca: existente?.marca && existente.marca !== "GENÉRICO" ? existente.marca : "", descripcion: existente?.descripcion || "", colorProducto: existente?.colorProducto || "", categoria: existente?.categoria || "ZAPATOS" };
+          })
+        };
+        renderModalOrdenFabrica(); modalOrdenFabrica.classList.remove("hidden"); return;
       }
 
       const mapaExcel = new Map();
       for (const nombreHoja of (wb.SheetNames || [])) {
         if (/guia|instruccion|ayuda/i.test(textoSeguro(nombreHoja))) continue;
-        for (const it of extraerFilasDesdeHoja(XLSX, wb.Sheets?.[nombreHoja], provNombre, wb, esModoCalzado)) {
-          if (it && it.id) mapaExcel.set(it.id, it);
-        }
+        for (const it of extraerFilasDesdeHoja(XLSX, wb.Sheets?.[nombreHoja], provNombre, wb, esModoCalzado)) { if (it && it.id) mapaExcel.set(it.id, it); }
       }
       const itemsExcel = Array.from(mapaExcel.values());
       if (!itemsExcel.length) { progWrap.classList.add("hidden"); return alert("No se encontraron productos válidos en el Excel."); }
@@ -3692,30 +3802,19 @@ export async function mount(root, state) {
           if (!mapaColores.has(grp)) mapaColores.set(grp, { grupo: grp, nombre: it.colorNombre || "Sin color / Blanco", hex: it.colorHex || "#FFFFFF", cantidad: 0, ejemplo: `${it.codigo} - ${it.descripcion}` });
           mapaColores.get(grp).cantidad += 1;
         }
-        const resumenColores = Array.from(mapaColores.values()).sort((a, b) => (a.grupo === "SIN_COLOR" ? 1 : b.grupo === "SIN_COLOR" ? -1 : b.cantidad - a.cantidad));
         progWrap.classList.add("hidden");
-        abrirModalColoresExcel({ file, provNombre, provId, itemsExcel, resumenColores });
+        abrirModalColoresExcel({ file, provNombre, provId, itemsExcel, resumenColores: Array.from(mapaColores.values()) });
         return;
       }
 
-      const noIncluyeStock = usaDobleInventario && modoCargaExcel === "sin_stock" && destinoStockExcel === "planta";
-      const destinoNombre = destinoStockExcel === "almacen" ? lblAlmTitulo : lblPlaTitulo;
-      if (!confirm(`Se procesarán ${itemsExcel.length} variantes en ${destinoNombre}. ¿Continuar?`)) {
-        progWrap.classList.add("hidden");
-        return;
-      }
-      await ejecutarGuardadoExcel({ file, provNombre, provId, itemsExcel, modoLista: usaDobleInventario ? modoCargaExcel : "normal", noIncluyeStock, usaColores: false, destinoStockExcel });
-    } catch (err) {
-      progWrap.classList.add("hidden");
-      alert("Error leyendo Excel: " + (err?.message || "Formato inválido"));
-    }
+      if (!confirm(`Se procesarán ${itemsExcel.length} variantes en ${destinoStockExcel === "almacen" ? lblAlmTitulo : lblPlaTitulo}. ¿Continuar?`)) { progWrap.classList.add("hidden"); return; }
+      await ejecutarGuardadoExcel({ file, provNombre, provId, itemsExcel, modoLista: usaDobleInventario ? modoCargaExcel : "normal", noIncluyeStock: usaDobleInventario && modoCargaExcel === "sin_stock" && destinoStockExcel === "planta", usaColores: false, destinoStockExcel });
+    } catch (err) { progWrap.classList.add("hidden"); alert("Error leyendo Excel: " + (err?.message || "Formato inválido")); }
   });
 
   async function cargarCatalogo(forzar = false) {
     if (cargando) return;
-    cargando = true;
-    btnRecargar.disabled = true;
-    btnRecargar.textContent = "...";
+    cargando = true; btnRecargar.disabled = true; btnRecargar.textContent = "...";
     try {
       const [listaCat, snapNov, listaProv, snapEmp] = await Promise.all([
         typeof state.obtenerCatalogo === "function" ? state.obtenerCatalogo({ forzar }) : getDocs(refs.catalogo()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
@@ -3728,43 +3827,24 @@ export async function mount(root, state) {
       proveedores = Array.isArray(listaProv) ? listaProv : [];
       const empData = snapEmp?.data();
       if (empData) {
-        if (Array.isArray(empData.ubicacionesAlmacen)) {
-          ubicacionesGuardadas = empData.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean);
-          if (state.empresa) state.empresa.ubicacionesAlmacen = ubicacionesGuardadas;
-        }
-        if (empData.configFiltrosCatalogo) {
-          configFiltros = clonarConfigFiltros(empData.configFiltrosCatalogo);
-          if (state.empresa) state.empresa.configFiltrosCatalogo = configFiltros;
-        }
+        if (Array.isArray(empData.ubicacionesAlmacen)) { ubicacionesGuardadas = empData.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean); if (state.empresa) state.empresa.ubicacionesAlmacen = ubicacionesGuardadas; }
+        if (Array.isArray(empData.coloresCatalogo)) { coloresGuardados = empData.coloresCatalogo.map(normalizarNombreColor).filter(Boolean); if (state.empresa) state.empresa.coloresCatalogo = coloresGuardados; }
+        if (empData.configFiltrosCatalogo) { configFiltros = clonarConfigFiltros(empData.configFiltrosCatalogo); if (state.empresa) state.empresa.configFiltrosCatalogo = configFiltros; }
       }
       reportesPorProv = new Map();
-      snapNov.docs.forEach((d) => {
-        if (d.id.startsWith("prov_")) {
-          const data = d.data();
-          const pid = data.proveedorId || d.id.replace(/^prov_/, "");
-          reportesPorProv.set(pid, { ...data, proveedorId: pid });
-        }
-      });
-      poblarFiltros();
-      render();
+      snapNov.docs.forEach((d) => { if (d.id.startsWith("prov_")) { const data = d.data(); const pid = data.proveedorId || d.id.replace(/^prov_/, ""); reportesPorProv.set(pid, { ...data, proveedorId: pid }); } });
+      poblarFiltros(); render();
     } catch (err) {
       if (!root.isConnected) return;
-      contEl.innerHTML = `<div class="ve-card text-center py-10 space-y-3"><div class="text-xs font-extrabold text-rose-700">No se pudo cargar el inventario.</div><div class="text-[11px] text-slate-500">${escaparHtml(err?.message || "")}</div><button type="button" id="btnReintentarCat" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">↻ Reintentar</button></div>`;
+      contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 space-y-3"><div class="text-xs font-extrabold text-rose-700">No se pudo cargar el inventario.</div><div class="text-[11px] text-slate-500">${escaparHtml(err?.message || "")}</div><button type="button" id="btnReintentarCat" class="px-4 py-2 rounded-xl bg-slate-950 text-white text-xs font-extrabold cursor-pointer">↻ Reintentar</button></div>`;
       contEl.querySelector("#btnReintentarCat")?.addEventListener("click", () => cargarCatalogo(true));
-    } finally {
-      cargando = false;
-      if (root.isConnected) { btnRecargar.disabled = false; btnRecargar.textContent = "↻"; }
-    }
+    } finally { cargando = false; if (root.isConnected) { btnRecargar.disabled = false; btnRecargar.textContent = "↻"; } }
   }
 
   tabAlm?.addEventListener("click", () => { origen = "almacen"; render(); });
   tabPla?.addEventListener("click", () => { if (usaDobleInventario) { origen = "planta"; render(); } });
   busqEl.addEventListener("input", render);
-  provFilterEl.addEventListener("change", () => {
-    const pid = provFilterEl.value ? normalizarIdProveedor(provFilterEl.value) : "";
-    if (pid && reportesPorProv.has(pid)) { provReporteActivo = pid; seccionReporteActiva = null; }
-    render();
-  });
+  provFilterEl.addEventListener("change", () => { const pid = provFilterEl.value ? normalizarIdProveedor(provFilterEl.value) : ""; if (pid && reportesPorProv.has(pid)) { provReporteActivo = pid; seccionReporteActiva = null; } render(); });
   ubicFilterEl.addEventListener("change", render);
   soloStockEl.addEventListener("change", render);
   btnRecargar.addEventListener("click", () => cargarCatalogo(true));
@@ -3774,14 +3854,10 @@ export async function mount(root, state) {
         if (!root.isConnected) return;
         productos = state.live?.catalogo || productos;
         proveedores = state.live?.proveedores || proveedores;
-        if (Array.isArray(state.empresa?.ubicacionesAlmacen)) {
-          ubicacionesGuardadas = state.empresa.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean);
-        }
-        if (state.empresa?.configFiltrosCatalogo && !draftConfigFiltros) {
-          configFiltros = clonarConfigFiltros(state.empresa.configFiltrosCatalogo);
-        }
-        poblarFiltros();
-        render();
+        if (Array.isArray(state.empresa?.ubicacionesAlmacen)) ubicacionesGuardadas = state.empresa.ubicacionesAlmacen.map(normalizarUbicacion).filter(Boolean);
+        if (Array.isArray(state.empresa?.coloresCatalogo)) coloresGuardados = state.empresa.coloresCatalogo.map(normalizarNombreColor).filter(Boolean);
+        if (state.empresa?.configFiltrosCatalogo && !draftConfigFiltros) configFiltros = clonarConfigFiltros(state.empresa.configFiltrosCatalogo);
+        poblarFiltros(); render();
         if (modeloModalClave) renderModalDetalleModelo();
       })
     : null;
