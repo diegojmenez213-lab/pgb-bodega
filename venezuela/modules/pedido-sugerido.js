@@ -322,12 +322,19 @@ export async function mount(root, state) {
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5">
-            ${usaDobleInventario ? `
+            ${!usaDobleInventario ? `
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-extrabold uppercase text-slate-400">Marca:</span>
+                <select id="sugFiltroMarca" class="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-extrabold text-slate-800">
+                  <option value="">Todas</option>
+                </select>
+              </div>
+            ` : `
               <label class="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700 cursor-pointer">
                 <input id="sugSoloPlanta" type="checkbox" checked />
                 Solo disponibles en Planta
               </label>
-            ` : ""}
+            `}
             <div class="flex items-center gap-1.5">
               <span class="text-[10px] font-extrabold uppercase text-slate-400">Orden:</span>
               <select id="sugOrden" class="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-extrabold text-slate-800">
@@ -405,6 +412,7 @@ export async function mount(root, state) {
   };
 
   const provEl = root.querySelector("#sugFiltroProv");
+  const marcaEl = root.querySelector("#sugFiltroMarca");
   const cobEl = root.querySelector("#sugDiasCob");
   const colchonEl = root.querySelector("#sugColchonPct");
   const busqEl = root.querySelector("#sugBusq");
@@ -420,6 +428,28 @@ export async function mount(root, state) {
     presupuestoEl.addEventListener("input", () => {
       formatearTextoEnInputConComa(presupuestoEl);
     });
+  }
+
+  function poblarSelectorMarca() {
+    if (!root.isConnected || !marcaEl || usaDobleInventario) return;
+    const catSel = provEl.value;
+    const pool = catSel
+      ? catalogo.filter((p) => String(p.categoria || "").trim().toUpperCase() === catSel)
+      : catalogo;
+
+    const marcas = Array.from(
+      new Set(
+        pool
+          .map((p) => String(p.marca || "").trim().toUpperCase())
+          .filter((x) => x && x !== "GENÉRICO")
+      )
+    ).sort((a, b) => a.localeCompare(b, "es"));
+
+    const prevVal = marcaEl.value;
+    marcaEl.innerHTML =
+      `<option value="">Todas (${marcas.length})</option>` +
+      marcas.map((m) => `<option value="${escaparHtml(m)}">${escaparHtml(m)}</option>`).join("");
+    if (prevVal && marcas.includes(prevVal)) marcaEl.value = prevVal;
   }
 
   function poblarSelectorFiltro() {
@@ -441,6 +471,7 @@ export async function mount(root, state) {
       `<option value="">${lblTodos}</option>` +
       valores.map((v) => `<option value="${escaparHtml(v)}">${escaparHtml(v)}</option>`).join("");
     if (prevVal && valores.includes(prevVal)) provEl.value = prevVal;
+    poblarSelectorMarca();
   }
 
   function obtenerItemsActivosOrden() {
@@ -483,6 +514,7 @@ export async function mount(root, state) {
     const diasCob = Math.max(1, parseInt(cobEl.value, 10) || (usaDobleInventario ? 15 : 30));
     const colchonPct = Math.max(0, parseInt(colchonEl.value, 10) || 0);
     const filtroSel = provEl.value;
+    const marcaSel = !usaDobleInventario && marcaEl ? marcaEl.value : "";
     const q = normalizarTexto(busqEl.value);
     const terminos = q ? q.split(/\s+/).filter(Boolean) : [];
     const soloDispPlanta = usaDobleInventario ? Boolean(soloPlantaEl?.checked) : false;
@@ -578,6 +610,9 @@ export async function mount(root, state) {
           : String(p.categoria || "").trim().toUpperCase();
         if (valCampo !== filtroSel) continue;
       }
+      if (marcaSel && String(p.marca || "").trim().toUpperCase() !== marcaSel) {
+        continue;
+      }
       if (terminos.length) {
         const txt = normalizarTexto(
           `${p.codigo || ""} ${p.descripcion || ""} ${p.marca || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.categoria || ""} ${p.proveedor || ""}`
@@ -597,6 +632,13 @@ export async function mount(root, state) {
       };
 
       const stockAlmacen = Math.max(0, Number(p.stockAlmacen || 0));
+      const pausadaParaCompra = p.activoParaFactura === false;
+
+      // Si una talla/variante fue pausada y ya no tiene stock, no debe sugerirse ni estorbar
+      if (pausadaParaCompra && stockAlmacen <= 0) {
+        continue;
+      }
+
       const stockPlanta = Math.max(0, Number(p.stockPlanta || 0));
       const plantaSinStock = Boolean(p.plantaSinStock);
       const costoUsd = Math.max(0, Number(p.costoUsd || 0));
@@ -636,6 +678,7 @@ export async function mount(root, state) {
       const registroBase = {
         ...p,
         ...v,
+        pausadaParaCompra,
         claseAbc,
         ...motor,
         stockAlmacen,
@@ -659,7 +702,9 @@ export async function mount(root, state) {
           estancado.push({
             ...registroBase,
             pedirFinal: 0,
-            motivo: `Tienes ${stockAlmacen} und sin rotación en 90 días ($${formatearMilesComa(capitalCongeladoUsd)} inmovilizados). Evita recomprar; conviene activar oferta o combo.`
+            motivo: pausadaParaCompra
+              ? `Variante pausada con ${stockAlmacen} und sin rotación ($${formatearMilesComa(capitalCongeladoUsd)}). Liquidar hasta agotar.`
+              : `Tienes ${stockAlmacen} und sin rotación en 90 días ($${formatearMilesComa(capitalCongeladoUsd)} inmovilizados). Evita recomprar; conviene activar oferta o combo.`
           });
         } else {
           sin_movimiento.push({
@@ -670,6 +715,15 @@ export async function mount(root, state) {
               : `Agotado (0 stock) y sin ventas registradas en los últimos 90 días.`
           });
         }
+        continue;
+      }
+
+      if (pausadaParaCompra) {
+        mantener.push({
+          ...registroBase,
+          pedirFinal: 0,
+          motivo: `Variante pausada para nuevas compras (${stockAlmacen} und restantes en inventario para liquidar).`
+        });
         continue;
       }
 
@@ -957,12 +1011,14 @@ export async function mount(root, state) {
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="font-mono-ve text-xs font-extrabold text-slate-950">${escaparHtml(it.codigo || it.id)}</span>
                   ${esTabPedir ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${it.urgenciaCls}">${escaparHtml(it.urgenciaLabel)}</span>` : ""}
+                  ${it.pausadaParaCompra ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏸ Pausada</span>` : ""}
                   ${it.vendidos90d > 0 ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${it.tendenciaCls}">${escaparHtml(it.tendenciaLabel)}</span>` : ""}
                   ${badgeAbc}
                   ${it.talla ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-violet-100 text-violet-900">${escaparHtml(it.talla)}</span>` : ""}
                   ${it.colorProducto ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-pink-100 text-pink-900">${escaparHtml(it.colorProducto)}</span>` : ""}
                   ${usaDobleInventario && it.proveedor ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">${escaparHtml(it.proveedor)}</span>` : ""}
                   ${!usaDobleInventario && it.categoria && it.categoria !== "SIN CATEGORÍA" ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(it.categoria)}</span>` : ""}
+                  ${!usaDobleInventario && it.marca && it.marca !== "GENÉRICO" ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${escaparHtml(it.marca)}</span>` : ""}
                 </div>
 
                 <div class="text-xs sm:text-sm font-extrabold text-slate-900 leading-snug">${escaparHtml(it.descripcion || "")}</div>
@@ -1279,7 +1335,8 @@ export async function mount(root, state) {
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Pedido Sugerido");
 
-      const tag = (provEl.value || "TODOS").replace(/[^A-Z0-9]+/gi, "_");
+      const tagRaw = [provEl.value, marcaEl?.value].filter(Boolean).join("_") || "TODOS";
+      const tag = tagRaw.replace(/[^A-Z0-9]+/gi, "_");
       XLSX.writeFile(wb, `Pedido_Sugerido_${tag}_${obtenerFechaLocalIso()}.xlsx`);
     } catch (err) {
       alert("Error generando el Excel: " + err.message);
@@ -1287,6 +1344,13 @@ export async function mount(root, state) {
   });
 
   provEl.addEventListener("change", () => {
+    cantPedirManual.clear();
+    excluidosOrden.clear();
+    presupuestoAplicadoInfo = "";
+    poblarSelectorMarca();
+    recalcularYRenderizar();
+  });
+  marcaEl?.addEventListener("change", () => {
     cantPedirManual.clear();
     excluidosOrden.clear();
     presupuestoAplicadoInfo = "";
