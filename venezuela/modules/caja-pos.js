@@ -198,7 +198,7 @@ function getTasas(state) {
   };
 }
 
-function convertirSaldoAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
+function convertirDeudaExistenteAUsdt(saldo, monedaDeuda = "USDT", tasas = {}) {
   const val = Math.max(0, Number(saldo || 0));
   if (!monedaDeuda || monedaDeuda === "USDT") return redondear2(val);
   const tUsdt = Number(tasas.usdtActiva || 0);
@@ -473,6 +473,7 @@ export async function mount(root, state) {
                 </div>
               </div>
               <div id="txtResumenCreditoPos" class="text-[11px] font-mono-ve font-bold text-amber-900"></div>
+              <div id="avisoLimiteCreditoPos" class="hidden p-2 rounded-lg bg-rose-100 border border-rose-300 text-[11px] font-extrabold text-rose-900"></div>
             </div>
 
             <div class="p-3.5 rounded-2xl bg-slate-950 text-white space-y-2">
@@ -617,10 +618,43 @@ export async function mount(root, state) {
     const val = Math.max(0, Number(montoCanal || 0));
     if (val <= 0) return 0;
     if (esCanalEnBs()) return redondear2(val);
-    const tRef = tarifaVentaModo === "BCV"
+    const tRef = tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR"
       ? Number(tasas.bcvActiva || 0)
       : (tarifaVentaModo === "EUR" ? Number(tasas.eurActiva || 0) : Number(tasas.usdtActiva || 0));
     return tRef > 0 ? redondear2(val * tRef) : 0;
+  }
+
+  function convertirCanalAMonedaCredito(montoCanal, monCred = "USDT", tasas = {}) {
+    const val = Math.max(0, Number(montoCanal || 0));
+    if (val <= 0) return 0;
+
+    if (tarifaVentaModo === "USDT" && monCred === "USDT") return redondear2(val);
+    if ((tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR") && monCred === "USD_BCV") return redondear2(val);
+    if (tarifaVentaModo === "EUR" && monCred === "EUR_BCV") return redondear2(val);
+
+    const bsVal = convertirCanalABs(val, tasas);
+    const tDest = monCred === "USD_BCV"
+      ? Number(tasas.bcvActiva || 0)
+      : (monCred === "EUR_BCV" ? Number(tasas.eurActiva || 0) : Number(tasas.usdtActiva || 0));
+
+    if (bsVal > 0 && tDest > 0) {
+      return redondear2(bsVal / tDest);
+    }
+    return redondear2(val);
+  }
+
+  function calcularDeudaAbiertaClienteUsdt(docId, tasas) {
+    if (!docId || docId === "V-00000000") return 0;
+    const notasLive = Array.isArray(state.live?.notasEntrega) ? state.live.notasEntrega : [];
+    let total = 0;
+    for (const n of notasLive) {
+      if (n.anulada) continue;
+      const saldo = Number(n.saldoPendienteUsd ?? (n.esCredito ? n.totalUsd : 0) ?? 0);
+      if (saldo <= 0.01) continue;
+      if (normalizarDocumentoCliente(n.cliente?.documento) !== docId) continue;
+      total = redondear2(total + convertirDeudaExistenteAUsdt(saldo, n.monedaCredito || "USDT", tasas));
+    }
+    return total;
   }
 
   function actualizarEtiquetasCanalEnvio() {
@@ -776,10 +810,6 @@ export async function mount(root, state) {
     return convertirCanalAUsdBase(precioEfectivoItem(item), tasas);
   }
 
-  function costoUnitarioEnUsdBase(p) {
-    return redondear2(Number(p.costoUsd || 0));
-  }
-
   function stockDisponibleItem(p) {
     if (!usaDobleInventario) return Math.max(0, Number(p.stockAlmacen || 0));
     const stAlm = Math.max(0, Number(p.stockAlmacen || 0));
@@ -800,13 +830,13 @@ export async function mount(root, state) {
 
   function buscarClientePorDocONombre() {
     const docVal = normalizarDocumentoCliente(cliDocEl.value);
+    if (docVal && docVal !== "V-00000000") {
+      const porDoc = clientes.find((c) => normalizarDocumentoCliente(c.documento || c.id) === docVal);
+      if (porDoc) return porDoc;
+    }
     const nomVal = cliNomEl.value.trim().toLowerCase();
     if (nomVal) {
-      const porNom = clientes.find((c) => String(c.nombre || "").trim().toLowerCase() === nomVal);
-      if (porNom) return porNom;
-    }
-    if (docVal && docVal !== "V-00000000") {
-      return clientes.find((c) => normalizarDocumentoCliente(c.documento || c.id) === docVal) || null;
+      return clientes.find((c) => String(c.nombre || "").trim().toLowerCase() === nomVal) || null;
     }
     return null;
   }
@@ -1042,7 +1072,9 @@ export async function mount(root, state) {
     }
     root.querySelector("#posTotalPrincipal").textContent = fmtC(t.totalCanal);
 
-    const tasaRefBsActiva = tarifaVentaModo === "BCV" ? tasas.bcvActiva : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
+    const tasaRefBsActiva = tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR"
+      ? tasas.bcvActiva
+      : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
     const lineasEq = [];
     if (!esBs && monedasVisibles.includes("BS")) lineasEq.push(`Total en Bs.: ${tasaRefBsActiva > 0 ? fmtBs(t.totalBsEquiv) : "Sin tasa"}`);
     if (!esModoCalzado) {
@@ -1072,14 +1104,32 @@ export async function mount(root, state) {
 
     const restEl = root.querySelector("#posSaldoRestante");
     const vueltoEl = root.querySelector("#posVueltoInfo");
+    const avisoLimEl = root.querySelector("#avisoLimiteCreditoPos");
 
     if (esCredito) {
-      const saldoEnMonCred = convertirSaldoAUsdt(t.saldoPendienteCanal, monedaCredito, tasas);
+      const saldoEnMonCred = convertirCanalAMonedaCredito(t.saldoPendienteCanal, monedaCredito, tasas);
       const etqMon = monedaCredito === "EUR_BCV" ? "EUR BCV" : (monedaCredito === "USD_BCV" ? "USD BCV" : "USDT");
       restEl.textContent = `Saldo pendiente a crédito (${diasCredito}d): ${formatearMilesComa(saldoEnMonCred)} ${etqMon}`;
       root.querySelector("#txtResumenCreditoPos").textContent = `Abono inicial: ${fmtC(t.pagadoCanal)} • Pendiente: ${formatearMilesComa(saldoEnMonCred)} ${etqMon}`;
       vueltoEl.classList.add("hidden");
+
+      const cli = buscarClientePorDocONombre();
+      const limCred = Number(cli?.limiteCreditoUsd || 0);
+      if (avisoLimEl && cli && limCred > 0 && t.saldoPendienteCanal > 0.01) {
+        const deudaPrevUsdt = calcularDeudaAbiertaClienteUsdt(normalizarDocumentoCliente(cli.documento || cli.id), tasas);
+        const nuevaDeudaUsdt = convertirDeudaExistenteAUsdt(saldoEnMonCred, monedaCredito, tasas);
+        const totalProyectado = redondear2(deudaPrevUsdt + nuevaDeudaUsdt);
+        if (totalProyectado > limCred + 0.01) {
+          avisoLimEl.textContent = `⚠️ Excede tope de crédito ($${formatearMilesComa(limCred)}): deuda actual ~$${formatearMilesComa(deudaPrevUsdt)} + nueva ~$${formatearMilesComa(nuevaDeudaUsdt)} = $${formatearMilesComa(totalProyectado)}.`;
+          avisoLimEl.classList.remove("hidden");
+        } else {
+          avisoLimEl.classList.add("hidden");
+        }
+      } else {
+        avisoLimEl?.classList.add("hidden");
+      }
     } else {
+      avisoLimEl?.classList.add("hidden");
       const faltante = Math.max(0, redondear2(t.totalNetoCobrarCanal - t.pagadoCanal));
       restEl.textContent = faltante > 0.01 ? `Faltante por cobrar: ${fmtC(faltante)}` : "Cubierto al 100%";
       if (t.vueltoCanal > 0.01) {
@@ -1141,7 +1191,9 @@ export async function mount(root, state) {
     const sim = simCanalActual();
     const esBs = esCanalEnBs();
     const unitLbl = esBs ? "Bs." : sim;
-    const tasaRefBs = tarifaVentaModo === "BCV" ? tasas.bcvActiva : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
+    const tasaRefBs = tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR"
+      ? tasas.bcvActiva
+      : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
 
     const totalPorMetodo = new Map();
     for (const p of pagos) totalPorMetodo.set(p.metodo, (totalPorMetodo.get(p.metodo) || 0) + 1);
@@ -1263,7 +1315,9 @@ export async function mount(root, state) {
         if (detBox) {
           const tasasLive = getTasas(state);
           const metaP = obtenerMetaMetodo(pagos[idx].metodo);
-          const tRef = tarifaVentaModo === "BCV" ? tasasLive.bcvActiva : (tarifaVentaModo === "EUR" ? tasasLive.eurActiva : tasasLive.usdtActiva);
+          const tRef = tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR"
+            ? tasasLive.bcvActiva
+            : (tarifaVentaModo === "EUR" ? tasasLive.eurActiva : tasasLive.usdtActiva);
           if (metaP.requiereBs) {
             const bsCalc = esCanalEnBs() ? valNum : (tRef > 0 ? valNum * tRef : 0);
             const uEq = tasasLive.usdtActiva > 0 && bsCalc > 0 ? (bsCalc / tasasLive.usdtActiva) : 0;
@@ -1451,16 +1505,28 @@ export async function mount(root, state) {
     root.querySelector("#correlativoPreview").textContent = `Nota #${formatearCorrelativo(correlativoActual)}`;
   }
 
-  function validarTasasDisponiblesParaOperacion(tasas, pagosConstruidos = [], envioObj = null, vueltoBsRequerido = false) {
+  function validarTasasDisponiblesParaOperacion(tasas, pagosConstruidos = [], envioObj = null, vueltoBsRequerido = false, esCredito = false, saldoPendCanal = 0) {
+    const requiereConversionCred = esCredito && saldoPendCanal > 0.01 && !(
+      (tarifaVentaModo === "USDT" && monedaCredito === "USDT") ||
+      ((tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR") && monedaCredito === "USD_BCV") ||
+      (tarifaVentaModo === "EUR" && monedaCredito === "EUR_BCV")
+    );
+
     const requiereBs = vueltoBsRequerido || (!esModoCalzado && tarifaVentaModo === "BS") ||
       pagosConstruidos.some((p) => esMetodoBs(p.metodo) && (Number(p.montoBs || 0) > 0 || Number(p.montoCanal || 0) > 0)) ||
-      (esModoCalzado && envioObj && envioObj.modalidadPagoEnvio === "prepagado" && Number(envioObj.montoEnvioCanal || 0) > 0 && tarifaVentaModo === "BCV");
+      (esModoCalzado && envioObj && envioObj.modalidadPagoEnvio === "prepagado" && Number(envioObj.montoEnvioCanal || 0) > 0 && tarifaVentaModo === "BCV") ||
+      (requiereConversionCred && (monedaCredito === "USD_BCV" || tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR"));
     const requiereEur = (!esModoCalzado && tarifaVentaModo === "EUR") || (esModoCalzado && tarifaVentaModo === "EUR") ||
-      pagosConstruidos.some((p) => esMetodoEur(p.metodo) && (Number(p.montoEur || 0) > 0 || Number(p.montoCanal || 0) > 0));
+      pagosConstruidos.some((p) => esMetodoEur(p.metodo) && (Number(p.montoEur || 0) > 0 || Number(p.montoCanal || 0) > 0)) ||
+      (requiereConversionCred && (monedaCredito === "EUR_BCV" || tarifaVentaModo === "EUR"));
     const requiereUsdt = vueltoBsRequerido || (!esModoCalzado && tarifaVentaModo === "USDT") ||
-      pagosConstruidos.some((p) => (esMetodoBs(p.metodo) || esMetodoEur(p.metodo)) && (Number(p.montoBs || 0) > 0 || Number(p.montoCanal || 0) > 0));
+      pagosConstruidos.some((p) => (esMetodoBs(p.metodo) || esMetodoEur(p.metodo)) && (Number(p.montoBs || 0) > 0 || Number(p.montoCanal || 0) > 0)) ||
+      (requiereConversionCred && (monedaCredito === "USDT" || tarifaVentaModo === "USDT"));
+
     const tasaBsReferencia = tarifaVentaModo === "EUR" ? Number(tasas.eurActiva || 0) : (tarifaVentaModo === "USDT" ? Number(tasas.usdtActiva || 0) : Number(tasas.bcvActiva || 0));
-    if (requiereBs && tasaBsReferencia <= 0) return "La tasa en bolívares no está disponible (en 0). Pulsa ↻ Tasas antes de cobrar o dar vuelto en Bs.";
+    if (requiereBs && (tasaBsReferencia <= 0 || (requiereConversionCred && monedaCredito === "USD_BCV" && Number(tasas.bcvActiva || 0) <= 0))) {
+      return "La tasa en bolívares (BCV) no está disponible (en 0). Pulsa ↻ Tasas antes de continuar.";
+    }
     if (requiereEur && Number(tasas.eurActiva || 0) <= 0) return "La tasa EUR no está disponible (en 0). Pulsa ↻ Tasas antes de operar en EUR.";
     if (requiereUsdt && Number(tasas.usdtActiva || 0) <= 0) return "La tasa USDT no está disponible (en 0). Pulsa ↻ Tasas para valorar los cobros en USDT.";
     return "";
@@ -1559,7 +1625,7 @@ export async function mount(root, state) {
     }
 
     const hayVueltoEnBs = !esCredito && t.vueltoCanal > 0.01 && accionExcedente !== "Saldo a favor" && esMetodoBs(metodoVuelto);
-    const errTasa = validarTasasDisponiblesParaOperacion(tasas, pagosConstruidos, envioObj, hayVueltoEnBs);
+    const errTasa = validarTasasDisponiblesParaOperacion(tasas, pagosConstruidos, envioObj, hayVueltoEnBs, esCredito, t.saldoPendienteCanal);
     if (errTasa) return alert(errTasa);
 
     if (!esCredito && t.pagadoCanal + 0.009 < t.totalNetoCobrarCanal) {
@@ -1573,6 +1639,11 @@ export async function mount(root, state) {
     if (esCredito && t.saldoPendienteCanal > 0.01 && !esCliReal) return alert("Para emitir una venta a Crédito debes ingresar la Cédula o RIF del cliente.");
     if (!esCredito && t.vueltoCanal > 0.01 && accionExcedente === "Saldo a favor" && !esCliReal) return alert("Para dejar el excedente como Saldo a Favor debes ingresar la Cédula o RIF del cliente.");
 
+    const cliExistente = buscarClientePorDocONombre();
+    const saldoEnMonCredPreview = esCredito && t.saldoPendienteCanal > 0.01
+      ? convertirCanalAMonedaCredito(t.saldoPendienteCanal, monedaCredito, tasas)
+      : 0;
+
     const itemsPrecioMod = carrito.filter((it) => esPrecioModificadoItem(it));
     const requierePinPrecio = itemsPrecioMod.length > 0;
     const requierePinCredito = Boolean(esCredito);
@@ -1584,7 +1655,18 @@ export async function mount(root, state) {
         const ej = itemsPrecioMod.slice(0, 2).map((it) => `${it.prod.codigo || it.prod.descripcion}: ${fmtC(precioListaProducto(it.prod))} → ${fmtC(precioEfectivoItem(it))}`).join(" | ");
         motivosPin.push(`Precio modificado (${ej}${itemsPrecioMod.length > 2 ? ` +${itemsPrecioMod.length - 2}` : ""})`);
       }
-      if (requierePinCredito) motivosPin.push(`Crédito (${diasCredito}d • pendiente ${fmtC(t.saldoPendienteCanal)})`);
+      if (requierePinCredito) {
+        const etqMon = monedaCredito === "EUR_BCV" ? "EUR BCV" : (monedaCredito === "USD_BCV" ? "USD BCV" : "USDT");
+        motivosPin.push(`Crédito (${diasCredito}d • pendiente ${formatearMilesComa(saldoEnMonCredPreview)} ${etqMon})`);
+        const limCred = Number(cliExistente?.limiteCreditoUsd || 0);
+        if (limCred > 0 && saldoEnMonCredPreview > 0.01) {
+          const deudaPrev = calcularDeudaAbiertaClienteUsdt(cliDoc, tasas);
+          const deudaNueva = convertirDeudaExistenteAUsdt(saldoEnMonCredPreview, monedaCredito, tasas);
+          if (deudaPrev + deudaNueva > limCred + 0.01) {
+            motivosPin.push(`⚠️ Supera tope $${formatearMilesComa(limCred)} (total ~$${formatearMilesComa(deudaPrev + deudaNueva)})`);
+          }
+        }
+      }
       const auth = await solicitarAutorizacionPin(state, {
         modulo: "caja-pos",
         accion: requierePinPrecio && requierePinCredito ? "Autorizar Cambio de Precio y Crédito" : (requierePinPrecio ? "Autorizar Modificación de Precio" : "Autorizar Venta a Crédito"),
@@ -1595,8 +1677,9 @@ export async function mount(root, state) {
       firmanteAuth = auth.firmante;
     }
 
-    const cliExistente = buscarClientePorDocONombre();
     const clienteId = cliExistente?.id || (esCliReal ? cliDoc : `CLI-${Date.now()}`);
+    const modoSaldoFavorSobre = tarifaVentaModo === "EUR" ? "EUR" : (tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR" || tarifaVentaModo === "BS" ? "BCV" : "USDT");
+    const metodoSaldoFavorSobre = pagosConstruidos.slice().reverse().find((p) => !p.usandoSaldoFavor)?.metodo || "";
 
     btnEmitir.disabled = true;
     btnEmitir.textContent = "Emitiendo...";
@@ -1662,15 +1745,25 @@ export async function mount(root, state) {
         const diasCred = esCredito ? diasCredito : 0;
         const monCred = esCredito ? monedaCredito : "USDT";
         const saldoPendCanal = esCredito ? t.saldoPendienteCanal : 0;
-        const saldoPendEnMonCred = saldoPendCanal > 0.01 ? convertirSaldoAUsdt(saldoPendCanal, monCred, tasas) : 0;
+        const saldoPendEnMonCred = saldoPendCanal > 0.01 ? convertirCanalAMonedaCredito(saldoPendCanal, monCred, tasas) : 0;
 
         const notaId = `NE-${folioStr}`;
         const itemsGuardados = lecturas.map((l) => ({
-          prodId: l.item.prod.id, codigo: l.pData.codigo || l.item.prod.id, descripcion: l.pData.descripcion || "",
-          talla: l.pData.talla || "", colorProducto: l.pData.colorProducto || "", cantidad: l.item.cantidad,
-          precioListaCanal: precioListaProducto(l.item.prod), precioCanal: precioEfectivoItem(l.item),
-          precioUsd: precioEfectivoEnUsdBase(l.item, tasas), precioModificado: esPrecioModificadoItem(l.item),
-          costoUsd: costoUnitarioEnUsdBase(l.item.prod), origen: l.origenUsado
+          prodId: l.item.prod.id,
+          codigo: l.pData.codigo || l.item.prod.id,
+          descripcion: l.pData.descripcion || "",
+          categoria: l.pData.categoria || l.item.prod.categoria || "",
+          marca: l.pData.marca || l.item.prod.marca || "",
+          proveedor: l.pData.proveedor || l.item.prod.proveedor || "",
+          talla: l.pData.talla || "",
+          colorProducto: l.pData.colorProducto || "",
+          cantidad: l.item.cantidad,
+          precioListaCanal: precioListaProducto(l.item.prod),
+          precioCanal: precioEfectivoItem(l.item),
+          precioUsd: precioEfectivoEnUsdBase(l.item, tasas),
+          precioModificado: esPrecioModificadoItem(l.item),
+          costoUsd: redondear2(Number(l.pData.costoUsd ?? l.item.prod.costoUsd ?? 0)),
+          origen: l.origenUsado
         }));
 
         const costoTotalUsd = redondear2(itemsGuardados.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0));
@@ -1702,7 +1795,9 @@ export async function mount(root, state) {
           vueltoEntregadoCanal: redondear2(vueltoEntregadoCanal), vueltoEntregadoUsd: redondear2(vueltoEntregadoUsd), vueltoEntregadoBs: redondear2(vueltoEntregadoBs),
           metodoVuelto: vueltoEntregadoCanal > 0.01 ? metodoVuelto : "",
           sobrepagoCanal: redondear2(sobrepagoCanal), sobrepagoUsd: redondear2(sobrepagoUsd),
-          esCredito: Boolean(esCredito), diasCredito: diasCred, monedaCredito: monCred,
+          sobrepagoTasaModo: sobrepagoUsd > 0.01 ? modoSaldoFavorSobre : "",
+          sobrepagoMetodo: sobrepagoUsd > 0.01 ? metodoSaldoFavorSobre : "",
+          esCredito: Boolean(esCredito && saldoPendCanal > 0.01), diasCredito: diasCred, monedaCredito: monCred,
           saldoPendienteCanal: redondear2(saldoPendCanal), saldoPendienteUsd: redondear2(saldoPendEnMonCred),
           venceTs: esCredito && saldoPendCanal > 0.01 ? ahoraTs + Math.max(1, diasCred || 15) * 86400000 : null,
           abonos: [], envio: envioObj, anulada: false, tuvoPrecioModificado: requierePinPrecio,
@@ -1723,11 +1818,19 @@ export async function mount(root, state) {
               if (baseUsdt > 0) preciosCli[claveVar] = { codigo: it.codigo || "", talla: it.talla || "", colorProducto: it.colorProducto || "", precioUsdt: baseUsdt, precioUsd: baseUsdt, folio: folioStr, actualizadoTs: ahoraTs };
             }
           }
-          tx.set(cliRef, {
+          const payloadCli = {
             id: clienteId, documento: cliDoc, nombre: cliNombre, saldoAFavorUsd: saldoFavorFinal, saldoFavorUsd: saldoFavorFinal,
             ...(esModoCalzado && esCliReal && Object.keys(preciosCli).length ? { preciosPorVariante: preciosCli } : {}),
             ultimaCompraTs: ahoraTs, actualizadoEn: serverTimestamp()
-          }, { merge: true });
+          };
+          if (sobrepagoUsd > 0.01) {
+            payloadCli.saldoFavorTasaModo = modoSaldoFavorSobre;
+            payloadCli.saldoFavorMetodo = metodoSaldoFavorSobre;
+          } else if (saldoFavorFinal <= 0.01) {
+            payloadCli.saldoFavorTasaModo = "";
+            payloadCli.saldoFavorMetodo = "";
+          }
+          tx.set(cliRef, payloadCli, { merge: true });
         }
 
         tx.set(refs.empresaRef, { correlativos: { ...(empData?.correlativos || {}), notaEntrega: seqNum + 1 } }, { merge: true });
