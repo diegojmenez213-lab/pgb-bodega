@@ -423,52 +423,26 @@ export async function mount(root, state) {
 
         <div id="barraRangosFechaArchivo" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
           <span class="text-[10px] font-extrabold uppercase text-slate-400 mr-1">Rango:</span>
-          <button type="button" data-rango="hoy" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
-            Hoy
-          </button>
-          <button type="button" data-rango="ayer" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
-            Ayer
-          </button>
-          <button type="button" data-rango="7d" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
-            Últimos 7 días
-          </button>
-          <button type="button" data-rango="mes_actual" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
-            Este mes
-          </button>
-          <button type="button" data-rango="mes_anterior" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
-            Mes pasado
-          </button>
-          <button type="button" data-rango="todo" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
-            ☁️ Todo (+4m nube)
-          </button>
+          <button type="button" data-rango="hoy" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">Hoy</button>
+          <button type="button" data-rango="ayer" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">Ayer</button>
+          <button type="button" data-rango="7d" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">Últimos 7 días</button>
+          <button type="button" data-rango="mes_actual" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">Este mes</button>
+          <button type="button" data-rango="mes_anterior" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">Mes pasado</button>
+          <button type="button" data-rango="todo" class="btn-rango-rapido px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">☁️ Todo (+4m nube)</button>
           <span id="badgeEstadoNubeArchivo" class="hidden ml-auto text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-sky-100 text-sky-900">☁️ Historial completo cargado</span>
         </div>
 
         <div id="barraFiltrosRapidos" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-          <button type="button" data-frapido="todas" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">
-            Todo el rango
-          </button>
-          <button type="button" data-frapido="solo_abonos" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer">
-            💳 Solo Abonos
-          </button>
-          <button type="button" data-frapido="anuladas" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-rose-300 text-rose-800 cursor-pointer">
-            🚫 Anuladas
-          </button>
+          <button type="button" data-frapido="todas" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">Todo el rango</button>
+          <button type="button" data-frapido="solo_abonos" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer">💳 Solo Abonos</button>
+          <button type="button" data-frapido="anuladas" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-rose-300 text-rose-800 cursor-pointer">🚫 Anuladas</button>
           ${esCapturesActivos ? `
-            <button type="button" data-frapido="sin_capture" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-amber-300 text-amber-900 cursor-pointer">
-              🟡 Sin comprobante
-            </button>
-            <button type="button" data-frapido="con_capture" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-emerald-300 text-emerald-900 cursor-pointer">
-              🟢 Con comprobante
-            </button>
+            <button type="button" data-frapido="sin_capture" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-amber-300 text-amber-900 cursor-pointer">🟡 Sin comprobante</button>
+            <button type="button" data-frapido="con_capture" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-emerald-300 text-emerald-900 cursor-pointer">🟢 Con comprobante</button>
           ` : ""}
           ${esEnviosActivos ? `
-            <button type="button" data-frapido="con_envio" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">
-              🚚 Con Envío
-            </button>
-            <button type="button" data-frapido="sin_guia" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-indigo-300 text-indigo-900 cursor-pointer">
-              ⏳ Pendientes de Guía
-            </button>
+            <button type="button" data-frapido="con_envio" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-slate-300 text-slate-700 cursor-pointer">🚚 Con Envío</button>
+            <button type="button" data-frapido="sin_guia" class="btn-filtro-rapido px-3 py-1 rounded-full text-[11px] font-extrabold bg-white border border-indigo-300 text-indigo-900 cursor-pointer">⏳ Pendientes de Guía</button>
           ` : ""}
         </div>
 
@@ -480,11 +454,7 @@ export async function mount(root, state) {
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10px] font-extrabold uppercase text-slate-400 mr-0.5">Tipo:</span>
             <div id="chipsAudCategorias" class="flex flex-wrap items-center gap-1.5">
-              ${CATEGORIAS_AUDITORIA.map((c) => `
-                <button type="button" data-audcat="${c.id}" class="btn-aud-cat px-2.5 py-1 rounded-full text-[11px] font-extrabold ${c.id === "todas" ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700"} cursor-pointer">
-                  ${c.label}
-                </button>
-              `).join("")}
+              ${CATEGORIAS_AUDITORIA.map((c) => `<button type="button" data-audcat="${c.id}" class="btn-aud-cat px-2.5 py-1 rounded-full text-[11px] font-extrabold ${c.id === "todas" ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700"} cursor-pointer">${c.label}</button>`).join("")}
             </div>
           </div>
         </div>
@@ -496,9 +466,7 @@ export async function mount(root, state) {
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-900">Edición en Jornada Activa (Protegida por PIN)</div>
             <h2 id="titEditarNota" class="text-sm font-extrabold text-slate-950">Editando Nota #---</h2>
           </div>
-          <button id="btnCerrarEditarNota" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-extrabold cursor-pointer">
-            ✕ Cancelar
-          </button>
+          <button id="btnCerrarEditarNota" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-extrabold cursor-pointer">✕ Cancelar</button>
         </div>
 
         <div class="grid grid-cols-12 gap-2 p-2.5 rounded-xl bg-white border border-sky-200">
@@ -537,9 +505,7 @@ export async function mount(root, state) {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[11px] font-extrabold text-slate-700">Pagos / Abonos</span>
             <div class="flex items-center gap-2">
-              <button id="btnIgualarPagoEdit" type="button" class="px-2 py-1 rounded-lg bg-white border border-sky-300 text-[10px] font-extrabold text-sky-900 cursor-pointer">
-                Igualar pago al total
-              </button>
+              <button id="btnIgualarPagoEdit" type="button" class="px-2 py-1 rounded-lg bg-white border border-sky-300 text-[10px] font-extrabold text-sky-900 cursor-pointer">Igualar pago al total</button>
               <button id="btnAddPagoEdit" type="button" class="text-[11px] font-extrabold text-sky-900 hover:underline cursor-pointer">+ Agregar pago</button>
             </div>
           </div>
@@ -555,20 +521,14 @@ export async function mount(root, state) {
               <span id="editExcedenteUsd" class="font-mono-ve font-extrabold text-amber-900">$0</span>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              <button type="button" id="btnEditExcVuelto" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-sky-700 text-white cursor-pointer">
-                💵 Devolver vuelto (ajustar pago)
-              </button>
-              <button type="button" id="btnEditExcFavor" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer">
-                💾 Dejar Saldo a Favor
-              </button>
+              <button type="button" id="btnEditExcVuelto" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-sky-700 text-white cursor-pointer">💵 Devolver vuelto (ajustar pago)</button>
+              <button type="button" id="btnEditExcFavor" class="py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer">💾 Dejar Saldo a Favor</button>
             </div>
           </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-2">
-          <button id="btnGuardarEdicionNota" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">
-            🔐 Guardar Cambios en la Nota
-          </button>
+          <button id="btnGuardarEdicionNota" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer">🔐 Guardar Cambios en la Nota</button>
         </div>
       </div>
 
@@ -586,17 +546,11 @@ export async function mount(root, state) {
           </div>
           <button type="button" id="btnCerrarModalCambioDev" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
-
         <div class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
           <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-            <button type="button" id="btnModoCambioProd" class="py-2 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer">
-              ⇄ Cambio de Producto / Variante
-            </button>
-            <button type="button" id="btnModoDevolucionProd" class="py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer">
-              ↩ Devolución
-            </button>
+            <button type="button" id="btnModoCambioProd" class="py-2 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer">⇄ Cambio de Producto / Variante</button>
+            <button type="button" id="btnModoDevolucionProd" class="py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer">↩ Devolución</button>
           </div>
-
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
             <div class="sm:col-span-9">
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">1. Producto de la nota que devuelve el cliente</label>
@@ -607,7 +561,6 @@ export async function mount(root, state) {
               <input id="inpCantDevolver" type="number" min="1" value="1" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs font-mono-ve font-extrabold text-center" />
             </div>
           </div>
-
           <div id="bloqueProdReemplazo" class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div class="flex items-center justify-between gap-2">
               <label class="text-[10px] font-extrabold uppercase text-slate-600">2. Nuevo producto / variante que se lleva el cliente</label>
@@ -623,9 +576,7 @@ export async function mount(root, state) {
               </div>
             </div>
           </div>
-
           <div id="resumenDiferenciaCambio" class="p-3 rounded-xl bg-slate-950 text-white space-y-1"></div>
-
           <div id="bloqueCobroDiferencia" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2">
             <div class="text-[11px] font-extrabold text-emerald-950">Diferencia a pagar hoy (ingresa a la jornada actual)</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -642,7 +593,6 @@ export async function mount(root, state) {
             </div>
             <div id="txtInfoDiffCobro" class="text-[11px] font-mono-ve font-bold text-emerald-900"></div>
           </div>
-
           <div id="bloqueReembolsoCambio" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
             <div class="text-[11px] font-extrabold text-amber-950">¿Cómo resuelves el monto a favor del cliente?</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -662,19 +612,13 @@ export async function mount(root, state) {
             </div>
             <div id="txtInfoReembolso" class="text-[11px] font-semibold text-amber-950"></div>
           </div>
-
           <div>
             <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Motivo / Nota interna</label>
             <input id="inpMotivoCambioDev" type="text" placeholder="Ej: Cambio de variante o devolución por defecto" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
           </div>
-
           <div class="flex justify-end gap-2 pt-2 border-t border-slate-200">
-            <button type="button" id="btnCancelarCambioDev" class="px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer">
-              Cancelar
-            </button>
-            <button type="button" id="btnConfirmarCambioDev" class="px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-extrabold cursor-pointer">
-              🔐 Confirmar Operación
-            </button>
+            <button type="button" id="btnCancelarCambioDev" class="px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer">Cancelar</button>
+            <button type="button" id="btnConfirmarCambioDev" class="px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-extrabold cursor-pointer">🔐 Confirmar Operación</button>
           </div>
         </div>
       </div>
@@ -705,7 +649,6 @@ export async function mount(root, state) {
           </div>
           <button type="button" id="btnCerrarModalEnvio" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
-
         <form id="formGestionEnvio" class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
           <div class="grid grid-cols-2 gap-2">
             <div>
@@ -723,34 +666,20 @@ export async function mount(root, state) {
                   <span class="text-[10px] text-slate-500">▾</span>
                 </button>
                 <div id="menuModalEnvAgencia" class="hidden absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-30 overflow-hidden divide-y divide-slate-100">
-                  ${AGENCIAS_ENVIO.map((ag) => `
-                    <button type="button" data-envag="${ag}" class="btn-pick-modal-envag w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-indigo-50 cursor-pointer">${ag}</button>
-                  `).join("")}
+                  ${AGENCIAS_ENVIO.map((ag) => `<button type="button" data-envag="${ag}" class="btn-pick-modal-envag w-full text-left px-3 py-2 text-xs font-extrabold text-slate-800 hover:bg-indigo-50 cursor-pointer">${ag}</button>`).join("")}
                 </div>
               </div>
             </div>
           </div>
-
           <div>
             <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Estado / Ciudad / Oficina o Zona *</label>
             <input id="envDestino" type="text" required placeholder="Ej: Valencia, Carabobo - Oficina MRW El Viñedo" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 font-bold" />
           </div>
-
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Quien Recibe *</label>
-              <input id="envDestinatario" type="text" required placeholder="Nombre completo" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold" />
-            </div>
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cédula / RIF</label>
-              <input id="envCedula" type="text" placeholder="V-12345678" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold uppercase" />
-            </div>
-            <div>
-              <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Teléfono</label>
-              <input id="envTelefono" type="text" placeholder="0414-0000000" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold" />
-            </div>
+            <div><label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Quien Recibe *</label><input id="envDestinatario" type="text" required placeholder="Nombre completo" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold" /></div>
+            <div><label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Cédula / RIF</label><input id="envCedula" type="text" placeholder="V-12345678" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold uppercase" /></div>
+            <div><label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Teléfono</label><input id="envTelefono" type="text" placeholder="0414-0000000" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 font-bold" /></div>
           </div>
-
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label class="text-[10px] font-extrabold uppercase text-slate-500 block mb-1">Modalidad Flete</label>
@@ -769,29 +698,18 @@ export async function mount(root, state) {
               </div>
             </div>
           </div>
-
           <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1.5">
             <label class="text-[10px] font-extrabold uppercase text-indigo-950 block">N° de Guía / Tracking</label>
             <input id="envGuia" type="text" placeholder="Ej: 080012345678" class="w-full bg-white border border-indigo-300 rounded-xl px-3 py-2 font-mono-ve text-sm font-extrabold uppercase tracking-wider" />
-            <p class="text-[10px] text-indigo-800 font-semibold">Al guardar un número de guía, el estado pasa automáticamente a "Enviado" si estaba pendiente.</p>
           </div>
-
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <button type="button" id="btnGenerarPdfEntrega" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold cursor-pointer">
-                📄 Generar PDF Entrega
-              </button>
-              <button type="button" id="btnCopiarDatosEnvio" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold cursor-pointer">
-                📋 Copiar
-              </button>
+              <button type="button" id="btnGenerarPdfEntrega" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold cursor-pointer">📄 Generar PDF Entrega</button>
+              <button type="button" id="btnCopiarDatosEnvio" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold cursor-pointer">📋 Copiar</button>
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" id="btnCancelarModalEnvio" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer">
-                Cerrar
-              </button>
-              <button id="btnGuardarEnvio" type="submit" class="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold cursor-pointer">
-                ✓ Guardar
-              </button>
+              <button type="button" id="btnCancelarModalEnvio" class="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer">Cerrar</button>
+              <button id="btnGuardarEnvio" type="submit" class="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold cursor-pointer">✓ Guardar</button>
             </div>
           </div>
         </form>
@@ -807,16 +725,12 @@ export async function mount(root, state) {
           </div>
           <button type="button" id="btnCerrarModalCaptures" class="text-xs font-bold text-slate-500 px-2 py-1 cursor-pointer shrink-0">✕</button>
         </div>
-
         <div class="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
           <div id="listaPagosCaptures" class="space-y-2"></div>
-
           <div id="visorArchivoCapture" class="hidden p-3 rounded-2xl bg-slate-100 border border-slate-300 space-y-2">
             <div class="flex items-center justify-between gap-2">
               <span id="lblVisorCaptureNombre" class="text-[11px] font-extrabold text-slate-800 truncate">Comprobante</span>
-              <a id="btnDescargarCapture" href="#" download="comprobante" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">
-                ⬇ Descargar
-              </a>
+              <a id="btnDescargarCapture" href="#" download="comprobante" class="px-2.5 py-1 rounded-lg bg-slate-950 text-white text-[10px] font-extrabold">⬇ Descargar</a>
             </div>
             <div id="contVisorCaptureMedia" class="flex items-center justify-center"></div>
           </div>
@@ -838,6 +752,7 @@ export async function mount(root, state) {
     </div>
   `;
 
+// === FIN PARTE 1 DE 2 — PEGA LA PARTE 2 JUSTO DEBAJO ===
   const hoyLocalIso = obtenerFechaLocalIso();
   let tabActual = "ventas";
   let filtroRapido = "todas";
@@ -1121,15 +1036,11 @@ export async function mount(root, state) {
       if (ext === "desde") {
         rangoDesdeIso = iso;
         if (!rangoHastaIso) rangoHastaIso = obtenerFechaLocalIso();
-        if (rangoDesdeIso && rangoHastaIso && rangoDesdeIso > rangoHastaIso) {
-          rangoHastaIso = rangoDesdeIso;
-        }
+        if (rangoDesdeIso && rangoHastaIso && rangoDesdeIso > rangoHastaIso) rangoHastaIso = rangoDesdeIso;
         popoverDesde.classList.add("hidden");
       } else {
         rangoHastaIso = iso;
-        if (rangoDesdeIso && rangoHastaIso && rangoHastaIso < rangoDesdeIso) {
-          rangoDesdeIso = rangoHastaIso;
-        }
+        if (rangoDesdeIso && rangoHastaIso && rangoHastaIso < rangoDesdeIso) rangoDesdeIso = rangoHastaIso;
         popoverHasta.classList.add("hidden");
       }
       actualizarEtiquetasRangoUI();
@@ -1146,30 +1057,16 @@ export async function mount(root, state) {
       const tipo = btn.dataset.rango;
       const hoy = obtenerFechaLocalIso();
       rangoRapidoActivo = tipo || "";
-      if (tipo === "hoy") {
-        rangoDesdeIso = hoy;
-        rangoHastaIso = hoy;
-      } else if (tipo === "ayer") {
-        const ayer = desplazarFechaIso(hoy, -1);
-        rangoDesdeIso = ayer;
-        rangoHastaIso = ayer;
-      } else if (tipo === "7d") {
-        rangoDesdeIso = desplazarFechaIso(hoy, -6);
-        rangoHastaIso = hoy;
-      } else if (tipo === "mes_actual") {
-        const r = rangoMesCompleto(hoy.slice(0, 7));
-        rangoDesdeIso = r?.desde || hoy;
-        rangoHastaIso = hoy;
-      } else if (tipo === "mes_anterior") {
+      if (tipo === "hoy") { rangoDesdeIso = hoy; rangoHastaIso = hoy; }
+      else if (tipo === "ayer") { const ayer = desplazarFechaIso(hoy, -1); rangoDesdeIso = ayer; rangoHastaIso = ayer; }
+      else if (tipo === "7d") { rangoDesdeIso = desplazarFechaIso(hoy, -6); rangoHastaIso = hoy; }
+      else if (tipo === "mes_actual") { const r = rangoMesCompleto(hoy.slice(0, 7)); rangoDesdeIso = r?.desde || hoy; rangoHastaIso = hoy; }
+      else if (tipo === "mes_anterior") {
         const [y, m] = hoy.slice(0, 7).split("-").map(Number);
         const prevYm = new Date(Date.UTC(y, (m || 1) - 2, 1)).toISOString().slice(0, 7);
         const r = rangoMesCompleto(prevYm);
-        rangoDesdeIso = r?.desde || "";
-        rangoHastaIso = r?.hasta || "";
-      } else if (tipo === "todo") {
-        rangoDesdeIso = "";
-        rangoHastaIso = "";
-      }
+        rangoDesdeIso = r?.desde || ""; rangoHastaIso = r?.hasta || "";
+      } else if (tipo === "todo") { rangoDesdeIso = ""; rangoHastaIso = ""; }
       popoverDesde.classList.add("hidden");
       popoverHasta.classList.add("hidden");
       actualizarEtiquetasRangoUI();
@@ -1180,13 +1077,9 @@ export async function mount(root, state) {
 
   root.querySelector("#btnTodoRangoArchivo").addEventListener("click", async () => {
     rangoRapidoActivo = "todo";
-    rangoDesdeIso = "";
-    rangoHastaIso = "";
-    busqEl.value = "";
-    popoverDesde.classList.add("hidden");
-    popoverHasta.classList.add("hidden");
-    actualizarEtiquetasRangoUI();
-    render();
+    rangoDesdeIso = ""; rangoHastaIso = ""; busqEl.value = "";
+    popoverDesde.classList.add("hidden"); popoverHasta.classList.add("hidden");
+    actualizarEtiquetasRangoUI(); render();
     await asegurarHistoricoSiNecesario({ forzarTodo: true });
   });
 
@@ -1242,32 +1135,18 @@ export async function mount(root, state) {
   }
 
   function renderListaReemplazos() {
-    if (!notaCambioActiva || modoCambioDev !== "cambio") {
-      listaReempEl.innerHTML = "";
-      return;
-    }
+    if (!notaCambioActiva || modoCambioDev !== "cambio") { listaReempEl.innerHTML = ""; return; }
     const selInfo = obtenerItemDevueltoActual();
     const pidActual = selInfo?.it?.prodId || selInfo?.it?.id || "";
     const q = normalizarTextoComparacion(busqReempEl.value);
     const terminos = q ? q.split(/\s+/).filter(Boolean) : [];
     const modeloOrig = normalizarTextoComparacion(selInfo?.it?.descripcion || "");
 
-    const candidatos = catalogo
-      .filter((p) => {
-        if (p.id === pidActual) return false;
-        if (Number(p.stockAlmacen || 0) <= 0) return false;
-        if (!terminos.length) {
-          if (modeloOrig) {
-            return normalizarTextoComparacion(p.descripcion || "").includes(modeloOrig);
-          }
-          return true;
-        }
-        return coincideBusqueda(
-          `${p.codigo || ""} ${p.descripcion || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.marca || ""}`,
-          terminos
-        );
-      })
-      .slice(0, 15);
+    const candidatos = catalogo.filter((p) => {
+      if (p.id === pidActual || Number(p.stockAlmacen || 0) <= 0) return false;
+      if (!terminos.length) return modeloOrig ? normalizarTextoComparacion(p.descripcion || "").includes(modeloOrig) : true;
+      return coincideBusqueda(`${p.codigo || ""} ${p.descripcion || ""} ${p.talla || ""} ${p.colorProducto || ""} ${p.marca || ""}`, terminos);
+    }).slice(0, 15);
 
     if (!candidatos.length) {
       listaReempEl.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-2">${q ? "Sin productos disponibles con esa búsqueda." : "Escribe arriba para buscar otro modelo o variante con stock."}</div>`;
@@ -1279,9 +1158,7 @@ export async function mount(root, state) {
       const pSug = precioSugeridoReemplazo(p, notaCambioActiva);
       const activo = prodReemplazoSel?.id === p.id;
       return `
-        <button type="button" data-reempid="${encodeURIComponent(p.id)}" class="btn-pick-reemp w-full text-left p-2 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
-          activo ? "bg-emerald-50 border-emerald-400" : "bg-white border-slate-200 hover:bg-slate-50"
-        }">
+        <button type="button" data-reempid="${encodeURIComponent(p.id)}" class="btn-pick-reemp w-full text-left p-2 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${activo ? "bg-emerald-50 border-emerald-400" : "bg-white border-slate-200 hover:bg-slate-50"}">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono-ve text-[11px] font-extrabold text-slate-900">${escaparHtml(p.codigo || p.id)}</span>
@@ -1313,9 +1190,7 @@ export async function mount(root, state) {
 
     if (!selInfo || selInfo.disp <= 0) {
       resBox.innerHTML = `<div class="text-xs font-bold text-amber-300">Este producto ya fue cambiado/devuelto en su totalidad.</div>`;
-      bloqueCobro.classList.add("hidden");
-      bloqueReemb.classList.add("hidden");
-      btnOk.disabled = true;
+      bloqueCobro.classList.add("hidden"); bloqueReemb.classList.add("hidden"); btnOk.disabled = true;
       return;
     }
 
@@ -1329,25 +1204,14 @@ export async function mount(root, state) {
     if (modoCambioDev === "cambio") {
       if (!prodReemplazoSel) {
         boxReempSelEl.classList.add("hidden");
-        resBox.innerHTML = `
-          <div class="flex justify-between text-[11px] text-slate-300">
-            <span>Devuelve (${cant} und):</span>
-            <span class="font-mono-ve font-bold">${sim}${formatearMilesComa(valorDevuelto)}</span>
-          </div>
-          <div class="text-[11px] font-bold text-amber-300">Selecciona arriba el nuevo producto o variante de reemplazo.</div>
-        `;
-        bloqueCobro.classList.add("hidden");
-        bloqueReemb.classList.add("hidden");
-        btnOk.disabled = true;
+        resBox.innerHTML = `<div class="flex justify-between text-[11px] text-slate-300"><span>Devuelve (${cant} und):</span><span class="font-mono-ve font-bold">${sim}${formatearMilesComa(valorDevuelto)}</span></div><div class="text-[11px] font-bold text-amber-300">Selecciona arriba el nuevo producto o variante de reemplazo.</div>`;
+        bloqueCobro.classList.add("hidden"); bloqueReemb.classList.add("hidden"); btnOk.disabled = true;
         return;
       }
-
       boxReempSelEl.classList.remove("hidden");
       const varTxt = [prodReemplazoSel.talla || "", prodReemplazoSel.colorProducto || ""].filter(Boolean).join(" • ");
-      root.querySelector("#txtProdReemplazoSel").textContent =
-        `${prodReemplazoSel.codigo || prodReemplazoSel.id} — ${prodReemplazoSel.descripcion || ""}${varTxt ? ` (${varTxt})` : ""}`;
-
-      const precioNuevoUnit = Math.max(0, parsearNumeroConComa(inpPrecioReemplazo.value));
+      root.querySelector("#txtProdReemplazoSel").textContent = `${prodReemplazoSel.codigo || prodReemplazoSel.id} — ${prodReemplazoSel.descripcion || ""}${varTxt ? ` (${varTxt})` : ""}`;
+      const precioNuevoUnit = Math.max(0, parsearNumeroConComa(inpPrecioReempEl.value));
       valorNuevo = redondear2(cant * precioNuevoUnit);
       diff = redondear2(valorNuevo - valorDevuelto);
     }
@@ -1355,144 +1219,64 @@ export async function mount(root, state) {
     btnOk.disabled = false;
 
     if (Math.abs(diff) <= 0.01) {
-      resBox.innerHTML = `
-        <div class="flex justify-between text-[11px] text-slate-300"><span>Devuelve (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorDevuelto)}</span></div>
-        <div class="flex justify-between text-[11px] text-slate-300"><span>Lleva (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorNuevo)}</span></div>
-        <div class="pt-1 border-t border-white/15 flex justify-between text-xs font-extrabold text-emerald-400">
-          <span>Cambio parejo (sin diferencia):</span><span>${sim}0</span>
-        </div>
-      `;
-      bloqueCobro.classList.add("hidden");
-      bloqueReemb.classList.add("hidden");
+      resBox.innerHTML = `<div class="flex justify-between text-[11px] text-slate-300"><span>Devuelve (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorDevuelto)}</span></div><div class="flex justify-between text-[11px] text-slate-300"><span>Lleva (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorNuevo)}</span></div><div class="pt-1 border-t border-white/15 flex justify-between text-xs font-extrabold text-emerald-400"><span>Cambio parejo (sin diferencia):</span><span>${sim}0</span></div>`;
+      bloqueCobro.classList.add("hidden"); bloqueReemb.classList.add("hidden");
     } else if (diff > 0.01) {
-      resBox.innerHTML = `
-        <div class="flex justify-between text-[11px] text-slate-300"><span>Devuelve (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorDevuelto)}</span></div>
-        <div class="flex justify-between text-[11px] text-slate-300"><span>Lleva (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorNuevo)}</span></div>
-        <div class="pt-1 border-t border-white/15 flex justify-between text-xs font-extrabold text-emerald-400">
-          <span>Cliente paga diferencia hoy:</span><span class="font-mono-ve">+${sim}${formatearMilesComa(diff)}</span>
-        </div>
-      `;
-      bloqueCobro.classList.remove("hidden");
-      bloqueReemb.classList.add("hidden");
-
-      const met = selMetDiffEl.value;
-      const canal = notaCambioActiva.tarifaVentaModo || "USDT";
+      resBox.innerHTML = `<div class="flex justify-between text-[11px] text-slate-300"><span>Devuelve (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorDevuelto)}</span></div><div class="flex justify-between text-[11px] text-slate-300"><span>Lleva (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorNuevo)}</span></div><div class="pt-1 border-t border-white/15 flex justify-between text-xs font-extrabold text-emerald-400"><span>Cliente paga diferencia hoy:</span><span class="font-mono-ve">+${sim}${formatearMilesComa(diff)}</span></div>`;
+      bloqueCobro.classList.remove("hidden"); bloqueReemb.classList.add("hidden");
+      const met = selMetDiffEl.value, canal = notaCambioActiva.tarifaVentaModo || "USDT";
       const tRefBs = canal === "EUR" ? (tasas.eur || tasas.bcv) : (canal === "BCV" ? tasas.bcv : (tasas.usdt || tasas.bcv));
       const eqBs = esMetodoBs(met) && tRefBs > 0 ? redondear2(diff * tRefBs) : 0;
       const usdtCobro = calcularUsdtAlCobroPago({ metodo: met, montoUsd: diff, montoBs: eqBs, tasaUsdt: tasas.usdt });
-      root.querySelector("#txtInfoDiffCobro").textContent = esMetodoBs(met)
-        ? (eqBs > 0 ? `Equiv. Bs.: Bs. ${formatearMilesComa(eqBs)} • Al cobro: ${formatearMilesComa(usdtCobro)} USDT` : "⚠️ Sin tasa Bs./USDT cargada")
-        : `Valor en caja hoy: ${formatearMilesComa(usdtCobro)} USDT`;
+      root.querySelector("#txtInfoDiffCobro").textContent = esMetodoBs(met) ? (eqBs > 0 ? `Equiv. Bs.: Bs. ${formatearMilesComa(eqBs)} • Al cobro: ${formatearMilesComa(usdtCobro)} USDT` : "⚠️ Sin tasa Bs./USDT cargada") : `Valor en caja hoy: ${formatearMilesComa(usdtCobro)} USDT`;
     } else {
       const montoFav = Math.abs(diff);
-      resBox.innerHTML = `
-        <div class="flex justify-between text-[11px] text-slate-300"><span>Devuelve (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorDevuelto)}</span></div>
-        ${modoCambioDev === "cambio" ? `<div class="flex justify-between text-[11px] text-slate-300"><span>Lleva (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorNuevo)}</span></div>` : ""}
-        <div class="pt-1 border-t border-white/15 flex justify-between text-xs font-extrabold text-amber-300">
-          <span>Monto a favor del cliente:</span><span class="font-mono-ve">${sim}${formatearMilesComa(montoFav)}</span>
-        </div>
-      `;
-      bloqueCobro.classList.add("hidden");
-      bloqueReemb.classList.remove("hidden");
-
-      const docCli = normalizarIdVE(notaCambioActiva.cliente?.documento || "");
-      const esCliReal = Boolean(docCli && docCli !== "V-00000000");
-      if (!esCliReal && selDestReembEl.value === "saldo_favor") {
-        selDestReembEl.value = "caja_actual";
-      }
+      resBox.innerHTML = `<div class="flex justify-between text-[11px] text-slate-300"><span>Devuelve (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorDevuelto)}</span></div>${modoCambioDev === "cambio" ? `<div class="flex justify-between text-[11px] text-slate-300"><span>Lleva (${cant} und):</span><span class="font-mono-ve">${sim}${formatearMilesComa(valorNuevo)}</span></div>` : ""}<div class="pt-1 border-t border-white/15 flex justify-between text-xs font-extrabold text-amber-300"><span>Monto a favor del cliente:</span><span class="font-mono-ve">${sim}${formatearMilesComa(montoFav)}</span></div>`;
+      bloqueCobro.classList.add("hidden"); bloqueReemb.classList.remove("hidden");
+      const docCli = normalizarIdVE(notaCambioActiva.cliente?.documento || ""), esCliReal = Boolean(docCli && docCli !== "V-00000000");
+      if (!esCliReal && selDestReembEl.value === "saldo_favor") selDestReembEl.value = "caja_actual";
       const esCaja = selDestReembEl.value === "caja_actual";
       root.querySelector("#wrapMetodoReembolsoCaja").classList.toggle("hidden", !esCaja);
       root.querySelector("#txtInfoReembolso").textContent = esCaja
         ? `Se registrará una salida en la caja operativa de hoy por ${sim}${formatearMilesComa(montoFav)} (sin alterar cierres pasados).`
-        : (esCliReal
-            ? `Se sumarán ${sim}${formatearMilesComa(montoFav)} al Saldo a Favor de ${notaCambioActiva.cliente?.nombre || docCli} para futuras compras.`
-            : "Esta nota es Consumidor Final sin cédula/RIF; usa 'Devolver dinero desde Caja Actual'.");
+        : (esCliReal ? `Se sumarán ${sim}${formatearMilesComa(montoFav)} al Saldo a Favor de ${notaCambioActiva.cliente?.nombre || docCli}.` : "Usa 'Devolver dinero desde Caja Actual'.");
     }
   }
 
   function actualizarBotonesModoCambioUI() {
-    const bC = root.querySelector("#btnModoCambioProd");
-    const bD = root.querySelector("#btnModoDevolucionProd");
-    bC.className = modoCambioDev === "cambio"
-      ? "py-2 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer"
-      : "py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
-    bD.className = modoCambioDev === "devolucion"
-      ? "py-2 rounded-lg text-xs font-extrabold bg-rose-700 text-white cursor-pointer"
-      : "py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
+    root.querySelector("#btnModoCambioProd").className = modoCambioDev === "cambio" ? "py-2 rounded-lg text-xs font-extrabold bg-slate-950 text-white cursor-pointer" : "py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
+    root.querySelector("#btnModoDevolucionProd").className = modoCambioDev === "devolucion" ? "py-2 rounded-lg text-xs font-extrabold bg-rose-700 text-white cursor-pointer" : "py-2 rounded-lg text-xs font-extrabold text-slate-700 cursor-pointer";
   }
 
   function abrirModalCambioDevolucion(nota) {
     if (!nota || nota.anulada) return;
     const items = Array.isArray(nota.items) ? nota.items : [];
     if (!items.length) return alert("Esta nota no tiene productos para cambiar o devolver.");
-
     const yaDevMap = calcularYaDevueltosPorIndice(nota);
-    const opciones = items
-      .map((it, idx) => {
-        const disp = Math.max(0, Number(it.cantidad || 0) - (yaDevMap.get(idx) || 0));
-        const varTxt = [it.talla || "", it.colorProducto || ""].filter(Boolean).join(" • ");
-        const pShow = Number(it.precioCanal ?? it.precioUsd ?? 0);
-        return {
-          idx,
-          disp,
-          label: `${it.codigo || it.id} — ${it.descripcion || ""}${varTxt ? ` (${varTxt})` : ""} [Disp: ${disp}/${it.cantidad} • ${simboloCanalNota(nota)}${formatearMilesComa(pShow)}]`
-        };
-      })
-      .filter((x) => x.disp > 0);
+    const opciones = items.map((it, idx) => {
+      const disp = Math.max(0, Number(it.cantidad || 0) - (yaDevMap.get(idx) || 0));
+      const varTxt = [it.talla || "", it.colorProducto || ""].filter(Boolean).join(" • ");
+      return { idx, disp, label: `${it.codigo || it.id} — ${it.descripcion || ""}${varTxt ? ` (${varTxt})` : ""} [Disp: ${disp}/${it.cantidad} • ${simboloCanalNota(nota)}${formatearMilesComa(Number(it.precioCanal ?? it.precioUsd ?? 0))}]` };
+    }).filter((x) => x.disp > 0);
+    if (!opciones.length) return alert("Todos los productos de esta nota ya fueron cambiados o devueltos.");
 
-    if (!opciones.length) {
-      return alert("Todos los productos de esta nota ya fueron cambiados o devueltos.");
-    }
-
-    notaCambioActiva = nota;
-    modoCambioDev = "cambio";
-    prodReemplazoSel = null;
-
+    notaCambioActiva = nota; modoCambioDev = "cambio"; prodReemplazoSel = null;
     root.querySelector("#titModalCambioDev").textContent = `Nota #${nota.folio || nota.id} • ${nota.cliente?.nombre || "Consumidor Final"}`;
     selItemDevEl.innerHTML = opciones.map((o) => `<option value="${o.idx}">${escaparHtml(o.label)}</option>`).join("");
-    inpCantDevEl.value = "1";
-    busqReempEl.value = "";
-    inpRefDiffEl.value = "";
-    root.querySelector("#inpMotivoCambioDev").value = "";
-
+    inpCantDevEl.value = "1"; busqReempEl.value = ""; inpRefDiffEl.value = ""; root.querySelector("#inpMotivoCambioDev").value = "";
     const docCli = normalizarIdVE(nota.cliente?.documento || "");
     selDestReembEl.value = (docCli && docCli !== "V-00000000") ? "saldo_favor" : "caja_actual";
-
-    actualizarBotonesModoCambioUI();
-    renderListaReemplazos();
-    actualizarResumenCambioDev();
+    actualizarBotonesModoCambioUI(); renderListaReemplazos(); actualizarResumenCambioDev();
     modalCambioDev.classList.remove("hidden");
   }
 
-  function cerrarModalCambioDevolucion() {
-    notaCambioActiva = null;
-    prodReemplazoSel = null;
-    modalCambioDev.classList.add("hidden");
-  }
-
+  function cerrarModalCambioDevolucion() { notaCambioActiva = null; prodReemplazoSel = null; modalCambioDev.classList.add("hidden"); }
   root.querySelector("#btnCerrarModalCambioDev").addEventListener("click", cerrarModalCambioDevolucion);
   root.querySelector("#btnCancelarCambioDev").addEventListener("click", cerrarModalCambioDevolucion);
   modalCambioDev.addEventListener("click", (e) => { if (e.target === modalCambioDev) cerrarModalCambioDevolucion(); });
-
-  root.querySelector("#btnModoCambioProd").addEventListener("click", () => {
-    modoCambioDev = "cambio";
-    actualizarBotonesModoCambioUI();
-    renderListaReemplazos();
-    actualizarResumenCambioDev();
-  });
-
-  root.querySelector("#btnModoDevolucionProd").addEventListener("click", () => {
-    modoCambioDev = "devolucion";
-    actualizarBotonesModoCambioUI();
-    actualizarResumenCambioDev();
-  });
-
-  selItemDevEl.addEventListener("change", () => {
-    prodReemplazoSel = null;
-    inpCantDevEl.value = "1";
-    renderListaReemplazos();
-    actualizarResumenCambioDev();
-  });
+  root.querySelector("#btnModoCambioProd").addEventListener("click", () => { modoCambioDev = "cambio"; actualizarBotonesModoCambioUI(); renderListaReemplazos(); actualizarResumenCambioDev(); });
+  root.querySelector("#btnModoDevolucionProd").addEventListener("click", () => { modoCambioDev = "devolucion"; actualizarBotonesModoCambioUI(); actualizarResumenCambioDev(); });
+  selItemDevEl.addEventListener("change", () => { prodReemplazoSel = null; inpCantDevEl.value = "1"; renderListaReemplazos(); actualizarResumenCambioDev(); });
   inpCantDevEl.addEventListener("input", actualizarResumenCambioDev);
   busqReempEl.addEventListener("input", renderListaReemplazos);
   selMetDiffEl.addEventListener("change", actualizarResumenCambioDev);
@@ -1502,71 +1286,49 @@ export async function mount(root, state) {
   listaReempEl.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-pick-reemp");
     if (!btn || !notaCambioActiva) return;
-    const pid = decodeURIComponent(btn.dataset.reempid || "");
-    const p = catalogo.find((x) => x.id === pid);
+    const p = catalogo.find((x) => x.id === decodeURIComponent(btn.dataset.reempid || ""));
     if (!p) return;
     prodReemplazoSel = p;
     const selInfo = obtenerItemDevueltoActual();
     const pSug = precioSugeridoReemplazo(p, notaCambioActiva);
     const mismoModelo = selInfo && normalizarTextoComparacion(p.descripcion || "") === normalizarTextoComparacion(selInfo.it.descripcion || "");
     const pOrig = Number(selInfo?.it?.precioCanal ?? selInfo?.it?.precioUsd ?? 0);
-    const precioInit = mismoModelo && pOrig > 0 ? pOrig : pSug;
-    inpPrecioReempEl.value = formatearMilesComa(precioInit);
-    renderListaReemplazos();
-    actualizarResumenCambioDev();
+    inpPrecioReempEl.value = formatearMilesComa(mismoModelo && pOrig > 0 ? pOrig : pSug);
+    renderListaReemplazos(); actualizarResumenCambioDev();
   });
 
   root.querySelector("#btnConfirmarCambioDev").addEventListener("click", async () => {
     if (procesandoCambioDev || !notaCambioActiva) return;
     const selInfo = obtenerItemDevueltoActual();
     if (!selInfo || selInfo.disp <= 0) return alert("No hay unidades disponibles para cambiar o devolver.");
-
     const cant = Math.max(1, Math.min(selInfo.disp, parseInt(inpCantDevEl.value, 10) || 1));
     if (modoCambioDev === "cambio") {
       if (!prodReemplazoSel) return alert("Selecciona el nuevo producto o variante de reemplazo.");
-      if (Number(prodReemplazoSel.stockAlmacen || 0) < cant) {
-        return alert(`Stock insuficiente para el reemplazo (disponible: ${Number(prodReemplazoSel.stockAlmacen || 0)}).`);
-      }
+      if (Number(prodReemplazoSel.stockAlmacen || 0) < cant) return alert(`Stock insuficiente para el reemplazo (disponible: ${Number(prodReemplazoSel.stockAlmacen || 0)}).`);
     }
 
-    const tasas = obtenerTasasActivasArchivo(state);
-    const canal = notaCambioActiva.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV");
-    const sim = simboloCanalNota(notaCambioActiva);
+    const tasas = obtenerTasasActivasArchivo(state), canal = notaCambioActiva.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV"), sim = simboloCanalNota(notaCambioActiva);
     const valorDevuelto = redondear2(cant * Number(selInfo.it.precioCanal ?? selInfo.it.precioUsd ?? 0));
     const precioNuevoUnit = modoCambioDev === "cambio" ? Math.max(0, parsearNumeroConComa(inpPrecioReempEl.value)) : 0;
     const valorNuevo = modoCambioDev === "cambio" ? redondear2(cant * precioNuevoUnit) : 0;
     const diff = redondear2(valorNuevo - valorDevuelto);
-
-    const docCli = normalizarIdVE(notaCambioActiva.cliente?.documento || "");
-    const esCliReal = Boolean(docCli && docCli !== "V-00000000");
+    const docCli = normalizarIdVE(notaCambioActiva.cliente?.documento || ""), esCliReal = Boolean(docCli && docCli !== "V-00000000");
     const destinoReemb = selDestReembEl.value === "saldo_favor" && esCliReal ? "saldo_favor" : "caja_actual";
 
     if (diff > 0.01) {
       const met = selMetDiffEl.value;
-      if (esMetodoBs(met) && (tasas.bcv <= 0 || tasas.usdt <= 0)) {
-        return alert("No hay tasa Bs./USDT válida cargada (en 0). Pulsa ↻ Tasas antes de cobrar la diferencia.");
-      }
-      if (esMetodoEur(met) && (tasas.eur <= 0 || tasas.usdt <= 0)) {
-        return alert("No hay tasa EUR/USDT válida cargada (en 0). Pulsa ↻ Tasas antes de cobrar en EUR.");
-      }
+      if (esMetodoBs(met) && (tasas.bcv <= 0 || tasas.usdt <= 0)) return alert("No hay tasa Bs./USDT válida cargada (en 0). Pulsa ↻ Tasas.");
+      if (esMetodoEur(met) && (tasas.eur <= 0 || tasas.usdt <= 0)) return alert("No hay tasa EUR/USDT válida cargada (en 0). Pulsa ↻ Tasas.");
     } else if (diff < -0.01 && destinoReemb === "caja_actual") {
       const met = selMetReembEl.value;
-      if (esMetodoBs(met) && (tasas.bcv <= 0 || tasas.usdt <= 0)) {
-        return alert("No hay tasa Bs./USDT válida cargada (en 0). Pulsa ↻ Tasas antes de reembolsar en Bs.");
-      }
-      if (esMetodoEur(met) && (tasas.eur <= 0 || tasas.usdt <= 0)) {
-        return alert("No hay tasa EUR/USDT válida cargada (en 0). Pulsa ↻ Tasas antes de reembolsar en EUR.");
-      }
+      if (esMetodoBs(met) && (tasas.bcv <= 0 || tasas.usdt <= 0)) return alert("No hay tasa Bs./USDT válida cargada (en 0). Pulsa ↻ Tasas.");
+      if (esMetodoEur(met) && (tasas.eur <= 0 || tasas.usdt <= 0)) return alert("No hay tasa EUR/USDT válida cargada (en 0). Pulsa ↻ Tasas.");
     }
 
-    const motivo = root.querySelector("#inpMotivoCambioDev").value.trim() ||
-      (modoCambioDev === "cambio" ? "Cambio de producto / variante" : "Devolución de producto");
-
+    const motivo = root.querySelector("#inpMotivoCambioDev").value.trim() || (modoCambioDev === "cambio" ? "Cambio de producto / variante" : "Devolución de producto");
     const auth = await solicitarAutorizacionPin(state, {
       modulo: "archivo",
-      accion: modoCambioDev === "cambio"
-        ? `Autorizar Cambio en Nota #${notaCambioActiva.folio || notaCambioActiva.id}`
-        : `Autorizar Devolución en Nota #${notaCambioActiva.folio || notaCambioActiva.id}`,
+      accion: modoCambioDev === "cambio" ? `Autorizar Cambio en Nota #${notaCambioActiva.folio || notaCambioActiva.id}` : `Autorizar Devolución en Nota #${notaCambioActiva.folio || notaCambioActiva.id}`,
       detalle: `${cant}× ${selInfo.it.codigo || selInfo.it.descripcion}${prodReemplazoSel ? ` → ${prodReemplazoSel.codigo || prodReemplazoSel.descripcion}` : ""} (${motivo})`,
       permitirLote: false
     });
@@ -1574,52 +1336,34 @@ export async function mount(root, state) {
 
     procesandoCambioDev = true;
     const btn = root.querySelector("#btnConfirmarCambioDev");
-    btn.disabled = true;
-    btn.textContent = "Procesando...";
+    btn.disabled = true; btn.textContent = "Procesando...";
 
     try {
-      const now = Date.now();
-      const fechaIso = obtenerFechaLocalIso(now);
-      const fechaHoraTxt = formatearFechaHora(now, fechaIso);
+      const now = Date.now(), fechaIso = obtenerFechaLocalIso(now), fechaHoraTxt = formatearFechaHora(now, fechaIso);
       const usuario = auth.firmante?.nombre || state.sesion?.usuario || "Administrador";
-      const prodDevId = selInfo.it.prodId || selInfo.it.id || "";
-      const prodNewId = modoCambioDev === "cambio" ? prodReemplazoSel.id : "";
-      const folioRef = notaCambioActiva.folio || notaCambioActiva.id;
-      const clienteNom = notaCambioActiva.cliente?.nombre || "Consumidor Final";
+      const prodDevId = selInfo.it.prodId || selInfo.it.id || "", prodNewId = modoCambioDev === "cambio" ? prodReemplazoSel.id : "";
+      const folioRef = notaCambioActiva.folio || notaCambioActiva.id, clienteNom = notaCambioActiva.cliente?.nombre || "Consumidor Final";
       const stockPatch = [];
       let resolucionFinalTxt = "Cambio parejo ($0)";
 
       await runTransaction(db, async (tx) => {
-        const notaRef = doc(refs.notasEntrega(), notaCambioActiva.id);
-        const notaSnap = await tx.get(notaRef);
+        const notaRef = doc(refs.notasEntrega(), notaCambioActiva.id), notaSnap = await tx.get(notaRef);
         if (!notaSnap.exists()) throw new Error("La nota no existe.");
         const nData = notaSnap.data();
         if (nData.anulada) throw new Error("La nota está anulada.");
+        const yaDevTx = calcularYaDevueltosPorIndice(nData).get(selInfo.idx) || 0, itTx = (nData.items || [])[selInfo.idx];
+        if (!itTx || Number(itTx.cantidad || 0) - yaDevTx < cant) throw new Error("Cantidad ya cambiada o devuelta anteriormente.");
 
-        const yaDevTx = calcularYaDevueltosPorIndice(nData).get(selInfo.idx) || 0;
-        const itTx = (nData.items || [])[selInfo.idx];
-        if (!itTx || Number(itTx.cantidad || 0) - yaDevTx < cant) {
-          throw new Error("Cantidad ya cambiada o devuelta anteriormente.");
-        }
-
-        const prodDevRef = prodDevId ? doc(refs.catalogo(), prodDevId) : null;
-        const prodDevSnap = prodDevRef ? await tx.get(prodDevRef) : null;
-
-        const prodNewRef = prodNewId ? doc(refs.catalogo(), prodNewId) : null;
-        const prodNewSnap = prodNewRef ? await tx.get(prodNewRef) : null;
+        const prodDevRef = prodDevId ? doc(refs.catalogo(), prodDevId) : null, prodDevSnap = prodDevRef ? await tx.get(prodDevRef) : null;
+        const prodNewRef = prodNewId ? doc(refs.catalogo(), prodNewId) : null, prodNewSnap = prodNewRef ? await tx.get(prodNewRef) : null;
         if (prodNewRef) {
-          if (!prodNewSnap.exists()) throw new Error("El producto de reemplazo ya no existe en el catálogo.");
+          if (!prodNewSnap.exists()) throw new Error("El producto de reemplazo ya no existe.");
           const stNew = Math.max(0, Number(prodNewSnap.data()?.stockAlmacen || 0));
           if (stNew < cant) throw new Error(`Stock insuficiente para el reemplazo (disponible: ${stNew}).`);
         }
 
-        let cliRef = null;
-        let cliData = {};
-        if (diff < -0.01 && destinoReemb === "saldo_favor" && esCliReal) {
-          cliRef = doc(refs.clientes(), docCli);
-          const cliSnap = await tx.get(cliRef);
-          cliData = cliSnap.data() || {};
-        }
+        let cliRef = null, cliData = {};
+        if (diff < -0.01 && destinoReemb === "saldo_favor" && esCliReal) { cliRef = doc(refs.clientes(), docCli); cliData = (await tx.get(cliRef)).data() || {}; }
 
         if (prodDevRef && prodDevSnap?.exists()) {
           const dDev = prodDevSnap.data() || {};
@@ -1627,15 +1371,10 @@ export async function mount(root, state) {
             const nuevoAlm = Math.max(0, Number(dDev.stockAlmacen || 0)) + cant;
             tx.set(prodDevRef, { stockAlmacen: nuevoAlm, actualizadoEn: serverTimestamp() }, { merge: true });
             stockPatch.push({ id: prodDevId, stockAlmacen: nuevoAlm });
-          } else {
-            const nuevoPed = Math.max(0, Number(dDev.pedidosPlantaCount || 0) - cant);
-            tx.set(prodDevRef, { pedidosPlantaCount: nuevoPed, actualizadoEn: serverTimestamp() }, { merge: true });
-          }
+          } else tx.set(prodDevRef, { pedidosPlantaCount: Math.max(0, Number(dDev.pedidosPlantaCount || 0) - cant), actualizadoEn: serverTimestamp() }, { merge: true });
         }
-
         if (prodNewRef && prodNewSnap?.exists()) {
-          const dNew = prodNewSnap.data() || {};
-          const nuevoAlmNew = Math.max(0, Number(dNew.stockAlmacen || 0) - cant);
+          const nuevoAlmNew = Math.max(0, Number(prodNewSnap.data()?.stockAlmacen || 0) - cant);
           tx.set(prodNewRef, { stockAlmacen: nuevoAlmNew, actualizadoEn: serverTimestamp() }, { merge: true });
           stockPatch.push({ id: prodNewId, stockAlmacen: nuevoAlmNew });
         }
@@ -1645,81 +1384,35 @@ export async function mount(root, state) {
         let marcarAbonosSinCerrar = Boolean(nData.tieneAbonosSinCerrar);
 
         if (diff > 0.01) {
-          const met = selMetDiffEl.value;
-          const refCob = inpRefDiffEl.value.trim();
+          const met = selMetDiffEl.value, refCob = inpRefDiffEl.value.trim();
           const tRefBs = canal === "EUR" ? (tasas.eur || tasas.bcv) : (canal === "BCV" ? tasas.bcv : (tasas.usdt || tasas.bcv));
-          const montoBs = esMetodoBs(met) && tRefBs > 0
-            ? redondear2(diff * tRefBs)
-            : (esMetodoEur(met) && tasas.eur > 0 ? redondear2(diff * tasas.eur) : 0);
-          const usdtAlCobro = calcularUsdtAlCobroPago({ metodo: met, montoUsd: diff, montoBs, tasaUsdt: tasas.usdt });
-
+          const montoBs = esMetodoBs(met) && tRefBs > 0 ? redondear2(diff * tRefBs) : (esMetodoEur(met) && tasas.eur > 0 ? redondear2(diff * tasas.eur) : 0);
           nuevosAbonos.push({
-            id: `DIF-${now}`,
-            tipo: "diferencia_cambio",
-            ts: now,
-            fechaIso,
-            fechaHoraTxt,
-            metodo: met,
-            referencia: refCob,
-            montoUsd: diff,
-            montoCanal: diff,
-            montoUsdEquivalente: diff,
-            montoBs,
-            usdtAlCobro,
-            tasaUsdtAlCobro: tasas.usdt,
-            tasaBcvUsada: tasas.bcv,
-            tasaUsdtUsada: tasas.usdt,
-            tasaEurUsada: tasas.eur,
-            cierreId: null,
-            usuario,
-            nota: `Diferencia cambio: ${motivo}`
+            id: `DIF-${now}`, tipo: "diferencia_cambio", ts: now, fechaIso, fechaHoraTxt, metodo: met, referencia: refCob,
+            montoUsd: diff, montoCanal: diff, montoUsdEquivalente: diff, montoBs,
+            usdtAlCobro: calcularUsdtAlCobroPago({ metodo: met, montoUsd: diff, montoBs, tasaUsdt: tasas.usdt }),
+            tasaUsdtAlCobro: tasas.usdt, tasaBcvUsada: tasas.bcv, tasaUsdtUsada: tasas.usdt, tasaEurUsada: tasas.eur,
+            cierreId: null, usuario, nota: `Diferencia cambio: ${motivo}`
           });
           marcarAbonosSinCerrar = true;
           resolucionFinanciera = `Diferencia cobrada hoy: +${sim}${formatearMilesComa(diff)} (${met})`;
         } else if (diff < -0.01) {
           const montoFav = Math.abs(diff);
           if (destinoReemb === "saldo_favor" && cliRef) {
-            const prevFav = Number(cliData.saldoAFavorUsd ?? cliData.saldoFavorUsd ?? 0);
-            const nuevoFavCli = redondear2(prevFav + montoFav);
-            tx.set(cliRef, {
-              documento: docCli,
-              nombre: nData.cliente?.nombre || cliData.nombre || "Cliente",
-              saldoAFavorUsd: nuevoFavCli,
-              saldoFavorUsd: nuevoFavCli,
-              saldoFavorTasaModo: canal,
-              actualizadoEn: serverTimestamp()
-            }, { merge: true });
+            const nuevoFavCli = redondear2(Number(cliData.saldoAFavorUsd ?? cliData.saldoFavorUsd ?? 0) + montoFav);
+            tx.set(cliRef, { documento: docCli, nombre: nData.cliente?.nombre || cliData.nombre || "Cliente", saldoAFavorUsd: nuevoFavCli, saldoFavorUsd: nuevoFavCli, saldoFavorTasaModo: canal, actualizadoEn: serverTimestamp() }, { merge: true });
             resolucionFinanciera = `Acreditado a Saldo a Favor: +${sim}${formatearMilesComa(montoFav)}`;
           } else {
-            const met = selMetReembEl.value;
-            const tRefBs = canal === "EUR" ? (tasas.eur || tasas.bcv) : (canal === "BCV" ? tasas.bcv : (tasas.usdt || tasas.bcv));
-            const montoBs = esMetodoBs(met) && tRefBs > 0
-              ? redondear2(montoFav * tRefBs)
-              : (esMetodoEur(met) && tasas.eur > 0 ? redondear2(montoFav * tasas.eur) : 0);
-            const montoUsdt = calcularUsdtAlCobroPago({ metodo: met, montoUsd: montoFav, montoBs, tasaUsdt: tasas.usdt });
+            const met = selMetReembEl.value, tRefBs = canal === "EUR" ? (tasas.eur || tasas.bcv) : (canal === "BCV" ? tasas.bcv : (tasas.usdt || tasas.bcv));
+            const montoBs = esMetodoBs(met) && tRefBs > 0 ? redondear2(montoFav * tRefBs) : (esMetodoEur(met) && tasas.eur > 0 ? redondear2(montoFav * tasas.eur) : 0);
             const gastoId = `DEV-${nData.folio || notaCambioActiva.id}-${now}`;
-
             tx.set(doc(refs.gastosCaja(), gastoId), {
-              id: gastoId,
-              tipoGasto: "directo",
-              origenFondos: "caja_operativa",
-              categoriaNombre: "DEVOLUCIÓN",
-              motivo: `Nota #${nData.folio || notaCambioActiva.id}: ${motivo}`,
-              metodo: met,
-              montoOriginal: esMetodoBs(met) ? montoBs : montoFav,
-              montoUsd: montoFav,
-              montoUsdt,
-              montoBs,
-              tasaBcvUsada: tasas.bcv,
-              tasaUsdtUsada: tasas.usdt,
-              tasaEurUsada: tasas.eur,
-              fechaIso,
-              fechaHoraTxt,
-              creadoTs: now,
-              cierreId: null,
-              notaOrigenId: notaCambioActiva.id,
-              usuario,
-              creadoEn: serverTimestamp()
+              id: gastoId, tipoGasto: "directo", origenFondos: "caja_operativa", categoriaNombre: "DEVOLUCIÓN",
+              motivo: `Nota #${nData.folio || notaCambioActiva.id}: ${motivo}`, metodo: met,
+              montoOriginal: esMetodoBs(met) ? montoBs : montoFav, montoUsd: montoFav,
+              montoUsdt: calcularUsdtAlCobroPago({ metodo: met, montoUsd: montoFav, montoBs, tasaUsdt: tasas.usdt }), montoBs,
+              tasaBcvUsada: tasas.bcv, tasaUsdtUsada: tasas.usdt, tasaEurUsada: tasas.eur, fechaIso, fechaHoraTxt, creadoTs: now,
+              cierreId: null, notaOrigenId: notaCambioActiva.id, usuario, creadoEn: serverTimestamp()
             });
             resolucionFinanciera = `Reembolsado desde Caja Actual: -${sim}${formatearMilesComa(montoFav)} (${met})`;
           }
@@ -1728,100 +1421,44 @@ export async function mount(root, state) {
         resolucionFinalTxt = resolucionFinanciera;
         const historialPrev = Array.isArray(nData.cambiosDevoluciones) ? [...nData.cambiosDevoluciones] : [];
         historialPrev.push({
-          id: `CMB-${now}`,
-          tipo: modoCambioDev,
-          ts: now,
-          fechaIso,
-          fechaHoraTxt,
-          usuario,
-          firmanteId: auth.firmante?.id || "sesion",
-          firmanteColor: auth.firmante?.color || "slate",
-          itemIndex: selInfo.idx,
-          cantidad: cant,
-          devuelto: {
-            prodId: prodDevId,
-            codigo: itTx.codigo || "",
-            descripcion: itTx.descripcion || "",
-            talla: itTx.talla || "",
-            colorProducto: itTx.colorProducto || "",
-            precioUnit: Number(itTx.precioCanal ?? itTx.precioUsd ?? 0),
-            subtotal: valorDevuelto
-          },
-          reemplazo: prodReemplazoSel ? {
-            prodId: prodReemplazoSel.id,
-            codigo: prodReemplazoSel.codigo || "",
-            descripcion: prodReemplazoSel.descripcion || "",
-            talla: prodReemplazoSel.talla || "",
-            colorProducto: prodReemplazoSel.colorProducto || "",
-            precioUnit: precioNuevoUnit,
-            subtotal: valorNuevo
-          } : null,
-          diferencia: diff,
-          resolucionFinanciera,
-          motivo
+          id: `CMB-${now}`, tipo: modoCambioDev, ts: now, fechaIso, fechaHoraTxt, usuario,
+          firmanteId: auth.firmante?.id || "sesion", firmanteColor: auth.firmante?.color || "slate", itemIndex: selInfo.idx, cantidad: cant,
+          devuelto: { prodId: prodDevId, codigo: itTx.codigo || "", descripcion: itTx.descripcion || "", talla: itTx.talla || "", colorProducto: itTx.colorProducto || "", precioUnit: Number(itTx.precioCanal ?? itTx.precioUsd ?? 0), subtotal: valorDevuelto },
+          reemplazo: prodReemplazoSel ? { prodId: prodReemplazoSel.id, codigo: prodReemplazoSel.codigo || "", descripcion: prodReemplazoSel.descripcion || "", talla: prodReemplazoSel.talla || "", colorProducto: prodReemplazoSel.colorProducto || "", precioUnit: precioNuevoUnit, subtotal: valorNuevo } : null,
+          diferencia: diff, resolucionFinanciera, motivo
         });
-
-        tx.update(notaRef, {
-          cambiosDevoluciones: historialPrev,
-          abonos: nuevosAbonos,
-          tieneAbonosSinCerrar: marcarAbonosSinCerrar,
-          ultimoCambioTs: now
-        });
+        tx.update(notaRef, { cambiosDevoluciones: historialPrev, abonos: nuevosAbonos, tieneAbonosSinCerrar: marcarAbonosSinCerrar, ultimoCambioTs: now });
       });
 
       const varDevTxt = [selInfo.it.talla || "", selInfo.it.colorProducto || ""].filter(Boolean).join(" • ");
-      const varNewTxt = prodReemplazoSel
-        ? [prodReemplazoSel.talla || "", prodReemplazoSel.colorProducto || ""].filter(Boolean).join(" • ")
-        : "";
-      const cambiosAud = [
-        {
-          campo: modoCambioDev === "cambio" ? "Producto cambiado" : "Producto devuelto",
-          antes: `${cant}× ${selInfo.it.codigo || selInfo.it.descripcion}${varDevTxt ? ` (${varDevTxt})` : ""} (${sim}${formatearMilesComa(valorDevuelto)})`,
-          despues: prodReemplazoSel
-            ? `${cant}× ${prodReemplazoSel.codigo || prodReemplazoSel.descripcion}${varNewTxt ? ` (${varNewTxt})` : ""} (${sim}${formatearMilesComa(valorNuevo)})`
-            : "Reingresado a inventario"
-        },
-        {
-          campo: "Resolución financiera",
-          antes: "Nota cerrada",
-          despues: resolucionFinalTxt
-        }
-      ];
-
+      const varNewTxt = prodReemplazoSel ? [prodReemplazoSel.talla || "", prodReemplazoSel.colorProducto || ""].filter(Boolean).join(" • ") : "";
       await registrarEventoAuditoria(state, {
-        modulo: "archivo",
-        categoria: "ventas",
-        accion: modoCambioDev === "cambio"
-          ? `Cambio de producto en Nota #${folioRef}`
-          : `Devolución en Nota #${folioRef}`,
+        modulo: "archivo", categoria: "ventas",
+        accion: modoCambioDev === "cambio" ? `Cambio de producto en Nota #${folioRef}` : `Devolución en Nota #${folioRef}`,
         resumen: `Cliente: ${clienteNom} • ${motivo} • ${resolucionFinalTxt}.`,
-        entidadId: notaCambioActiva.id,
-        entidadCodigo: `#${folioRef}`,
-        entidadNombre: clienteNom,
-        cambios: cambiosAud,
+        entidadId: notaCambioActiva.id, entidadCodigo: `#${folioRef}`, entidadNombre: clienteNom,
+        cambios: [
+          { campo: modoCambioDev === "cambio" ? "Producto cambiado" : "Producto devuelto", antes: `${cant}× ${selInfo.it.codigo || selInfo.it.descripcion}${varDevTxt ? ` (${varDevTxt})` : ""} (${sim}${formatearMilesComa(valorDevuelto)})`, despues: prodReemplazoSel ? `${cant}× ${prodReemplazoSel.codigo || prodReemplazoSel.descripcion}${varNewTxt ? ` (${varNewTxt})` : ""} (${sim}${formatearMilesComa(valorNuevo)})` : "Reingresado a inventario" },
+          { campo: "Resolución financiera", antes: "Nota cerrada", despues: resolucionFinalTxt }
+        ],
         firmante: auth.firmante
       });
 
       if (stockPatch.length) state.parchearStockCatalogo?.(stockPatch);
       cerrarModalCambioDevolucion();
       alert(`✓ ${modoCambioDev === "cambio" ? "Cambio registrado" : "Devolución registrada"} y firmado por ${usuario}.`);
-    } catch (err) {
-      alert("No se pudo completar la operación: " + err.message);
-    } finally {
-      procesandoCambioDev = false;
-      if (root.isConnected) {
-        btn.disabled = false;
-        btn.textContent = "🔐 Confirmar Operación";
-      }
-    }
+    } catch (err) { alert("No se pudo completar la operación: " + err.message); }
+    finally { procesandoCambioDev = false; if (root.isConnected) { btn.disabled = false; btn.textContent = "🔐 Confirmar Operación"; } }
   });
 
-  /* ===== MODAL DESGLOSE DE VENTA ===== */
-  root.querySelector("#btnCerrarModalDesglose").addEventListener("click", () => {
-    modalDesglose.classList.add("hidden");
-  });
-  modalDesglose.addEventListener("click", (e) => {
-    if (e.target === modalDesglose) modalDesglose.classList.add("hidden");
+  /* ===== MODAL DESGLOSE DE VENTA (PAGOS + ABONOS UNIFICADOS) ===== */
+  root.querySelector("#btnCerrarModalDesglose").addEventListener("click", () => { modalDesglose.classList.add("hidden"); });
+  modalDesglose.addEventListener("click", (e) => { if (e.target === modalDesglose) modalDesglose.classList.add("hidden"); });
+  root.querySelector("#bodyModalDesglose").addEventListener("click", (e) => {
+    const btnComp = e.target.closest(".btn-ver-comp-simple");
+    if (btnComp) {
+      abrirVisorSimple(decodeURIComponent(btnComp.dataset.compid || ""), decodeURIComponent(btnComp.dataset.title || "Comprobante"));
+    }
   });
 
   function abrirModalDesglose(n) {
@@ -1843,9 +1480,7 @@ export async function mount(root, state) {
 
     const itemsHtml = items.length
       ? items.map((it) => {
-          const cant = Number(it.cantidad || 1);
-          const prec = Number(it.precioCanal ?? it.precioUsd ?? 0);
-          const pLista = Number(it.precioListaCanal || 0);
+          const cant = Number(it.cantidad || 1), prec = Number(it.precioCanal ?? it.precioUsd ?? 0), pLista = Number(it.precioListaCanal || 0);
           const modPrecio = Boolean(it.precioModificado && pLista > 0 && Math.abs(pLista - prec) > 0.005);
           return `
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
@@ -1869,35 +1504,20 @@ export async function mount(root, state) {
 
     const pagosCombinados = [
       ...pagos.map((p, idx) => ({
-        esAbono: false,
-        orden: Number(p.tsCobro || n.creadoTs || 0) + idx,
-        metodo: p.metodo || "Pago",
-        referencia: p.referencia || "",
-        montoMostrar: Number(p.montoCanal ?? p.montoUsd ?? 0),
-        simMostrar: sim,
-        montoBs: Number(p.montoBs || 0),
-        usdtAlCobro: Number(p.usdtAlCobro || 0),
-        comprobanteId: p.comprobanteId || "",
-        fechaTxt: ""
+        esAbono: false, orden: Number(p.tsCobro || n.creadoTs || 0) + idx,
+        metodo: p.metodo || "Pago", referencia: p.referencia || "",
+        montoMostrar: Number(p.montoCanal ?? p.montoUsd ?? 0), simMostrar: sim,
+        montoBs: Number(p.montoBs || 0), usdtAlCobro: Number(p.usdtAlCobro || 0),
+        comprobanteId: p.comprobanteId || "", fechaTxt: ""
       })),
       ...abonos.map((ab, idx) => {
         const monAb = ab.monedaDeuda || n.monedaCredito || "USDT";
-        const simAb = simboloMonedaDeuda(monAb);
-        const montoBaseAb = Number(ab.montoUsd || 0);
-        const sobreAb = Number(ab.sobrepagoUsd || 0);
-        const eqUsdt = Number(ab.montoUsdEquivalente || 0);
         return {
-          esAbono: true,
-          tipoAbono: ab.tipo || "abono",
-          orden: Number(ab.ts || 0) + 1000 + idx,
-          metodo: ab.metodo || "Efectivo USD",
-          referencia: ab.referencia || "",
-          montoMostrar: redondear2(montoBaseAb + sobreAb),
-          simMostrar: simAb,
-          montoBs: Number(ab.montoBs || 0),
-          usdtAlCobro: Number(ab.usdtAlCobro || eqUsdt || 0),
-          comprobanteId: ab.comprobanteId || "",
-          fechaTxt: ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso)
+          esAbono: true, tipoAbono: ab.tipo || "abono", orden: Number(ab.ts || 0) + 1000 + idx,
+          metodo: ab.metodo || "Efectivo USD", referencia: ab.referencia || "",
+          montoMostrar: redondear2(Number(ab.montoUsd || 0) + Number(ab.sobrepagoUsd || 0)), simMostrar: simboloMonedaDeuda(monAb),
+          montoBs: Number(ab.montoBs || 0), usdtAlCobro: Number(ab.usdtAlCobro || ab.montoUsdEquivalente || 0),
+          comprobanteId: ab.comprobanteId || "", fechaTxt: ab.fechaHoraTxt || formatearFechaHora(ab.ts, ab.fechaIso)
         };
       })
     ].sort((a, b) => a.orden - b.orden);
@@ -1928,30 +1548,11 @@ export async function mount(root, state) {
       : `<div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 font-semibold">Sin pagos registrados en esta nota.</div>`;
 
     const cambiosHtml = cambios.length
-      ? `
-        <div class="space-y-1.5">
-          <div class="text-[10px] font-extrabold uppercase tracking-wider text-violet-700">Cambios y Devoluciones (${cambios.length})</div>
-          <div class="space-y-1.5">
-            ${cambios.map((c) => {
-              const varDev = [c.devuelto?.talla || "", c.devuelto?.colorProducto || ""].filter(Boolean).join(" • ");
-              const varNew = [c.reemplazo?.talla || "", c.reemplazo?.colorProducto || ""].filter(Boolean).join(" • ");
-              return `
-                <div class="p-2.5 rounded-xl bg-violet-50/80 border border-violet-200 space-y-1 text-[11px]">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="font-extrabold text-violet-950">${c.tipo === "cambio" ? "⇄ CAMBIO" : "↩ DEVOLUCIÓN"} (${c.cantidad} und)${c.usuario ? ` • ${escaparHtml(c.usuario)}` : ""}</span>
-                    <span class="font-mono-ve text-[10px] text-slate-500">${escaparHtml(c.fechaHoraTxt || c.fechaIso || "")}</span>
-                  </div>
-                  <div class="text-slate-700">
-                    <strong>Devuelto:</strong> ${escaparHtml(c.devuelto?.codigo || "")} ${escaparHtml(c.devuelto?.descripcion || "")}${varDev ? ` (${escaparHtml(varDev)})` : ""}
-                    ${c.reemplazo ? `<br/><strong>Reemplazo:</strong> ${escaparHtml(c.reemplazo.codigo || "")} ${escaparHtml(c.reemplazo.descripcion || "")}${varNew ? ` (${escaparHtml(varNew)})` : ""}` : ""}
-                  </div>
-                  <div class="font-mono-ve font-bold text-violet-900">${escaparHtml(c.resolucionFinanciera || "")}${c.motivo ? ` • ${escaparHtml(c.motivo)}` : ""}</div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        </div>
-      `
+      ? `<div class="space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-violet-700">Cambios y Devoluciones (${cambios.length})</div><div class="space-y-1.5">${cambios.map((c) => {
+          const varDev = [c.devuelto?.talla || "", c.devuelto?.colorProducto || ""].filter(Boolean).join(" • ");
+          const varNew = [c.reemplazo?.talla || "", c.reemplazo?.colorProducto || ""].filter(Boolean).join(" • ");
+          return `<div class="p-2.5 rounded-xl bg-violet-50/80 border border-violet-200 space-y-1 text-[11px]"><div class="flex items-center justify-between gap-2"><span class="font-extrabold text-violet-950">${c.tipo === "cambio" ? "⇄ CAMBIO" : "↩ DEVOLUCIÓN"} (${c.cantidad} und)${c.usuario ? ` • ${escaparHtml(c.usuario)}` : ""}</span><span class="font-mono-ve text-[10px] text-slate-500">${escaparHtml(c.fechaHoraTxt || c.fechaIso || "")}</span></div><div class="text-slate-700"><strong>Devuelto:</strong> ${escaparHtml(c.devuelto?.codigo || "")} ${escaparHtml(c.devuelto?.descripcion || "")}${varDev ? ` (${escaparHtml(varDev)})` : ""}${c.reemplazo ? `<br/><strong>Reemplazo:</strong> ${escaparHtml(c.reemplazo.codigo || "")} ${escaparHtml(c.reemplazo.descripcion || "")}${varNew ? ` (${escaparHtml(varNew)})` : ""}` : ""}</div><div class="font-mono-ve font-bold text-violet-900">${escaparHtml(c.resolucionFinanciera || "")}${c.motivo ? ` • ${escaparHtml(c.motivo)}` : ""}</div></div>`;
+        }).join("")}</div></div>`
       : "";
 
     root.querySelector("#bodyModalDesglose").innerHTML = `
@@ -1970,18 +1571,9 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <div class="space-y-1.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Productos (${items.length})</div>
-        <div class="space-y-1.5">${itemsHtml}</div>
-      </div>
-
-      <div class="space-y-1.5">
-        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Desglose de Pago y Abonos (${pagosCombinados.length})</div>
-        <div class="space-y-1.5">${pagosHtml}</div>
-      </div>
-
+      <div class="space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Productos (${items.length})</div><div class="space-y-1.5">${itemsHtml}</div></div>
+      <div class="space-y-1.5"><div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Desglose de Pago y Abonos (${pagosCombinados.length})</div><div class="space-y-1.5">${pagosHtml}</div></div>
       ${cambiosHtml}
-
       ${(montoEnvio > 0 || descFavor > 0 || vuelto > 0 || sobrepago > 0 || (n.esCredito && Number(n.saldoPendienteUsd || 0) > 0.01)) ? `
         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-[11px] font-mono-ve font-bold">
           ${montoEnvio > 0 ? `<div class="flex justify-between text-sky-900"><span>Envío / Delivery (${escaparHtml(env?.agencia || "Envío")}):</span><span>+${sim}${formatearMilesComa(montoEnvio)}</span></div>` : ""}
@@ -1992,45 +1584,30 @@ export async function mount(root, state) {
         </div>
       ` : ""}
     `;
-
     modalDesglose.classList.remove("hidden");
   }
 
-  root.querySelector("#btnCerrarVisorSimple").addEventListener("click", () => {
-    modalVisorSimple.classList.add("hidden");
-  });
-  modalVisorSimple.addEventListener("click", (e) => {
-    if (e.target === modalVisorSimple) modalVisorSimple.classList.add("hidden");
-  });
+  root.querySelector("#btnCerrarVisorSimple").addEventListener("click", () => { modalVisorSimple.classList.add("hidden"); });
+  modalVisorSimple.addEventListener("click", (e) => { if (e.target === modalVisorSimple) modalVisorSimple.classList.add("hidden"); });
 
   async function abrirVisorSimple(compId, titulo = "Comprobante") {
-    const body = root.querySelector("#bodyVisorSimple");
-    const btnDesc = root.querySelector("#btnDescargarVisorSimple");
+    const body = root.querySelector("#bodyVisorSimple"), btnDesc = root.querySelector("#btnDescargarVisorSimple");
     root.querySelector("#titVisorSimple").textContent = titulo;
     body.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
     modalVisorSimple.classList.remove("hidden");
-
     try {
       let data = cacheComprobantes.get(compId);
       if (!data) {
         const snap = await getDoc(doc(refs.comprobantes(), compId));
-        if (!snap.exists()) {
-          body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Comprobante no encontrado.</div>`;
-          return;
-        }
-        data = snap.data();
-        cacheComprobantes.set(compId, data);
+        if (!snap.exists()) { body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Comprobante no encontrado.</div>`; return; }
+        data = snap.data(); cacheComprobantes.set(compId, data);
       }
       btnDesc.href = data.dataUrl;
       btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
-      if (data.tipoArchivo === "pdf" || data.tipo === "pdf") {
-        body.innerHTML = `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`;
-      } else {
-        body.innerHTML = `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
-      }
-    } catch (err) {
-      body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">${escaparHtml(err.message)}</div>`;
-    }
+      body.innerHTML = (data.tipoArchivo === "pdf" || data.tipo === "pdf")
+        ? `<iframe src="${data.dataUrl}" class="w-full h-[60vh] rounded-xl border border-slate-300 bg-white"></iframe>`
+        : `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[65vh] w-auto object-contain rounded-xl shadow" />`;
+    } catch (err) { body.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">${escaparHtml(err.message)}</div>`; }
   }
 
   function cumpleFiltroFecha(fechaIso = "") {
@@ -2042,8 +1619,7 @@ export async function mount(root, state) {
 
   function esEditableHoy(n) {
     if (!n || n.anulada || n.cierreId || tieneAbonosRegistrados(n)) return false;
-    const hoyLocal = obtenerFechaLocalIso();
-    const jornadaActiva = state.empresa?.jornadaActivaId || hoyLocal;
+    const hoyLocal = obtenerFechaLocalIso(), jornadaActiva = state.empresa?.jornadaActivaId || hoyLocal;
     if (n.jornadaId && jornadaActiva) return n.jornadaId === jornadaActiva;
     return (n.fechaIso || "") === hoyLocal;
   }
@@ -2053,45 +1629,24 @@ export async function mount(root, state) {
     const totalPagado = pagos.reduce((acc, p) => acc + Number(p.montoCanal ?? p.montoUsd ?? 0), 0);
     const saldoPend = Number(n?.saldoPendienteUsd || 0);
     const conCap = pagos.filter((p) => Boolean(p.comprobanteId || p.tieneCapture)).length;
-
-    if (conCap > 0) {
-      return {
-        estado: "con_capture",
-        conCap,
-        badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">🟢 Con comprobante (${conCap})</span>`
-      };
-    }
-    if (totalPagado > 0.01 || saldoPend <= 0.01) {
-      return {
-        estado: "sin_capture",
-        conCap: 0,
-        badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">🟡 Sin comprobante</span>`
-      };
-    }
-    return {
-      estado: "sin_pago",
-      conCap: 0,
-      badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">🔴 Sin pago adjunto</span>`
-    };
+    if (conCap > 0) return { estado: "con_capture", conCap, badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">🟢 Con comprobante (${conCap})</span>` };
+    if (totalPagado > 0.01 || saldoPend <= 0.01) return { estado: "sin_capture", conCap: 0, badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">🟡 Sin comprobante</span>` };
+    return { estado: "sin_pago", conCap: 0, badgeHtml: `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">🔴 Sin pago adjunto</span>` };
   }
 
   function calcularResumenEdicion() {
     const sim = simboloCanalNota(notaEnEdicion);
-    const subtotalProdUsd = redondear2(
-      itemsEdicion.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.precioUsd || 0), 0)
-    );
+    const subtotalProdUsd = redondear2(itemsEdicion.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.precioUsd || 0), 0));
     const cargoEnvioFijo = redondear2(Number(notaEnEdicion?.montoEnvioCanal ?? notaEnEdicion?.montoEnvioUsd ?? 0));
     const totalUsd = redondear2(subtotalProdUsd + cargoEnvioFijo);
     const docAnterior = normalizarIdVE(notaEnEdicion?.cliente?.documento || "");
     const docCli = normalizarIdVE(root.querySelector("#editCliDoc")?.value || notaEnEdicion?.cliente?.documento || "");
-    const esClienteReal = Boolean(docCli && docCli !== "V-00000000");
-    const mismoCliente = Boolean(esClienteReal && docCli === docAnterior);
+    const esClienteReal = Boolean(docCli && docCli !== "V-00000000"), mismoCliente = Boolean(esClienteReal && docCli === docAnterior);
     const descFavorPrevio = redondear2(Number(notaEnEdicion?.saldoFavorAplicadoCanal ?? notaEnEdicion?.saldoFavorAplicadoUsd ?? 0));
     const descFavorNuevo = mismoCliente ? redondear2(Math.min(descFavorPrevio, totalUsd)) : 0;
     const objetivoHoy = Math.max(0, redondear2(totalUsd - descFavorNuevo));
     const pagadoHoy = redondear2(pagosEdicion.reduce((acc, p) => acc + Number(p.montoUsd || 0), 0));
-    const restante = Math.max(0, redondear2(objetivoHoy - pagadoHoy));
-    const excedente = Math.max(0, redondear2(pagadoHoy - objetivoHoy));
+    const restante = Math.max(0, redondear2(objetivoHoy - pagadoHoy)), excedente = Math.max(0, redondear2(pagadoHoy - objetivoHoy));
     const esCre = root.querySelector("#editCondicion").value === "credito";
 
     root.querySelector("#editTotalUsd").textContent = `${sim}${formatearMilesComa(totalUsd)}`;
@@ -2104,75 +1659,32 @@ export async function mount(root, state) {
     root.querySelector("#editLblRestante").textContent = esCre ? "Quedará a crédito:" : "Restante por cubrir:";
     const valRestEl = root.querySelector("#editValRestante");
     valRestEl.textContent = `${sim}${formatearMilesComa(restante)}`;
-    valRestEl.className = esCre
-      ? "font-mono-ve text-amber-800"
-      : (restante <= 0.01 ? "font-mono-ve text-emerald-700" : "font-mono-ve text-rose-600");
+    valRestEl.className = esCre ? "font-mono-ve text-amber-800" : (restante <= 0.01 ? "font-mono-ve text-emerald-700" : "font-mono-ve text-rose-600");
 
-    const panelExc = root.querySelector("#editPanelExcedente");
-    const btnExcVuelto = root.querySelector("#btnEditExcVuelto");
-    const btnExcFavor = root.querySelector("#btnEditExcFavor");
-
+    const panelExc = root.querySelector("#editPanelExcedente"), btnExcVuelto = root.querySelector("#btnEditExcVuelto"), btnExcFavor = root.querySelector("#btnEditExcFavor");
     if (excedente > 0.01) {
       if (!esClienteReal) modoExcedenteEdit = "vuelto";
       root.querySelector("#editExcedenteUsd").textContent = `${sim}${formatearMilesComa(excedente)}`;
       btnExcFavor.classList.toggle("hidden", !esClienteReal);
-      if (modoExcedenteEdit === "vuelto") {
-        btnExcVuelto.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-sky-700 text-white cursor-pointer";
-        btnExcFavor.className = `${esClienteReal ? "" : "hidden "}py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer`;
-      } else {
-        btnExcFavor.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-emerald-700 text-white cursor-pointer";
-        btnExcVuelto.className = "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer";
-      }
+      btnExcVuelto.className = modoExcedenteEdit === "vuelto" ? "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-sky-700 text-white cursor-pointer" : "py-1.5 px-2 rounded-lg text-[11px] font-extrabold bg-white border border-sky-300 text-sky-900 cursor-pointer";
+      btnExcFavor.className = `${esClienteReal ? "" : "hidden "}py-1.5 px-2 rounded-lg text-[11px] font-extrabold ${modoExcedenteEdit === "favor" ? "bg-emerald-700 text-white" : "bg-white border border-sky-300 text-sky-900"} cursor-pointer`;
       panelExc.classList.remove("hidden");
-    } else {
-      panelExc.classList.add("hidden");
-    }
+    } else panelExc.classList.add("hidden");
 
-    return {
-      subtotalProdUsd,
-      cargoEnvioFijo,
-      totalUsd,
-      docCli,
-      esClienteReal,
-      descFavorPrevio,
-      descFavorNuevo,
-      objetivoHoy,
-      pagadoHoy,
-      restante,
-      excedente,
-      esCre
-    };
+    return { subtotalProdUsd, cargoEnvioFijo, totalUsd, docCli, esClienteReal, descFavorPrevio, descFavorNuevo, objetivoHoy, pagadoHoy, restante, excedente, esCre };
   }
 
-  root.querySelector("#btnEditExcVuelto").addEventListener("click", () => {
-    modoExcedenteEdit = "vuelto";
-    calcularResumenEdicion();
-  });
-
-  root.querySelector("#btnEditExcFavor").addEventListener("click", () => {
-    modoExcedenteEdit = "favor";
-    calcularResumenEdicion();
-  });
-
+  root.querySelector("#btnEditExcVuelto").addEventListener("click", () => { modoExcedenteEdit = "vuelto"; calcularResumenEdicion(); });
+  root.querySelector("#btnEditExcFavor").addEventListener("click", () => { modoExcedenteEdit = "favor"; calcularResumenEdicion(); });
   root.querySelector("#btnIgualarPagoEdit").addEventListener("click", () => {
     const res = calcularResumenEdicion();
-    if (!pagosEdicion.length) {
-      pagosEdicion = [{ metodo: "Efectivo USD", montoUsd: res.objetivoHoy, referencia: "" }];
-    } else {
-      pagosEdicion = [{ ...pagosEdicion[0], montoUsd: res.objetivoHoy }];
-    }
+    pagosEdicion = !pagosEdicion.length ? [{ metodo: "Efectivo USD", montoUsd: res.objetivoHoy, referencia: "" }] : [{ ...pagosEdicion[0], montoUsd: res.objetivoHoy }];
     renderPagosEdicion();
   });
 
   function renderItemsEdicion() {
-    const cont = root.querySelector("#listaItemsEditar");
-    const sim = simboloCanalNota(notaEnEdicion);
-    if (!itemsEdicion.length) {
-      cont.innerHTML = `<div class="text-xs text-rose-700 font-bold py-3 text-center">La nota debe tener al menos 1 ítem.</div>`;
-      calcularResumenEdicion();
-      return;
-    }
-
+    const cont = root.querySelector("#listaItemsEditar"), sim = simboloCanalNota(notaEnEdicion);
+    if (!itemsEdicion.length) { cont.innerHTML = `<div class="text-xs text-rose-700 font-bold py-3 text-center">La nota debe tener al menos 1 ítem.</div>`; calcularResumenEdicion(); return; }
     cont.innerHTML = itemsEdicion.map((it, idx) => `
       <div class="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2" data-eidx="${idx}">
         <div class="min-w-0 flex-1">
@@ -2211,60 +1723,30 @@ export async function mount(root, state) {
   }
 
   function abrirEdicionNota(n) {
-    if (!esEditableHoy(n)) {
-      return alert("Solo se pueden editar notas de la jornada activa sin cerrar, sin anular y sin abonos registrados.");
-    }
+    if (!esEditableHoy(n)) return alert("Solo se pueden editar notas de la jornada activa sin cerrar, sin anular y sin abonos registrados.");
     notaEnEdicion = n;
     itemsEdicion = (n.items || []).map((it) => {
-      const pid = it.prodId || it.id;
-      const prodCat = catalogo.find((c) => c.id === pid);
-      const costoRef = Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(prodCat?.costoUsd || 0);
-      return { ...it, precioUsd: Number(it.precioCanal ?? it.precioUsd ?? 0), costoUsd: costoRef };
+      const prodCat = catalogo.find((c) => c.id === (it.prodId || it.id));
+      return { ...it, precioUsd: Number(it.precioCanal ?? it.precioUsd ?? 0), costoUsd: Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(prodCat?.costoUsd || 0) };
     });
-    pagosEdicion = (n.pagos && n.pagos.length)
-      ? n.pagos.map((p) => ({ ...p, montoUsd: Number(p.montoCanal ?? p.montoUsd ?? 0) }))
-      : [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
+    pagosEdicion = (n.pagos && n.pagos.length) ? n.pagos.map((p) => ({ ...p, montoUsd: Number(p.montoCanal ?? p.montoUsd ?? 0) })) : [{ metodo: "Efectivo USD", montoUsd: 0, referencia: "" }];
     modoExcedenteEdit = Number(n.sobrepagoCanal ?? n.sobrepagoUsd ?? 0) > 0.01 ? "favor" : "vuelto";
-
-    const docActual = n.cliente?.documento && n.cliente.documento !== "V-00000000" ? n.cliente.documento : "";
-    const nomActual = n.cliente?.nombre && n.cliente.nombre !== "Consumidor Final" ? n.cliente.nombre : "";
-    root.querySelector("#editCliDoc").value = docActual;
-    root.querySelector("#editCliNom").value = nomActual;
-
+    root.querySelector("#editCliDoc").value = n.cliente?.documento && n.cliente.documento !== "V-00000000" ? n.cliente.documento : "";
+    root.querySelector("#editCliNom").value = n.cliente?.nombre && n.cliente.nombre !== "Consumidor Final" ? n.cliente.nombre : "";
     root.querySelector("#titEditarNota").textContent = `Editando Nota #${n.folio || n.id} (${n.cliente?.nombre || "Consumidor Final"})`;
     root.querySelector("#editCondicion").value = n.esCredito ? "credito" : "contado";
     root.querySelector("#editDiasCredito").value = Number(n.diasCredito || 15);
     actualizarVisibilidadDiasCreditoEdit();
     root.querySelector("#panelEditarNota").classList.remove("hidden");
-    renderItemsEdicion();
-    renderPagosEdicion();
+    renderItemsEdicion(); renderPagosEdicion();
     root.querySelector("#panelEditarNota").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  function cerrarEdicionNota() {
-    notaEnEdicion = null;
-    itemsEdicion = [];
-    pagosEdicion = [];
-    modoExcedenteEdit = "vuelto";
-    root.querySelector("#panelEditarNota").classList.add("hidden");
-  }
-
+  function cerrarEdicionNota() { notaEnEdicion = null; itemsEdicion = []; pagosEdicion = []; modoExcedenteEdit = "vuelto"; root.querySelector("#panelEditarNota").classList.add("hidden"); }
   root.querySelector("#btnCerrarEditarNota").addEventListener("click", cerrarEdicionNota);
-  root.querySelector("#editCondicion").addEventListener("change", () => {
-    actualizarVisibilidadDiasCreditoEdit();
-    calcularResumenEdicion();
-  });
-
-  root.querySelector("#editCliDoc").addEventListener("input", (e) => {
-    const inpNom = root.querySelector("#editCliNom");
-    const cli = buscarClientePorDocumentoFlexible(e.target.value);
-    if (cli && cli.nombre) inpNom.value = cli.nombre;
-    calcularResumenEdicion();
-  });
-
-  root.querySelector("#listaItemsEditar").addEventListener("focusin", (e) => {
-    if (e.target.classList.contains("inp-eprec")) fijarCursorAlFinal(e.target);
-  });
+  root.querySelector("#editCondicion").addEventListener("change", () => { actualizarVisibilidadDiasCreditoEdit(); calcularResumenEdicion(); });
+  root.querySelector("#editCliDoc").addEventListener("input", (e) => { const cli = buscarClientePorDocumentoFlexible(e.target.value); if (cli?.nombre) root.querySelector("#editCliNom").value = cli.nombre; calcularResumenEdicion(); });
+  root.querySelector("#listaItemsEditar").addEventListener("focusin", (e) => { if (e.target.classList.contains("inp-eprec")) fijarCursorAlFinal(e.target); });
   root.querySelector("#listaItemsEditar").addEventListener("input", (e) => {
     const row = e.target.closest("[data-eidx]");
     if (!row) return;
@@ -2275,44 +1757,26 @@ export async function mount(root, state) {
   });
   root.querySelector("#listaItemsEditar").addEventListener("click", (e) => {
     if (e.target.classList.contains("inp-eprec")) { fijarCursorAlFinal(e.target); return; }
-    if (!e.target.closest(".btn-erm-item")) return;
     const row = e.target.closest("[data-eidx]");
-    if (!row) return;
-    itemsEdicion.splice(Number(row.dataset.eidx), 1);
-    renderItemsEdicion();
+    if (row && e.target.closest(".btn-erm-item")) { itemsEdicion.splice(Number(row.dataset.eidx), 1); renderItemsEdicion(); }
   });
-
-  root.querySelector("#editPagosLista").addEventListener("focusin", (e) => {
-    if (e.target.classList.contains("inp-epmonto")) fijarCursorAlFinal(e.target);
-  });
-  root.querySelector("#editPagosLista").addEventListener("change", (e) => {
-    const row = e.target.closest("[data-epidx]");
-    if (!row) return;
-    if (e.target.classList.contains("sel-emet")) pagosEdicion[Number(row.dataset.epidx)].metodo = e.target.value;
-  });
+  root.querySelector("#editPagosLista").addEventListener("focusin", (e) => { if (e.target.classList.contains("inp-epmonto")) fijarCursorAlFinal(e.target); });
+  root.querySelector("#editPagosLista").addEventListener("change", (e) => { const row = e.target.closest("[data-epidx]"); if (row && e.target.classList.contains("sel-emet")) pagosEdicion[Number(row.dataset.epidx)].metodo = e.target.value; });
   root.querySelector("#editPagosLista").addEventListener("input", (e) => {
     const row = e.target.closest("[data-epidx]");
     if (!row) return;
     const idx = Number(row.dataset.epidx);
-    if (e.target.classList.contains("inp-epmonto")) {
-      pagosEdicion[idx].montoUsd = formatearTextoEnInputConComa(e.target).valor;
-      calcularResumenEdicion();
-    } else if (e.target.classList.contains("inp-epref")) {
-      pagosEdicion[idx].referencia = e.target.value.trim();
-    }
+    if (e.target.classList.contains("inp-epmonto")) { pagosEdicion[idx].montoUsd = formatearTextoEnInputConComa(e.target).valor; calcularResumenEdicion(); }
+    else if (e.target.classList.contains("inp-epref")) pagosEdicion[idx].referencia = e.target.value.trim();
   });
   root.querySelector("#editPagosLista").addEventListener("click", (e) => {
     if (e.target.classList.contains("inp-epmonto")) { fijarCursorAlFinal(e.target); return; }
-    if (!e.target.closest(".btn-erm-pago")) return;
     const row = e.target.closest("[data-epidx]");
-    if (!row) return;
-    pagosEdicion.splice(Number(row.dataset.epidx), 1);
-    renderPagosEdicion();
+    if (row && e.target.closest(".btn-erm-pago")) { pagosEdicion.splice(Number(row.dataset.epidx), 1); renderPagosEdicion(); }
   });
   root.querySelector("#btnAddPagoEdit").addEventListener("click", () => {
     if (pagosEdicion.length >= 4) return alert("Máximo 4 formas de pago.");
-    const res = calcularResumenEdicion();
-    pagosEdicion.push({ metodo: "Pago Móvil Bs.", montoUsd: res.restante, referencia: "" });
+    pagosEdicion.push({ metodo: "Pago Móvil Bs.", montoUsd: calcularResumenEdicion().restante, referencia: "" });
     renderPagosEdicion();
   });
 
@@ -2326,73 +1790,47 @@ export async function mount(root, state) {
     const esClienteRealEdit = Boolean(docEditado && docEditado !== "V-00000000");
 
     const cliRegistrado = esClienteRealEdit ? buscarClientePorDocumentoFlexible(docEditado) : null;
-    if (cliRegistrado && cliRegistrado.nombre && normalizarTextoComparacion(nomEditado) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
-      return alert(`El nombre del cliente no corresponde a la cédula registrada.\n\n• Cédula / RIF: ${cliRegistrado.id || docEditado}\n• Nombre registrado: ${cliRegistrado.nombre}`);
+    if (cliRegistrado?.nombre && normalizarTextoComparacion(nomEditado) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
+      return alert(`El nombre del cliente no corresponde a la cédula registrada (${cliRegistrado.nombre}).`);
     }
 
     const res = calcularResumenEdicion();
     const { subtotalProdUsd, totalUsd, descFavorPrevio, descFavorNuevo, restante, excedente, esCre } = res;
     const diasCre = esCre ? Math.max(1, parseInt(root.querySelector("#editDiasCredito").value, 10) || 15) : 0;
-    const sim = simboloCanalNota(notaEnEdicion);
-    const tarifaNota = notaEnEdicion.tarifaVentaModo || "USDT";
+    const sim = simboloCanalNota(notaEnEdicion), tarifaNota = notaEnEdicion.tarifaVentaModo || "USDT";
     const tasasLive = obtenerTasasActivasArchivo(state);
-    const tasaBcv = Number(notaEnEdicion.tasaBcvUsada || tasasLive.bcv || 0);
-    const tasaUsdt = Number(notaEnEdicion.tasaUsdtUsada || tasasLive.usdt || 0);
-    const tasaEur = Number(notaEnEdicion.tasaEurUsada || tasasLive.eur || 0);
+    const tasaBcv = Number(notaEnEdicion.tasaBcvUsada || tasasLive.bcv || 0), tasaUsdt = Number(notaEnEdicion.tasaUsdtUsada || tasasLive.usdt || 0), tasaEur = Number(notaEnEdicion.tasaEurUsada || tasasLive.eur || 0);
     const tasasNotaObj = { bcv: tasaBcv, usdt: tasaUsdt, eur: tasaEur };
     const tasaCanal = tarifaNota === "EUR" ? (tasaEur > 0 ? tasaEur : tasaBcv) : (tarifaNota === "USDT" ? (tasaUsdt > 0 ? tasaUsdt : tasaBcv) : (tasaBcv > 0 ? tasaBcv : tasaUsdt));
-
     const tasaParaPagoEdit = (p) => {
       const m = String(p.metodo || "").toLowerCase();
       if (m.includes("eur")) return tasaEur > 0 ? tasaEur : tasaCanal;
-      if (m.includes("bs")) {
-        const modoBs = p.tasaBsModo || tarifaNota || "BCV";
-        if (modoBs === "EUR") return tasaEur > 0 ? tasaEur : tasaBcv;
-        if (modoBs === "USDT") return tasaUsdt > 0 ? tasaUsdt : tasaBcv;
-        return tasaBcv > 0 ? tasaBcv : tasaUsdt;
-      }
+      if (m.includes("bs")) { const mb = p.tasaBsModo || tarifaNota || "BCV"; return mb === "EUR" ? (tasaEur || tasaBcv) : (mb === "USDT" ? (tasaUsdt || tasaBcv) : (tasaBcv || tasaUsdt)); }
       return tasaCanal;
     };
 
-    if (!esCre && restante > 0.01) return alert(`Faltan ${sim}${formatearMilesComa(restante)} por cubrir o cambia la condición a Crédito.`);
+    if (!esCre && restante > 0.01) return alert(`Faltan ${sim}${formatearMilesComa(restante)} por cubrir o cambia a Crédito.`);
     if (esCre && restante > 0.01 && !esClienteRealEdit) return alert("Para dejar saldo a Crédito la nota debe tener una Cédula o RIF real.");
 
-    const folioEdit = notaEnEdicion.folio || notaEnEdicion.id;
-    const totalPrevio = Number(notaEnEdicion.totalCanal ?? notaEnEdicion.totalUsd ?? 0);
-
-    const auth = await solicitarAutorizacionPin(state, {
-      modulo: "archivo",
-      accion: `Autorizar edición de Nota #${folioEdit}`,
-      detalle: `Total: ${sim}${formatearMilesComa(totalPrevio)} → ${sim}${formatearMilesComa(totalUsd)} • Cliente: ${nomEditado}`,
-      permitirLote: false
-    });
+    const folioEdit = notaEnEdicion.folio || notaEnEdicion.id, totalPrevio = Number(notaEnEdicion.totalCanal ?? notaEnEdicion.totalUsd ?? 0);
+    const auth = await solicitarAutorizacionPin(state, { modulo: "archivo", accion: `Autorizar edición de Nota #${folioEdit}`, detalle: `Total: ${sim}${formatearMilesComa(totalPrevio)} → ${sim}${formatearMilesComa(totalUsd)} • Cliente: ${nomEditado}`, permitirLote: false });
     if (!auth.autorizado) return;
 
     const ahoraEdicion = Date.now();
-    let pagosLimpios = pagosEdicion
-      .filter((p) => Number(p.montoUsd) > 0 || Boolean(p.comprobanteId))
-      .map((p) => {
-        const usd = redondear2(Number(p.montoUsd || 0));
-        const tPago = tasaParaPagoEdit(p);
-        const bsCalc = (esMetodoBs(p.metodo) || esMetodoEur(p.metodo)) ? (tPago > 0 ? redondear2(usd * tPago) : redondear2(Number(p.montoBs || 0))) : 0;
-        const tUsdtCobro = Number(p.tasaUsdtAlCobro || tasaUsdt || 0);
-        const obj = {
-          metodo: p.metodo, montoCanal: usd, montoUsd: usd, montoBs: bsCalc,
-          usdtAlCobro: calcularUsdtAlCobroPago({ metodo: p.metodo, montoUsd: usd, montoBs: bsCalc, tasaUsdt: tUsdtCobro }),
-          tasaUsdtAlCobro: tUsdtCobro, tsCobro: Number(p.tsCobro || notaEnEdicion.creadoTs || ahoraEdicion),
-          referencia: String(p.referencia || "").trim(), tieneCapture: Boolean(p.tieneCapture || p.comprobanteId),
-          comprobanteId: p.comprobanteId || "", captureTipo: p.captureTipo || "", captureNombre: p.captureNombre || ""
-        };
-        if (esMetodoBs(p.metodo)) obj.tasaBsModo = p.tasaBsModo || tarifaNota;
-        return obj;
-      });
+    let pagosLimpios = pagosEdicion.filter((p) => Number(p.montoUsd) > 0 || Boolean(p.comprobanteId)).map((p) => {
+      const usd = redondear2(Number(p.montoUsd || 0)), tPago = tasaParaPagoEdit(p);
+      const bsCalc = (esMetodoBs(p.metodo) || esMetodoEur(p.metodo)) ? (tPago > 0 ? redondear2(usd * tPago) : redondear2(Number(p.montoBs || 0))) : 0;
+      const tUsdtCobro = Number(p.tasaUsdtAlCobro || tasaUsdt || 0);
+      const obj = { metodo: p.metodo, montoCanal: usd, montoUsd: usd, montoBs: bsCalc, usdtAlCobro: calcularUsdtAlCobroPago({ metodo: p.metodo, montoUsd: usd, montoBs: bsCalc, tasaUsdt: tUsdtCobro }), tasaUsdtAlCobro: tUsdtCobro, tsCobro: Number(p.tsCobro || notaEnEdicion.creadoTs || ahoraEdicion), referencia: String(p.referencia || "").trim(), tieneCapture: Boolean(p.tieneCapture || p.comprobanteId), comprobanteId: p.comprobanteId || "", captureTipo: p.captureTipo || "", captureNombre: p.captureNombre || "" };
+      if (esMetodoBs(p.metodo)) obj.tasaBsModo = p.tasaBsModo || tarifaNota;
+      return obj;
+    });
 
     const vueltoEntregadoUsd = excedente > 0.01 && modoExcedenteEdit === "vuelto" ? excedente : 0;
     const sobrepagoNuevo = excedente > 0.01 && modoExcedenteEdit === "favor" && esClienteRealEdit ? excedente : 0;
-
     if (vueltoEntregadoUsd > 0.01 && pagosLimpios.length) {
       let porRestar = vueltoEntregadoUsd;
-      const ordenIndices = pagosLimpios.map((p, idx) => ({ idx, esEfectivo: p.metodo.toLowerCase().includes("efectivo") })).sort((a, b) => Number(b.esEfectivo) - Number(a.esEfectivo)).map((x) => x.idx);
+      const ordenIndices = pagosLimpios.map((p, idx) => ({ idx, esEf: p.metodo.toLowerCase().includes("efectivo") })).sort((a, b) => Number(b.esEf) - Number(a.esEf)).map((x) => x.idx);
       for (const i of ordenIndices) {
         if (porRestar <= 0.005) break;
         const desc = Math.min(pagosLimpios[i].montoUsd, porRestar);
@@ -2419,7 +1857,6 @@ export async function mount(root, state) {
     const cambiosAud = [];
     let huboCambioPrecio = false;
     if (Math.abs(totalPrevio - totalUsd) > 0.005) cambiosAud.push({ campo: "Total Nota", antes: `${sim}${formatearMilesComa(totalPrevio)}`, despues: `${sim}${formatearMilesComa(totalUsd)}` });
-    if ((notaEnEdicion.cliente?.nombre || "Consumidor Final") !== nomEditado) cambiosAud.push({ campo: "Cliente", antes: notaEnEdicion.cliente?.nombre || "Consumidor Final", despues: `${nomEditado} (${docEditado})` });
     const mapaOrig = new Map((notaEnEdicion.items || []).map((it) => [it.prodId || it.id || it.codigo, it]));
     for (const itNew of itemsEdicion) {
       const itOld = mapaOrig.get(itNew.prodId || itNew.id || itNew.codigo);
@@ -2429,15 +1866,12 @@ export async function mount(root, state) {
         if (Number(itOld.cantidad || 0) !== Number(itNew.cantidad || 0)) cambiosAud.push({ campo: `Cant. ${itNew.codigo || itNew.descripcion}`, antes: `${itOld.cantidad} und`, despues: `${itNew.cantidad} und` });
       }
     }
-    if (Boolean(notaEnEdicion.esCredito) !== Boolean(esCre && restante > 0.01)) cambiosAud.push({ campo: "Condición", antes: notaEnEdicion.esCredito ? "Crédito" : "Contado", despues: (esCre && restante > 0.01) ? `Crédito (${diasCre}d)` : "Contado" });
 
     guardandoEdicion = true;
     const btn = root.querySelector("#btnGuardarEdicionNota");
     btn.disabled = true; btn.textContent = "Guardando...";
-
     try {
-      const notaRef = doc(refs.notasEntrega(), notaEnEdicion.id);
-      const notaIdEdit = notaEnEdicion.id;
+      const notaRef = doc(refs.notasEntrega(), notaEnEdicion.id), notaIdEdit = notaEnEdicion.id;
       const itemsFinales = itemsEdicion.map((it) => ({ ...it, cantidad: Math.max(1, Number(it.cantidad || 1)), precioCanal: redondear2(it.precioUsd), precioUsd: redondear2(it.precioUsd) }));
       const nombreEditor = auth.firmante?.nombre || state.sesion.usuario || "Administrador";
 
@@ -2445,8 +1879,7 @@ export async function mount(root, state) {
         const snap = await tx.get(notaRef);
         if (!snap.exists()) throw new Error("La nota no existe.");
         const actualData = snap.data();
-        if (actualData.anulada || actualData.cierreId) throw new Error("La nota ya fue anulada o cerrada.");
-        if (tieneAbonosRegistrados(actualData)) throw new Error("La nota ya tiene abonos registrados y no puede editarse.");
+        if (actualData.anulada || actualData.cierreId || tieneAbonosRegistrados(actualData)) throw new Error("La nota ya no es editable.");
 
         const resumenProd = new Map();
         const acumular = (lista, campo) => {
@@ -2463,8 +1896,7 @@ export async function mount(root, state) {
         const prodSnaps = new Map();
         for (const pid of resumenProd.keys()) prodSnaps.set(pid, await tx.get(doc(refs.catalogo(), pid)));
 
-        const docAnterior = normalizarIdVE(actualData.cliente?.documento || "");
-        const esClienteRealAnterior = Boolean(docAnterior && docAnterior !== "V-00000000");
+        const docAnterior = normalizarIdVE(actualData.cliente?.documento || ""), esClienteRealAnterior = Boolean(docAnterior && docAnterior !== "V-00000000");
         let cliAnteriorRef = null, cliAnteriorData = {};
         if (esClienteRealAnterior) { cliAnteriorRef = doc(refs.clientes(), docAnterior); cliAnteriorData = (await tx.get(cliAnteriorRef)).data() || {}; }
         let cliNuevoRef = null, cliNuevoData = {};
@@ -2473,67 +1905,40 @@ export async function mount(root, state) {
           else { cliNuevoRef = doc(refs.clientes(), docEditado); cliNuevoData = (await tx.get(cliNuevoRef)).data() || {}; }
         }
 
-        const favorAnteriorCli = Number(cliAnteriorData.saldoAFavorUsd ?? cliAnteriorData.saldoFavorUsd ?? 0);
-        const favorNuevoCli = Number(cliNuevoData.saldoAFavorUsd ?? cliNuevoData.saldoFavorUsd ?? 0);
-        const preciosNuevoCli = (cliNuevoData.preciosPorVariante && typeof cliNuevoData.preciosPorVariante === "object") ? { ...cliNuevoData.preciosPorVariante } : {};
-
         for (const [pid, r] of resumenProd.entries()) {
-          const pData = prodSnaps.get(pid)?.data() || {};
-          const payloadProd = {};
+          const pData = prodSnaps.get(pid)?.data() || {}, payloadProd = {};
           if (r.oldAlm !== r.newAlm) payloadProd.stockAlmacen = Math.max(0, Number(pData.stockAlmacen || 0) + r.oldAlm - r.newAlm);
           if (usaDobleInventario && r.oldPla !== r.newPla) payloadProd.pedidosPlantaCount = Math.max(0, Number(pData.pedidosPlantaCount || 0) - r.oldPla + r.newPla);
           if (Object.keys(payloadProd).length) tx.set(doc(refs.catalogo(), pid), payloadProd, { merge: true });
         }
 
-        const descPrevOrig = Number(actualData.saldoFavorDescontadoOriginal ?? actualData.saldoFavorAplicadoUsd ?? 0);
-        const sobrePrevOrig = Number(actualData.sobrepagoAcreditadoOriginal ?? actualData.sobrepagoUsd ?? 0);
+        const descPrevOrig = Number(actualData.saldoFavorDescontadoOriginal ?? actualData.saldoFavorAplicadoUsd ?? 0), sobrePrevOrig = Number(actualData.sobrepagoAcreditadoOriginal ?? actualData.sobrepagoUsd ?? 0);
         const descFavorNuevoOrig = (descFavorPrevio > 0.01 && descFavorNuevo > 0.01) ? redondear2(descPrevOrig * Math.min(1, descFavorNuevo / descFavorPrevio)) : 0;
 
         if (esClienteRealAnterior && docAnterior === docEditado && cliAnteriorRef) {
-          const nuevoFavor = Math.max(0, redondear2(favorAnteriorCli + descPrevOrig - sobrePrevOrig - descFavorNuevoOrig + sobrepagoNuevoOrig));
-          const payloadCli = { documento: docEditado, nombre: nomEditado, saldoAFavorUsd: nuevoFavor, saldoFavorUsd: nuevoFavor, actualizadoEn: serverTimestamp() };
-          if (sobrepagoNuevoOrig > 0.01) { payloadCli.saldoFavorMetodo = sobrepagoMetodo; payloadCli.saldoFavorTasaModo = sobrepagoTasaModo; }
-          else if (nuevoFavor <= 0.01) { payloadCli.saldoFavorMetodo = ""; payloadCli.saldoFavorTasaModo = ""; }
-          tx.set(cliAnteriorRef, payloadCli, { merge: true });
+          const nuevoFavor = Math.max(0, redondear2(Number(cliAnteriorData.saldoAFavorUsd ?? cliAnteriorData.saldoFavorUsd ?? 0) + descPrevOrig - sobrePrevOrig - descFavorNuevoOrig + sobrepagoNuevoOrig));
+          tx.set(cliAnteriorRef, { documento: docEditado, nombre: nomEditado, saldoAFavorUsd: nuevoFavor, saldoFavorUsd: nuevoFavor, actualizadoEn: serverTimestamp() }, { merge: true });
         } else {
           if (esClienteRealAnterior && cliAnteriorRef && (descPrevOrig > 0.01 || sobrePrevOrig > 0.01)) {
-            const nuevoFavorAnt = Math.max(0, redondear2(favorAnteriorCli + descPrevOrig - sobrePrevOrig));
-            tx.set(cliAnteriorRef, { saldoAFavorUsd: nuevoFavorAnt, saldoFavorUsd: nuevoFavorAnt, actualizadoEn: serverTimestamp() }, { merge: true });
+            const nfAnt = Math.max(0, redondear2(Number(cliAnteriorData.saldoAFavorUsd ?? cliAnteriorData.saldoFavorUsd ?? 0) + descPrevOrig - sobrePrevOrig));
+            tx.set(cliAnteriorRef, { saldoAFavorUsd: nfAnt, saldoFavorUsd: nfAnt, actualizadoEn: serverTimestamp() }, { merge: true });
           }
           if (esClienteRealEdit && cliNuevoRef) {
-            const nuevoFavorNew = Math.max(0, redondear2(favorNuevoCli - descFavorNuevoOrig + sobrepagoNuevoOrig));
-            const payloadNew = { documento: docEditado, nombre: nomEditado, saldoAFavorUsd: nuevoFavorNew, saldoFavorUsd: nuevoFavorNew, actualizadoEn: serverTimestamp() };
-            if (sobrepagoNuevoOrig > 0.01) { payloadNew.saldoFavorMetodo = sobrepagoMetodo; payloadNew.saldoFavorTasaModo = sobrepagoTasaModo; }
-            tx.set(cliNuevoRef, payloadNew, { merge: true });
+            const nfNew = Math.max(0, redondear2(Number(cliNuevoData.saldoAFavorUsd ?? cliNuevoData.saldoFavorUsd ?? 0) - descFavorNuevoOrig + sobrepagoNuevoOrig));
+            tx.set(cliNuevoRef, { documento: docEditado, nombre: nomEditado, saldoAFavorUsd: nfNew, saldoFavorUsd: nfNew, actualizadoEn: serverTimestamp() }, { merge: true });
           }
         }
 
-        const itemsEnriquecidos = itemsFinales.map((it) => {
-          const pData = prodSnaps.get(it.prodId || it.id)?.data() || {};
-          return { ...it, costoUsd: Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(pData.costoUsd || 0) };
-        });
-
-        if (esModoCalzado && esClienteRealEdit && cliNuevoRef) {
-          for (const it of itemsEnriquecidos) {
-            const claveVar = construirClaveVariantePrecio(it);
-            const baseUsdtItem = extraerBaseUsdtDesdePrecioYCanal(Number(it.precioCanal ?? it.precioUsd ?? 0), tarifaNota);
-            if (claveVar && baseUsdtItem > 0) preciosNuevoCli[claveVar] = { codigo: it.codigo || "", talla: it.talla || "", colorProducto: it.colorProducto || "", precioUsdt: baseUsdtItem, precioUsd: baseUsdtItem, folio: actualData.folio || folioEdit, actualizadoTs: ahoraEdicion };
-          }
-          if (Object.keys(preciosNuevoCli).length) tx.set(cliNuevoRef, { preciosPorVariante: preciosNuevoCli }, { merge: true });
-        }
-
+        const itemsEnriquecidos = itemsFinales.map((it) => ({ ...it, costoUsd: Number(it.costoUsd || 0) > 0 ? Number(it.costoUsd) : Number(prodSnaps.get(it.prodId || it.id)?.data()?.costoUsd || 0) }));
         const costoTotalUsd = redondear2(itemsEnriquecidos.reduce((acc, it) => acc + Number(it.cantidad || 0) * Number(it.costoUsd || 0), 0));
-        const saldoPendienteUsd = esCre ? restante : 0;
-        const esCreditoFinal = esCre && saldoPendienteUsd > 0.01;
-        const baseTs = Number(actualData.creadoTs || Date.now());
-        const capCount = pagosLimpios.filter((p) => Boolean(p.comprobanteId)).length;
+        const saldoPendienteUsd = esCre ? restante : 0, esCreditoFinal = esCre && saldoPendienteUsd > 0.01;
+        const baseTs = Number(actualData.creadoTs || Date.now()), capCount = pagosLimpios.filter((p) => Boolean(p.comprobanteId)).length;
 
         tx.update(notaRef, {
           cliente: { documento: docEditado, nombre: nomEditado }, items: itemsEnriquecidos, pagos: pagosLimpios,
-          tieneCapturePago: capCount > 0, pagosConCaptureCount: capCount,
-          vueltoEntregadoUsd: 0, vueltoEntregadoCanal: 0, vueltoEntregadoBs: 0,
-          subtotalProductosUsd: subtotalProdUsd, subtotalProductosCanal: subtotalProdUsd,
-          totalUsd, totalCanal: totalUsd, costoTotalUsd, utilidadUsd: redondear2(subtotalProdUsd - costoTotalUsd),
+          tieneCapturePago: capCount > 0, pagosConCaptureCount: capCount, vueltoEntregadoUsd: 0, vueltoEntregadoCanal: 0, vueltoEntregadoBs: 0,
+          subtotalProductosUsd: subtotalProdUsd, subtotalProductosCanal: subtotalProdUsd, totalUsd, totalCanal: totalUsd,
+          costoTotalUsd, utilidadUsd: redondear2(subtotalProdUsd - costoTotalUsd),
           saldoFavorAplicadoUsd: descFavorNuevo, saldoFavorAplicadoCanal: descFavorNuevo, saldoFavorDescontadoOriginal: descFavorNuevoOrig,
           sobrepagoUsd: sobrepagoNuevo, sobrepagoCanal: sobrepagoNuevo, sobrepagoAcreditadoOriginal: sobrepagoNuevoOrig,
           sobrepagoMetodo, sobrepagoTasaModo, esCredito: esCreditoFinal, diasCredito: esCreditoFinal ? diasCre : 0,
@@ -2547,7 +1952,6 @@ export async function mount(root, state) {
         resumen: `Cliente: ${nomEditado} • Total: ${sim}${formatearMilesComa(totalPrevio)} → ${sim}${formatearMilesComa(totalUsd)}.`,
         entidadId: notaIdEdit, entidadCodigo: `#${folioEdit}`, entidadNombre: nomEditado, cambios: cambiosAud, firmante: auth.firmante
       });
-
       cerrarEdicionNota();
       if (typeof window.NEXUS_VE_REFRESH_ALERTAS === "function") window.NEXUS_VE_REFRESH_ALERTAS();
       alert(`✓ Nota #${folioEdit} actualizada y firmada por ${nombreEditor}.`);
@@ -2556,12 +1960,9 @@ export async function mount(root, state) {
   });
 
   async function mostrarArchivoEnVisor(compId, titulo = "Comprobante") {
-    const visorBox = root.querySelector("#visorArchivoCapture");
-    const contMedia = root.querySelector("#contVisorCaptureMedia");
-    const btnDesc = root.querySelector("#btnDescargarCapture");
+    const visorBox = root.querySelector("#visorArchivoCapture"), contMedia = root.querySelector("#contVisorCaptureMedia"), btnDesc = root.querySelector("#btnDescargarCapture");
     root.querySelector("#lblVisorCaptureNombre").textContent = titulo;
-    visorBox.classList.remove("hidden");
-    contMedia.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
+    visorBox.classList.remove("hidden"); contMedia.innerHTML = `<div class="py-8 text-xs font-bold text-slate-500">Cargando comprobante...</div>`;
     try {
       let data = cacheComprobantes.get(compId);
       if (!data) {
@@ -2569,42 +1970,18 @@ export async function mount(root, state) {
         if (!snap.exists()) { contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">No se encontró el archivo adjunto.</div>`; return; }
         data = snap.data(); cacheComprobantes.set(compId, data);
       }
-      btnDesc.href = data.dataUrl;
-      btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
-      contMedia.innerHTML = (data.tipoArchivo === "pdf" || data.tipo === "pdf")
-        ? `<iframe src="${data.dataUrl}" class="w-full h-[55vh] rounded-xl border border-slate-300 bg-white"></iframe>`
-        : `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[58vh] w-auto object-contain rounded-xl shadow" />`;
+      btnDesc.href = data.dataUrl; btnDesc.download = data.nombreArchivo || `${compId}.${data.tipoArchivo === "pdf" ? "pdf" : "jpg"}`;
+      contMedia.innerHTML = (data.tipoArchivo === "pdf" || data.tipo === "pdf") ? `<iframe src="${data.dataUrl}" class="w-full h-[55vh] rounded-xl border border-slate-300 bg-white"></iframe>` : `<img src="${data.dataUrl}" alt="Comprobante" class="max-h-[58vh] w-auto object-contain rounded-xl shadow" />`;
     } catch (err) { contMedia.innerHTML = `<div class="py-6 text-xs font-bold text-rose-700">Error: ${escaparHtml(err.message)}</div>`; }
   }
 
   function renderModalCapturesNota() {
     if (!notaCapturesActiva || !root.isConnected) return;
-    const n = notaCapturesActiva;
-    const pagos = Array.isArray(n.pagos) ? n.pagos : [];
-    const cont = root.querySelector("#listaPagosCaptures");
+    const n = notaCapturesActiva, pagos = Array.isArray(n.pagos) ? n.pagos : [], cont = root.querySelector("#listaPagosCaptures");
     if (!pagos.length) { cont.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-semibold">Esta nota fue emitida a crédito sin abono inicial.</div>`; return; }
     cont.innerHTML = pagos.map((p, idx) => {
-      const tieneCap = Boolean(p.comprobanteId);
-      const montoPago = Number(p.montoCanal ?? p.montoUsd ?? 0);
-      return `
-        <div class="p-3 rounded-xl border ${tieneCap ? "bg-emerald-50/70 border-emerald-300" : "bg-amber-50/70 border-amber-300"} flex flex-wrap items-center justify-between gap-2" data-cap-pidx="${idx}">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-extrabold text-slate-900">${escaparHtml(p.metodo || "Pago")}</span>
-              <span class="font-mono-ve font-extrabold text-emerald-800">${simboloCanalNota(n)}${formatearMilesComa(montoPago)}</span>
-              ${p.montoBs > 0 && String(p.metodo || "").includes("Bs") ? `<span class="font-mono-ve text-[10px] font-bold text-slate-600">(Bs. ${formatearMilesComa(p.montoBs)})</span>` : ""}
-              ${p.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Ref: ${escaparHtml(p.referencia)}</span>` : ""}
-            </div>
-            <div class="text-[11px] font-bold mt-0.5 ${tieneCap ? "text-emerald-800" : "text-amber-900"}">${tieneCap ? `✓ Comprobante adjunto: ${escaparHtml(p.captureNombre || "Soporte")}` : "⚠️ Sin comprobante adjunto todavía"}</div>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="inp-dif-cap hidden" />
-            ${tieneCap
-              ? `<button type="button" class="btn-ver-cap-modal px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer">👁 Ver</button><button type="button" class="btn-subir-cap-modal px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer">↻ Cambiar</button>`
-              : `<button type="button" class="btn-subir-cap-modal px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer">📎 Adjuntar</button>`}
-          </div>
-        </div>
-      `;
+      const tieneCap = Boolean(p.comprobanteId), montoPago = Number(p.montoCanal ?? p.montoUsd ?? 0);
+      return `<div class="p-3 rounded-xl border ${tieneCap ? "bg-emerald-50/70 border-emerald-300" : "bg-amber-50/70 border-amber-300"} flex flex-wrap items-center justify-between gap-2" data-cap-pidx="${idx}"><div class="min-w-0 flex-1"><div class="flex items-center gap-1.5 flex-wrap"><span class="font-extrabold text-slate-900">${escaparHtml(p.metodo || "Pago")}</span><span class="font-mono-ve font-extrabold text-emerald-800">${simboloCanalNota(n)}${formatearMilesComa(montoPago)}</span>${p.referencia ? `<span class="font-mono-ve text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">Ref: ${escaparHtml(p.referencia)}</span>` : ""}</div><div class="text-[11px] font-bold mt-0.5 ${tieneCap ? "text-emerald-800" : "text-amber-900"}">${tieneCap ? `✓ Comprobante adjunto: ${escaparHtml(p.captureNombre || "Soporte")}` : "⚠️ Sin comprobante adjunto todavía"}</div></div><div class="flex items-center gap-1.5 shrink-0"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" class="inp-dif-cap hidden" />${tieneCap ? `<button type="button" class="btn-ver-cap-modal px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer">👁 Ver</button><button type="button" class="btn-subir-cap-modal px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-[11px] font-bold cursor-pointer">↻ Cambiar</button>` : `<button type="button" class="btn-subir-cap-modal px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer">📎 Adjuntar</button>`}</div></div>`;
     }).join("");
   }
 
@@ -2612,59 +1989,43 @@ export async function mount(root, state) {
     notaCapturesActiva = n;
     root.querySelector("#titModalCaptures").textContent = `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`;
     root.querySelector("#visorArchivoCapture").classList.add("hidden");
-    renderModalCapturesNota();
-    modalCaptures.classList.remove("hidden");
+    renderModalCapturesNota(); modalCaptures.classList.remove("hidden");
     const primerCap = (n.pagos || []).find((p) => Boolean(p.comprobanteId));
-    if (primerCap?.comprobanteId) mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo} (${simboloCanalNota(n)}${formatearMilesComa(primerCap.montoCanal ?? primerCap.montoUsd)})`);
+    if (primerCap?.comprobanteId) mostrarArchivoEnVisor(primerCap.comprobanteId, `${primerCap.metodo}`);
   }
 
   root.querySelector("#btnCerrarModalCaptures").addEventListener("click", () => { notaCapturesActiva = null; modalCaptures.classList.add("hidden"); });
   modalCaptures.addEventListener("click", (e) => { if (e.target === modalCaptures) { notaCapturesActiva = null; modalCaptures.classList.add("hidden"); } });
-
   root.querySelector("#listaPagosCaptures").addEventListener("click", (e) => {
     const row = e.target.closest("[data-cap-pidx]");
     if (!row || !notaCapturesActiva) return;
     const pago = notaCapturesActiva.pagos?.[Number(row.dataset.capPidx)];
     if (!pago) return;
-    if (e.target.closest(".btn-ver-cap-modal") && pago.comprobanteId) mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo} (${simboloCanalNota(notaCapturesActiva)}${formatearMilesComa(pago.montoCanal ?? pago.montoUsd)})`);
+    if (e.target.closest(".btn-ver-cap-modal") && pago.comprobanteId) mostrarArchivoEnVisor(pago.comprobanteId, `${pago.metodo}`);
     else if (e.target.closest(".btn-subir-cap-modal")) row.querySelector(".inp-dif-cap")?.click();
   });
-
   root.querySelector("#listaPagosCaptures").addEventListener("change", async (e) => {
     if (!e.target.classList.contains("inp-dif-cap") || !notaCapturesActiva) return;
-    const file = e.target.files?.[0];
-    e.target.value = "";
+    const file = e.target.files?.[0]; e.target.value = "";
     if (!file) return;
-    const row = e.target.closest("[data-cap-pidx]");
-    const idx = Number(row.dataset.capPidx);
-    const n = notaCapturesActiva;
-    const pago = n.pagos?.[idx];
+    const idx = Number(e.target.closest("[data-cap-pidx]").dataset.capPidx), n = notaCapturesActiva, pago = n.pagos?.[idx];
     if (!pago) return;
     try {
-      const res = await procesarArchivoComprobante(file);
-      const now = Date.now();
-      const compId = `COMP-${n.folio || n.id}-P${idx + 1}-${now}`;
-      await setDoc(doc(refs.comprobantes(), compId), {
-        id: compId, origenTipo: "nota_entrega", notaId: n.id, folio: n.folio || n.id, pagoIndex: idx,
-        metodo: pago.metodo || "Pago", montoUsd: Number(pago.montoCanal ?? pago.montoUsd ?? 0), referencia: pago.referencia || "",
-        tipoArchivo: res.tipo, nombreArchivo: res.nombreArchivo, kb: res.kb, dataUrl: res.dataUrl,
-        clienteNombre: n.cliente?.nombre || "Cliente", clienteDoc: n.cliente?.documento || "", creadoTs: now, fechaIso: obtenerFechaLocalIso(now),
-        usuario: state.sesion?.usuario || "Administrador", creadoEn: serverTimestamp()
-      });
+      const res = await procesarArchivoComprobante(file), now = Date.now(), compId = `COMP-${n.folio || n.id}-P${idx + 1}-${now}`;
+      await setDoc(doc(refs.comprobantes(), compId), { id: compId, origenTipo: "nota_entrega", notaId: n.id, folio: n.folio || n.id, pagoIndex: idx, metodo: pago.metodo || "Pago", montoUsd: Number(pago.montoCanal ?? pago.montoUsd ?? 0), referencia: pago.referencia || "", tipoArchivo: res.tipo, nombreArchivo: res.nombreArchivo, kb: res.kb, dataUrl: res.dataUrl, clienteNombre: n.cliente?.nombre || "Cliente", clienteDoc: n.cliente?.documento || "", creadoTs: now, fechaIso: obtenerFechaLocalIso(now), usuario: state.sesion?.usuario || "Administrador", creadoEn: serverTimestamp() });
       const nuevosPagos = n.pagos.map((p, i) => (i === idx ? { ...p, tieneCapture: true, comprobanteId: compId, captureTipo: res.tipo, captureNombre: res.nombreArchivo } : p));
       const capCount = nuevosPagos.filter((p) => Boolean(p.comprobanteId)).length;
       await updateDoc(doc(refs.notasEntrega(), n.id), { pagos: nuevosPagos, tieneCapturePago: capCount > 0, pagosConCaptureCount: capCount });
       n.pagos = nuevosPagos; n.tieneCapturePago = capCount > 0; n.pagosConCaptureCount = capCount;
       cacheComprobantes.set(compId, { tipoArchivo: res.tipo, nombreArchivo: res.nombreArchivo, dataUrl: res.dataUrl });
       renderModalCapturesNota(); render();
-      await mostrarArchivoEnVisor(compId, `${pago.metodo} (${simboloCanalNota(n)}${formatearMilesComa(pago.montoCanal ?? pago.montoUsd)})`);
+      await mostrarArchivoEnVisor(compId, `${pago.metodo}`);
     } catch (err) { alert(err.message); }
   });
 
   function actualizarControlesModalEnvioUI() {
     root.querySelectorAll(".btn-pick-envtipo").forEach((b) => { b.className = b.dataset.envtipo === envTipoDraft ? "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold bg-indigo-700 text-white cursor-pointer" : "btn-pick-envtipo py-1.5 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer"; });
-    const lblAg = root.querySelector("#lblModalEnvAgencia");
-    if (lblAg) lblAg.textContent = envAgenciaDraft;
+    const lblAg = root.querySelector("#lblModalEnvAgencia"); if (lblAg) lblAg.textContent = envAgenciaDraft;
     root.querySelectorAll(".btn-pick-envmod").forEach((b) => { b.className = b.dataset.envmod === envModalidadDraft ? "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold bg-slate-900 text-white cursor-pointer" : "btn-pick-envmod py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer"; });
     root.querySelectorAll(".btn-pick-envest").forEach((b) => {
       const clsAct = envEstadoDraft === "entregado" ? "bg-emerald-700 text-white" : (envEstadoDraft === "enviado" ? "bg-indigo-700 text-white" : "bg-amber-600 text-white");
@@ -2673,19 +2034,14 @@ export async function mount(root, state) {
   }
 
   function pintarLogoFichaEntrega() {
-    const emp = state.empresa || {};
-    const nombre = emp.nombre || state.sesion?.nombreEmpresa || "VE";
-    const logo = emp.logoPlataformaBase64 || emp.logoBase64 || empUrl(emp) || "";
-    const slot = root.querySelector("#logoFichaEntrega");
+    const emp = state.empresa || {}, nombre = emp.nombre || state.sesion?.nombreEmpresa || "VE", logo = emp.logoPlataformaBase64 || emp.logoBase64 || empUrl(emp) || "", slot = root.querySelector("#logoFichaEntrega");
     if (!slot) return;
     if (logo) { slot.className = "w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden"; slot.innerHTML = `<img src="${escaparHtml(logo)}" alt="Logo" class="w-full h-full object-contain" />`; }
     else { slot.className = "w-9 h-9 rounded-xl bg-slate-900 text-white font-extrabold text-xs flex items-center justify-center shrink-0"; slot.textContent = String(nombre).trim().slice(0, 2).toUpperCase() || "VE"; }
   }
 
   function abrirModalEnvio(n) {
-    notaEnvioActivo = n;
-    const env = n.envio || {};
-    pintarLogoFichaEntrega();
+    notaEnvioActivo = n; const env = n.envio || {}; pintarLogoFichaEntrega();
     root.querySelector("#titModalEnvio").textContent = `Nota #${n.folio || n.id} • ${n.cliente?.nombre || "Cliente"}`;
     envTipoDraft = env.tipo === "delivery" ? "delivery" : "nacional";
     envAgenciaDraft = env.agencia && AGENCIAS_ENVIO.includes(env.agencia) ? env.agencia : (envTipoDraft === "delivery" ? "Delivery Local" : "MRW");
@@ -2696,15 +2052,13 @@ export async function mount(root, state) {
     root.querySelector("#envCedula").value = env.cedulaDestinatario || (n.cliente?.documento !== "V-00000000" ? n.cliente?.documento || "" : "");
     root.querySelector("#envTelefono").value = env.telefono || "";
     root.querySelector("#envGuia").value = env.guia || "";
-    actualizarControlesModalEnvioUI();
-    modalEnvio.classList.remove("hidden");
+    actualizarControlesModalEnvioUI(); modalEnvio.classList.remove("hidden");
   }
 
   function cerrarModalEnvio() { notaEnvioActivo = null; root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden"); modalEnvio.classList.add("hidden"); }
   root.querySelector("#btnCerrarModalEnvio").addEventListener("click", cerrarModalEnvio);
   root.querySelector("#btnCancelarModalEnvio").addEventListener("click", cerrarModalEnvio);
   modalEnvio.addEventListener("click", (e) => { if (e.target === modalEnvio) cerrarModalEnvio(); });
-
   root.querySelectorAll(".btn-pick-envtipo").forEach((b) => b.addEventListener("click", () => { envTipoDraft = b.dataset.envtipo || "nacional"; if (envTipoDraft === "delivery") envAgenciaDraft = "Delivery Local"; else if (envAgenciaDraft === "Delivery Local") envAgenciaDraft = "MRW"; actualizarControlesModalEnvioUI(); }));
   root.querySelector("#btnToggleModalEnvAgencia").addEventListener("click", (e) => { e.stopPropagation(); root.querySelector("#menuModalEnvAgencia")?.classList.toggle("hidden"); });
   root.querySelector("#menuModalEnvAgencia").addEventListener("click", (e) => { const btn = e.target.closest(".btn-pick-modal-envag"); if (!btn) return; envAgenciaDraft = btn.dataset.envag || "MRW"; envTipoDraft = envAgenciaDraft === "Delivery Local" ? "delivery" : "nacional"; root.querySelector("#menuModalEnvAgencia")?.classList.add("hidden"); actualizarControlesModalEnvioUI(); });
@@ -2712,24 +2066,16 @@ export async function mount(root, state) {
   root.querySelectorAll(".btn-pick-envest").forEach((b) => b.addEventListener("click", () => { envEstadoDraft = b.dataset.envest || "por_despachar"; actualizarControlesModalEnvioUI(); }));
 
   function construirTextoFichaEntrega() {
-    const empNombre = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Empresa";
-    const empRif = state.empresa?.rif || "";
-    const agencia = envAgenciaDraft;
-    const destino = root.querySelector("#envDestino").value.trim();
-    const dest = root.querySelector("#envDestinatario").value.trim();
-    const ced = root.querySelector("#envCedula").value.trim().toUpperCase();
-    const tel = root.querySelector("#envTelefono").value.trim();
-    const guia = root.querySelector("#envGuia").value.trim().toUpperCase();
+    const empNombre = state.empresa?.nombre || state.sesion?.nombreEmpresa || "Empresa", empRif = state.empresa?.rif || "";
     const modTxt = envModalidadDraft === "cod" ? "Cobro a Destino (COD)" : (envModalidadDraft === "prepagado" ? "Flete Prepagado" : "Incluido");
     const estTxt = envEstadoDraft === "entregado" ? "Entregado" : (envEstadoDraft === "enviado" ? "Enviado" : "Por despachar");
     const montoEnv = Number(notaEnvioActivo?.envio?.montoEnvioCanal ?? notaEnvioActivo?.envio?.montoEnvioUsd ?? notaEnvioActivo?.montoEnvioCanal ?? notaEnvioActivo?.montoEnvioUsd ?? 0);
-    return { empNombre, empRif, folio: notaEnvioActivo?.folio || notaEnvioActivo?.id || "---", cliente: notaEnvioActivo?.cliente?.nombre || "Cliente", agencia, destino: destino || "---", destinatario: dest || "---", cedula: ced || "---", telefono: tel || "---", modTxt, estTxt, guia: guia || "Pendiente", montoEnv };
+    return { empNombre, empRif, folio: notaEnvioActivo?.folio || notaEnvioActivo?.id || "---", agencia: envAgenciaDraft, destino: root.querySelector("#envDestino").value.trim() || "---", destinatario: root.querySelector("#envDestinatario").value.trim() || "---", cedula: root.querySelector("#envCedula").value.trim().toUpperCase() || "---", telefono: root.querySelector("#envTelefono").value.trim() || "---", modTxt, estTxt, guia: root.querySelector("#envGuia").value.trim().toUpperCase() || "Pendiente", montoEnv };
   }
 
   root.querySelector("#btnGenerarPdfEntrega").addEventListener("click", () => {
     if (!notaEnvioActivo) return;
-    const d = construirTextoFichaEntrega();
-    const logo = state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || empUrl(state.empresa) || "";
+    const d = construirTextoFichaEntrega(), logo = state.empresa?.logoPlataformaBase64 || state.empresa?.logoBase64 || empUrl(state.empresa) || "";
     const win = window.open("", "_blank", "width=760,height=640");
     if (!win) return alert("Permite las ventanas emergentes para generar el PDF de entrega.");
     win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8" /><title>Ficha de Entrega • Nota #${escaparHtml(d.folio)}</title><style>body{font-family:Arial,sans-serif;color:#0f172a;padding:28px;max-width:680px;margin:0 auto}.hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:20px}.brand{display:flex;align-items:center;gap:12px}.brand img{height:48px;width:auto;object-fit:contain}.title{font-size:18px;font-weight:800}.sub{font-size:12px;color:#475569}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}.box{border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc}.lbl{font-size:10px;font-weight:800;text-transform:uppercase;color:#64748b;margin-bottom:4px}.val{font-size:13px;font-weight:700;color:#0f172a}.guia{border:2px solid #0f172a;border-radius:10px;padding:12px;text-align:center;font-family:monospace;font-size:16px;font-weight:800;margin-top:10px}@media print{.no-print{display:none}}</style></head><body><div class="no-print" style="margin-bottom:14px;text-align:right;"><button onclick="window.print()" style="padding:8px 14px;border-radius:8px;border:0;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;">Imprimir / Guardar PDF</button></div><div class="hdr"><div class="brand">${logo ? `<img src="${escaparHtml(logo)}" alt="Logo" />` : ""}<div><div class="title">${escaparHtml(d.empNombre)}</div><div class="sub">${escaparHtml(d.empRif)}</div></div></div><div style="text-align:right;"><div style="font-size:11px;font-weight:800;color:#4338ca;text-transform:uppercase;">Registro de Entrega</div><div style="font-size:16px;font-weight:800;">Nota #${escaparHtml(d.folio)}</div></div></div><div class="grid"><div class="box"><div class="lbl">Agencia / Tipo</div><div class="val">${escaparHtml(d.agencia)} (${escaparHtml(d.estTxt)})</div></div><div class="box"><div class="lbl">Modalidad Flete</div><div class="val">${escaparHtml(d.modTxt)}${d.montoEnv > 0 ? ` — $${formatearMilesComa(d.montoEnv)}` : ""}</div></div><div class="box"><div class="lbl">Quien Recibe</div><div class="val">${escaparHtml(d.destinatario)}</div></div><div class="box"><div class="lbl">Cédula / RIF y Teléfono</div><div class="val">${escaparHtml(d.cedula)} • ${escaparHtml(d.telefono)}</div></div></div><div class="box"><div class="lbl">Destino / Oficina / Dirección</div><div class="val">${escaparHtml(d.destino)}</div></div><div class="guia">GUÍA / TRACKING: ${escaparHtml(d.guia)}</div></body></html>`);
@@ -2746,17 +2092,8 @@ export async function mount(root, state) {
   root.querySelector("#formGestionEnvio").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!notaEnvioActivo) return;
-    const btn = root.querySelector("#btnGuardarEnvio");
-    const guia = root.querySelector("#envGuia").value.trim().toUpperCase();
-    const estadoEnvio = guia && envEstadoDraft === "por_despachar" ? "enviado" : envEstadoDraft;
-    const nuevoEnvio = {
-      tipo: envTipoDraft, agencia: envAgenciaDraft, destino: root.querySelector("#envDestino").value.trim(),
-      destinatario: root.querySelector("#envDestinatario").value.trim(), cedulaDestinatario: root.querySelector("#envCedula").value.trim().toUpperCase(),
-      telefono: root.querySelector("#envTelefono").value.trim(), modalidadPagoEnvio: envModalidadDraft,
-      montoEnvioUsd: Number(notaEnvioActivo.envio?.montoEnvioUsd ?? notaEnvioActivo.montoEnvioUsd ?? 0),
-      montoEnvioCanal: Number(notaEnvioActivo.envio?.montoEnvioCanal ?? notaEnvioActivo.montoEnvioCanal ?? 0),
-      guia, estadoEnvio, actualizadoTs: Date.now()
-    };
+    const btn = root.querySelector("#btnGuardarEnvio"), guia = root.querySelector("#envGuia").value.trim().toUpperCase();
+    const nuevoEnvio = { tipo: envTipoDraft, agencia: envAgenciaDraft, destino: root.querySelector("#envDestino").value.trim(), destinatario: root.querySelector("#envDestinatario").value.trim(), cedulaDestinatario: root.querySelector("#envCedula").value.trim().toUpperCase(), telefono: root.querySelector("#envTelefono").value.trim(), modalidadPagoEnvio: envModalidadDraft, montoEnvioUsd: Number(notaEnvioActivo.envio?.montoEnvioUsd ?? notaEnvioActivo.montoEnvioUsd ?? 0), montoEnvioCanal: Number(notaEnvioActivo.envio?.montoEnvioCanal ?? notaEnvioActivo.montoEnvioCanal ?? 0), guia, estadoEnvio: guia && envEstadoDraft === "por_despachar" ? "enviado" : envEstadoDraft, actualizadoTs: Date.now() };
     btn.disabled = true; btn.textContent = "Guardando...";
     try { await updateDoc(doc(refs.notasEntrega(), notaEnvioActivo.id), { envio: nuevoEnvio, envioActualizadoEn: serverTimestamp() }); cerrarModalEnvio(); }
     catch (err) { alert("Error guardando envío: " + err.message); }
@@ -2819,27 +2156,19 @@ export async function mount(root, state) {
     }
 
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
-    if (!diasOrdenados.length) {
-      contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay ventas registradas en este rango.</div>${botonBuscarNubeHtml()}`;
-      return;
-    }
+    if (!diasOrdenados.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay ventas registradas en este rango.</div>${botonBuscarNubeHtml()}`; return; }
 
     contEl.innerHTML = diasOrdenados.map((dia, dIdx) => {
       const abierto = dIdx < 2 || Boolean(rangoDesdeIso || rangoHastaIso) || terminos.length > 0 || filtroRapido === "anuladas";
       const notasHtml = dia.notas.map((n) => {
-        const editable = esEditableHoy(n);
-        const conAbonos = tieneAbonosRegistrados(n);
-        const env = n.envio || null;
+        const editable = esEditableHoy(n), conAbonos = tieneAbonosRegistrados(n), env = n.envio || null;
         const capInfo = !n.anulada ? clasificarEstadoCaptureNota(n) : null;
         const mostrarSemaforoCap = !n.anulada && (esCapturesActivos || capInfo?.estado === "con_capture");
         const mostrarBtnEnvio = !n.anulada && (esEnviosActivos || Boolean(env));
         const tieneCambios = Array.isArray(n.cambiosDevoluciones) && n.cambiosDevoluciones.length > 0;
         const mostrarCambioDev = !n.anulada && !editable && Array.isArray(n.items) && n.items.length > 0;
-        const monCred = n.monedaCredito || "USDT";
-        const simMon = simboloMonedaDeuda(monCred);
-        const simNota = simboloCanalNota(n);
-        const totalNota = Number(n.totalCanal ?? n.totalUsd ?? 0);
-        const montoEnvioNota = Number(env?.montoEnvioCanal ?? env?.montoEnvioUsd ?? n.montoEnvioCanal ?? n.montoEnvioUsd ?? 0);
+        const monCred = n.monedaCredito || "USDT", simMon = simboloMonedaDeuda(monCred), simNota = simboloCanalNota(n);
+        const totalNota = Number(n.totalCanal ?? n.totalUsd ?? 0), montoEnvioNota = Number(env?.montoEnvioCanal ?? env?.montoEnvioUsd ?? n.montoEnvioCanal ?? n.montoEnvioUsd ?? 0);
         const estFirm = obtenerEstiloColorFirmante(n.firmanteColor || "slate");
 
         return `
@@ -2860,7 +2189,6 @@ export async function mount(root, state) {
                 </div>
                 <div class="text-xs font-extrabold text-slate-800 mt-0.5 truncate">${escaparHtml(n.cliente?.nombre || "Consumidor Final")} (${escaparHtml(n.cliente?.documento || "---")})</div>
               </div>
-
               <div class="flex flex-wrap items-center gap-1.5">
                 <div class="text-right mr-1">
                   <div class="font-mono-ve text-sm font-extrabold text-slate-950">${simNota}${formatearMilesComa(totalNota)}</div>
@@ -2879,62 +2207,20 @@ export async function mount(root, state) {
         `;
       }).join("");
 
-      return `
-        <details class="ve-card p-3.5 bg-white" ${abierto ? "open" : ""}>
-          <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div>
-              <div class="text-[11px] text-slate-500 font-bold">${dia.notas.length} nota(s)</div>
-            </div>
-            <div class="flex items-center gap-3 font-mono-ve text-xs font-extrabold">
-              <span class="text-slate-900">Ventas: $${formatearMilesComa(dia.totalNotasUsd)}</span>
-            </div>
-          </summary>
-          <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">
-            ${notasHtml}
-          </div>
-        </details>
-      `;
+      return `<details class="ve-card p-3.5 bg-white" ${abierto ? "open" : ""}><summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2"><div><div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div><div class="text-[11px] text-slate-500 font-bold">${dia.notas.length} nota(s)</div></div><div class="flex items-center gap-3 font-mono-ve text-xs font-extrabold"><span class="text-slate-900">Ventas: $${formatearMilesComa(dia.totalNotasUsd)}</span></div></summary><div class="mt-3 pt-3 border-t border-slate-200 space-y-2">${notasHtml}</div></details>`;
     }).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
   }
 
   function renderCotizacionesTab() {
-    const ahora = Date.now();
-    const terminos = obtenerTerminosBusqueda();
+    const ahora = Date.now(), terminos = obtenerTerminosBusqueda();
     const vigentes = cotizaciones.filter((c) => !esCotizacionVencida(c, ahora));
     if (vigentes.length < cotizaciones.length) state.purgarCotizacionesVencidas?.(cotizaciones);
     const filtradas = vigentes.filter((c) => !terminos.length || coincideBusqueda(`${c.folio || ""} ${c.cliente?.nombre || ""} ${c.cliente?.documento || ""}`, terminos));
-    if (!filtradas.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes. Las cotizaciones no confirmadas se borran automáticamente a los 3 días.</div>`; return; }
+    if (!filtradas.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay cotizaciones vigentes.</div>`; return; }
     contEl.innerHTML = filtradas.map((c) => {
-      const canalCot = c.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV");
-      const sim = canalCot === "EUR" ? "€" : "$";
+      const canalCot = c.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV"), sim = canalCot === "EUR" ? "€" : "$";
       const mons = Array.isArray(c.monedas) && c.monedas.length ? c.monedas : ["USD", "BS"];
-      return `
-        <div class="ve-card p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" data-cotid="${escaparHtml(c.id)}">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-mono-ve text-xs font-extrabold text-slate-950">COT #${escaparHtml(c.folio || c.id)}</span>
-              <span class="text-[10px] font-mono-ve text-slate-500">${formatearFechaHora(c.creadoTs, c.fechaIso)}</span>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ ${escaparHtml(textoVigenciaCotizacion(c, ahora))}</span>
-              <span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(canalCot)}</span>
-              <span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escaparHtml(mons.join(" · "))}</span>
-            </div>
-            <div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(c.cliente?.nombre || "Consumidor Final")} (${escaparHtml(c.cliente?.documento || "---")})</div>
-            <div class="text-[11px] text-slate-500 mt-0.5 truncate">${(c.items || []).map((it) => `${it.cantidad}× ${it.codigo || it.descripcion}`).join(" • ")}</div>
-          </div>
-          <div class="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-            <div class="text-left sm:text-right mr-1">
-              <div class="font-mono-ve text-sm font-extrabold text-slate-950">${sim}${formatearMilesComa(c.totalUsd)}</div>
-              <div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button type="button" class="btn-generar-venta-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer whitespace-nowrap">🧾 Generar Venta →</button>
-              <button type="button" class="btn-pdf-cot-archivo px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">PDF</button>
-              <button type="button" class="btn-del-cot-archivo px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">✕</button>
-            </div>
-          </div>
-        </div>
-      `;
+      return `<div class="ve-card p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5" data-cotid="${escaparHtml(c.id)}"><div class="min-w-0 flex-1"><div class="flex items-center gap-1.5 flex-wrap"><span class="font-mono-ve text-xs font-extrabold text-slate-950">COT #${escaparHtml(c.folio || c.id)}</span><span class="text-[10px] font-mono-ve text-slate-500">${formatearFechaHora(c.creadoTs, c.fechaIso)}</span><span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ ${escaparHtml(textoVigenciaCotizacion(c, ahora))}</span><span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(canalCot)}</span><span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escaparHtml(mons.join(" · "))}</span></div><div class="text-xs font-extrabold text-slate-800 mt-0.5">${escaparHtml(c.cliente?.nombre || "Consumidor Final")} (${escaparHtml(c.cliente?.documento || "---")})</div><div class="text-[11px] text-slate-500 mt-0.5 truncate">${(c.items || []).map((it) => `${it.cantidad}× ${it.codigo || it.descripcion}`).join(" • ")}</div></div><div class="flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0"><div class="text-left sm:text-right mr-1"><div class="font-mono-ve text-sm font-extrabold text-slate-950">${sim}${formatearMilesComa(c.totalUsd)}</div><div class="font-mono-ve text-[10px] text-slate-500">${(c.items || []).length} ítem(s)</div></div><div class="flex items-center gap-1.5"><button type="button" class="btn-generar-venta-cot px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer whitespace-nowrap">🧾 Generar Venta →</button><button type="button" class="btn-pdf-cot-archivo px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer">PDF</button><button type="button" class="btn-del-cot-archivo px-2 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer">✕</button></div></div></div>`;
     }).join("");
   }
 
@@ -2952,87 +2238,40 @@ export async function mount(root, state) {
       const netoCierre = Number(ci.netoCierreUsdt ?? ci.totalNetoUsdtDia ?? ci.netoCajaUsd ?? ci.totalVentasUsd ?? 0);
       const netoAlCobro = Number(ci.netoAlCobroUsdt ?? ci.netoCajaUsd ?? netoCierre);
       const variacion = Number(ci.variacionTotalUsdt ?? (esNuevoFormato ? redondear2(netoCierre - netoAlCobro) : 0));
-      const totalBs = Number(ci.totalNetoBs ?? ci.cuentaBancoBs ?? 0);
-      const bsAntesCompras = Number(ci.totalBsAntesCompras ?? totalBs);
+      const totalBs = Number(ci.totalNetoBs ?? ci.cuentaBancoBs ?? 0), bsAntesCompras = Number(ci.totalBsAntesCompras ?? totalBs);
       const comprasUsdtLista = Array.isArray(ci.comprasUsdt) ? ci.comprasUsdt : [];
-      const totalComprasBs = Number(ci.totalComprasBsGastados || 0);
-      const totalComprasUsdt = Number(ci.totalComprasUsdtRecibidos || 0);
-      const tasaPromReal = Number(ci.tasaPromedioRealComprasUsdt || 0);
-      const tasaCierre = Number(ci.tasaUsdtCierre || 0);
-      const estFirm = obtenerEstiloColorFirmante(ci.firmanteColor || "slate");
-      const quienCerro = ci.firmanteNombre || ci.usuario || "Admin";
+      const totalComprasBs = Number(ci.totalComprasBsGastados || 0), totalComprasUsdt = Number(ci.totalComprasUsdtRecibidos || 0);
+      const tasaPromReal = Number(ci.tasaPromedioRealComprasUsdt || 0), tasaCierre = Number(ci.tasaUsdtCierre || 0);
+      const estFirm = obtenerEstiloColorFirmante(ci.firmanteColor || "slate"), quienCerro = ci.firmanteNombre || ci.usuario || "Admin";
 
       const bloqueComprasHtml = comprasUsdtLista.length
-        ? `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2"><div class="flex flex-wrap items-center justify-between gap-2"><div class="text-[11px] font-extrabold text-emerald-950">💱 Compras Reales de USDT (${comprasUsdtLista.length}): +${formatearMilesComa(totalComprasUsdt)} USDT</div><div class="font-mono-ve text-[10px] font-bold text-emerald-900">Bs. iniciales: Bs. ${formatearMilesComa(bsAntesCompras)} • Gastado P2P: −Bs. ${formatearMilesComa(totalComprasBs)} (Prom.: ${formatearMilesComa(tasaPromReal)} Bs) • Restante: Bs. ${formatearMilesComa(totalBs)}</div></div><div class="space-y-1.5">${comprasUsdtLista.map((cp) => `<div class="p-2 rounded-lg bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"><div class="min-w-0 flex-1"><span class="font-mono-ve font-extrabold text-emerald-800">+${formatearMilesComa(cp.usdtComprados)} USDT</span><span class="font-mono-ve text-slate-600 ml-1">por Bs. ${formatearMilesComa(cp.montoBs)} (@ ${formatearMilesComa(cp.tasaReal)} Bs)</span><span class="text-[10px] text-slate-500 ml-1">• ${escaparHtml(cp.metodoOrigenBs || "Pago Móvil Bs.")}${cp.referencia ? ` • ${escaparHtml(cp.referencia)}` : ""}${cp.firmanteNombre ? ` • ${escaparHtml(cp.firmanteNombre)}` : ""}</span></div>${cp.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(cp.comprobanteId)}" data-title="${encodeURIComponent(`Compra ${formatearMilesComa(cp.usdtComprados)} USDT • ${ci.id}`)}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer shrink-0">👁 Capture</button>` : ""}</div>`).join("")}</div></div>`
+        ? `<div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2"><div class="flex flex-wrap items-center justify-between gap-2"><div class="text-[11px] font-extrabold text-emerald-950">💱 Compras Reales de USDT (${comprasUsdtLista.length}): +${formatearMilesComa(totalComprasUsdt)} USDT</div><div class="font-mono-ve text-[10px] font-bold text-emerald-900">Bs. iniciales: Bs. ${formatearMilesComa(bsAntesCompras)} • Gastado P2P: −Bs. ${formatearMilesComa(totalComprasBs)} (Prom.: ${formatearMilesComa(tasaPromReal)} Bs) • Restante: Bs. ${formatearMilesComa(totalBs)}</div></div><div class="space-y-1.5">${comprasUsdtLista.map((cp) => `<div class="p-2 rounded-lg bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"><div class="min-w-0 flex-1"><span class="font-mono-ve font-extrabold text-emerald-800">+${formatearMilesComa(cp.usdtComprados)} USDT</span><span class="font-mono-ve text-slate-600 ml-1">por Bs. ${formatearMilesComa(cp.montoBs)} (@ ${formatearMilesComa(cp.tasaReal)} Bs)</span><span class="text-[10px] text-slate-500 ml-1">• ${escaparHtml(cp.metodoOrigenBs || "Pago Móvil Bs.")}${cp.referencia ? ` • ${escaparHtml(cp.referencia)}` : ""}</span></div>${cp.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(cp.comprobanteId)}" data-title="${encodeURIComponent(`Compra ${formatearMilesComa(cp.usdtComprados)} USDT • ${ci.id}`)}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-[10px] font-extrabold cursor-pointer shrink-0">👁 Capture</button>` : ""}</div>`).join("")}</div></div>`
         : "";
 
-      return `
-        <details class="ve-card p-3.5 bg-white text-xs">
-          <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-mono-ve font-extrabold text-slate-950">${escaparHtml(ci.id)}</span>
-              <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${estFirm.badge}">🔐 ${escaparHtml(quienCerro)}</span>
-              ${comprasUsdtLista.length ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">💱 +${formatearMilesComa(totalComprasUsdt)} USDT P2P</span>` : ""}
-              <span class="text-slate-500">${escaparHtml(ci.fechaHoraTxt || ci.fechaIso || "")} • ${ci.cantidadNotas || 0} notas • ${ci.cantidadAbonos || 0} abonos • ${ci.cantidadGastos || 0} salidas</span>
-            </div>
-            <div class="font-mono-ve font-extrabold text-emerald-800">${esNuevoFormato || Number(ci.totalNetoUsdtDia || 0) > 0 ? `${formatearMilesComa(netoCierre)} USDT` : `Neto: $${formatearMilesComa(netoCierre)}`}</div>
-          </summary>
-          <div class="mt-3 pt-3 border-t border-slate-200 space-y-2.5">
-            <div class="flex flex-wrap gap-3 text-[11px] font-mono-ve font-bold text-slate-700">
-              <span>Ventas: ${formatearMilesComa(ci.totalVentasUsd)} ${esNuevoFormato ? "USDT" : "$"}</span>
-              <span class="text-sky-700">Abonos: +${formatearMilesComa(ci.totalAbonosUsd)} ${esNuevoFormato ? "USDT" : "$"}</span>
-              <span class="text-rose-700">Salidas: -${formatearMilesComa(ci.totalGastosUsd)} ${esNuevoFormato ? "USDT" : "$"}</span>
-              ${Number(ci.totalVueltosAlCobroUsdt || 0) > 0.009 ? `<span class="text-orange-800">Vueltos: −${formatearMilesComa(ci.totalVueltosAlCobroUsdt)} USDT</span>` : ""}
-              ${esNuevoFormato ? `<span class="text-slate-900">Al cobro: ${formatearMilesComa(netoAlCobro)} USDT</span>` : ""}
-              ${esNuevoFormato && Math.abs(variacion) >= 0.01 ? `<span class="${variacion < 0 ? "text-rose-700" : "text-emerald-700"}">Var. real: ${variacion > 0 ? "+" : ""}${formatearMilesComa(variacion)} USDT</span>` : ""}
-              <span class="text-sky-900">Bs. restantes: Bs. ${formatearMilesComa(totalBs)}</span>
-              ${tasaCierre > 0 ? `<span class="text-slate-500">USDT cierre: ${tasaCierre.toFixed(2)} Bs</span>` : ""}
-              ${Number(ci.totalGastosExternosUsd || 0) > 0 ? `<span class="text-indigo-800">Cap. Externo: ${formatearMilesComa(ci.totalGastosExternosUsd)}</span>` : ""}
-            </div>
-            ${bloqueComprasHtml}
-            ${metodosCierre.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">${metodosCierre.map(([m, v]) => {
-              if (v && typeof v === "object") {
-                const mCob = Number(v.netoAlCobroUsdt || 0), mCie = Number(v.netoCierreUsdt ?? mCob), mBs = Number(v.netoBs || 0), mCompBs = Number(v.compraBsGastados || 0), mCompUsdt = Number(v.compraUsdtRecibidos || 0), esBsMet = esMetodoBs(m);
-                return `<div class="px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]"><div class="flex items-center justify-between gap-1"><span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span><span class="font-mono-ve font-extrabold text-slate-950">${esBsMet ? `Bs. ${formatearMilesComa(mBs)}` : `${formatearMilesComa(mCie)} USDT`}</span></div><div class="font-mono-ve text-[10px] font-bold text-emerald-800">${esBsMet ? `Quedan: ${formatearMilesComa(mCie)} USDT` : `Al cobro: ${formatearMilesComa(mCob)} USDT`}</div>${mCompBs > 0 ? `<div class="font-mono-ve text-[10px] text-amber-800">P2P: −Bs. ${formatearMilesComa(mCompBs)}</div>` : ""}${mCompUsdt > 0 ? `<div class="font-mono-ve text-[10px] text-emerald-700">P2P: +${formatearMilesComa(mCompUsdt)} USDT</div>` : ""}</div>`;
-              }
-              return `<div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-1 text-[11px]"><span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span><span class="font-mono-ve font-extrabold text-slate-900">$${formatearMilesComa(v)}</span></div>`;
-            }).join("")}</div>` : ""}
-          </div>
-        </details>
-      `;
+      return `<details class="ve-card p-3.5 bg-white text-xs"><summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-1.5 flex-wrap"><span class="font-mono-ve font-extrabold text-slate-950">${escaparHtml(ci.id)}</span><span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${estFirm.badge}">🔐 ${escaparHtml(quienCerro)}</span>${comprasUsdtLista.length ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">💱 +${formatearMilesComa(totalComprasUsdt)} USDT P2P</span>` : ""}<span class="text-slate-500">${escaparHtml(ci.fechaHoraTxt || ci.fechaIso || "")} • ${ci.cantidadNotas || 0} notas • ${ci.cantidadAbonos || 0} abonos • ${ci.cantidadGastos || 0} salidas</span></div><div class="font-mono-ve font-extrabold text-emerald-800">${esNuevoFormato || Number(ci.totalNetoUsdtDia || 0) > 0 ? `${formatearMilesComa(netoCierre)} USDT` : `Neto: $${formatearMilesComa(netoCierre)}`}</div></summary><div class="mt-3 pt-3 border-t border-slate-200 space-y-2.5"><div class="flex flex-wrap gap-3 text-[11px] font-mono-ve font-bold text-slate-700"><span>Ventas: ${formatearMilesComa(ci.totalVentasUsd)} ${esNuevoFormato ? "USDT" : "$"}</span><span class="text-sky-700">Abonos: +${formatearMilesComa(ci.totalAbonosUsd)} ${esNuevoFormato ? "USDT" : "$"}</span><span class="text-rose-700">Salidas: -${formatearMilesComa(ci.totalGastosUsd)} ${esNuevoFormato ? "USDT" : "$"}</span>${Number(ci.totalVueltosAlCobroUsdt || 0) > 0.009 ? `<span class="text-orange-800">Vueltos: −${formatearMilesComa(ci.totalVueltosAlCobroUsdt)} USDT</span>` : ""}${esNuevoFormato ? `<span class="text-slate-900">Al cobro: ${formatearMilesComa(netoAlCobro)} USDT</span>` : ""}${esNuevoFormato && Math.abs(variacion) >= 0.01 ? `<span class="${variacion < 0 ? "text-rose-700" : "text-emerald-700"}">Var. real: ${variacion > 0 ? "+" : ""}${formatearMilesComa(variacion)} USDT</span>` : ""}<span class="text-sky-900">Bs. restantes: Bs. ${formatearMilesComa(totalBs)}</span>${tasaCierre > 0 ? `<span class="text-slate-500">USDT cierre: ${tasaCierre.toFixed(2)} Bs</span>` : ""}</div>${bloqueComprasHtml}${metodosCierre.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">${metodosCierre.map(([m, v]) => (v && typeof v === "object") ? `<div class="px-2.5 py-2 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5 text-[11px]"><div class="flex items-center justify-between gap-1"><span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span><span class="font-mono-ve font-extrabold text-slate-950">${esMetodoBs(m) ? `Bs. ${formatearMilesComa(v.netoBs || 0)}` : `${formatearMilesComa(v.netoCierreUsdt ?? v.netoAlCobroUsdt ?? 0)} USDT`}</span></div><div class="font-mono-ve text-[10px] font-bold text-emerald-800">${esMetodoBs(m) ? `Quedan: ${formatearMilesComa(v.netoCierreUsdt ?? 0)} USDT` : `Al cobro: ${formatearMilesComa(v.netoAlCobroUsdt || 0)} USDT`}</div></div>` : `<div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-1 text-[11px]"><span class="font-bold text-slate-700 truncate">${escaparHtml(m)}</span><span class="font-mono-ve font-extrabold text-slate-900">$${formatearMilesComa(v)}</span></div>`).join("")}</div>` : ""}</div></details>`;
     }).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
   }
 
   function renderGastos() {
-    const terminos = obtenerTerminosBusqueda();
-    const porDia = new Map();
+    const terminos = obtenerTerminosBusqueda(), porDia = new Map();
     for (const g of gastos) {
       const fIso = g.fechaIso || (g.creadoTs ? obtenerFechaLocalIso(g.creadoTs) : "");
       if (!cumpleFiltroFecha(fIso)) continue;
-      if (terminos.length && !coincideBusqueda(`${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""} ${g.montoUsd || ""} ${g.montoUsdt || ""}`, terminos)) continue;
+      if (terminos.length && !coincideBusqueda(`${g.motivo || ""} ${g.categoriaNombre || ""} ${g.metodo || ""} ${g.usuario || ""}`, terminos)) continue;
       const fKey = fIso || "Sin fecha";
       if (!porDia.has(fKey)) porDia.set(fKey, { fechaIso: fKey, items: [], totalUsdt: 0 });
-      const grp = porDia.get(fKey);
-      const valUsdt = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : Number(g.montoUsd || 0);
-      grp.items.push({ ...g, _valUsdt: valUsdt });
-      grp.totalUsdt = redondear2(grp.totalUsdt + valUsdt);
+      const grp = porDia.get(fKey), valUsdt = Number(g.montoUsdt || 0) > 0 ? Number(g.montoUsdt) : Number(g.montoUsd || 0);
+      grp.items.push({ ...g, _valUsdt: valUsdt }); grp.totalUsdt = redondear2(grp.totalUsdt + valUsdt);
     }
     const diasOrdenados = Array.from(porDia.values()).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
     if (!diasOrdenados.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">No hay gastos registrados en este rango.</div>${botonBuscarNubeHtml()}`; return; }
-    contEl.innerHTML = diasOrdenados.map((dia, dIdx) => `
-      <details class="ve-card p-3.5 bg-white" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}>
-        <summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2">
-          <div><div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div><div class="text-[11px] text-slate-500 font-bold">${dia.items.length} salida(s) registrada(s)</div></div>
-          <div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(dia.totalUsdt)} USDT</div>
-        </summary>
-        <div class="mt-3 pt-3 border-t border-slate-200 space-y-2">${dia.items.map((g) => {
-          const montoBsVal = Number(g.montoBs || 0), esExterno = g.origenFondos === "capital_externo" || g.esCapitalExterno === true, esOperativo = g.tipoGasto === "operativo";
-          return `<div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs"><div class="min-w-0 flex-1 space-y-0.5"><div class="flex items-center gap-1.5 flex-wrap">${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esOperativo ? "bg-amber-200 text-amber-950" : "bg-slate-200 text-slate-800"}">${esOperativo ? "Gasto Operativo" : "Gasto Directo"}</span><span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esExterno ? "bg-indigo-100 text-indigo-900" : "bg-emerald-100 text-emerald-900"}">${esExterno ? "Capital Externo" : "Caja Operativa"}</span><span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}</div><div class="text-[11px] text-slate-600 font-mono-ve">${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong>${montoBsVal > 0 && String(g.metodo || "").includes("Bs") ? ` • Bs. ${formatearMilesComa(montoBsVal)}` : ""}${Number(g.tasaUsdtUsada || 0) > 0 ? ` • Tasa USDT día: ${formatearMilesComa(g.tasaUsdtUsada)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}</div></div><div class="text-right shrink-0"><div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(g._valUsdt)} USDT</div></div></div>`;
-        }).join("")}</div>
-      </details>
-    `).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
+    contEl.innerHTML = diasOrdenados.map((dia, dIdx) => `<details class="ve-card p-3.5 bg-white" ${dIdx < 2 || rangoDesdeIso || rangoHastaIso ? "open" : ""}><summary class="cursor-pointer flex flex-wrap items-center justify-between gap-2"><div><div class="text-xs font-extrabold text-slate-950">📅 ${escaparHtml(formatearTituloDia(dia.fechaIso))}</div><div class="text-[11px] text-slate-500 font-bold">${dia.items.length} salida(s)</div></div><div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(dia.totalUsdt)} USDT</div></summary><div class="mt-3 pt-3 border-t border-slate-200 space-y-2">${dia.items.map((g) => {
+      const montoBsVal = Number(g.montoBs || 0), esExterno = g.origenFondos === "capital_externo" || g.esCapitalExterno === true, esOperativo = g.tipoGasto === "operativo";
+      return `<div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs"><div class="min-w-0 flex-1 space-y-0.5"><div class="flex items-center gap-1.5 flex-wrap">${g.categoriaNombre ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${escaparHtml(g.categoriaNombre)}</span>` : ""}<span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esOperativo ? "bg-amber-200 text-amber-950" : "bg-slate-200 text-slate-800"}">${esOperativo ? "Gasto Operativo" : "Gasto Directo"}</span><span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esExterno ? "bg-indigo-100 text-indigo-900" : "bg-emerald-100 text-emerald-900"}">${esExterno ? "Capital Externo" : "Caja Operativa"}</span><span class="font-extrabold text-slate-900">${escaparHtml(g.motivo || "Salida de caja")}</span>${g.tieneCapture && g.comprobanteId ? `<button type="button" data-compid="${encodeURIComponent(g.comprobanteId)}" data-title="${encodeURIComponent(g.motivo || "Comprobante de Gasto")}" class="btn-ver-comp-simple px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[10px] font-extrabold cursor-pointer">👁 Comprobante</button>` : ""}</div><div class="text-[11px] text-slate-600 font-mono-ve">${escaparHtml(g.fechaHoraTxt || formatearFechaHora(g.creadoTs, g.fechaIso))} • <strong>${escaparHtml(g.metodo)}</strong>${montoBsVal > 0 && String(g.metodo || "").includes("Bs") ? ` • Bs. ${formatearMilesComa(montoBsVal)}` : ""} • por ${escaparHtml(g.usuario || "Admin")}</div></div><div class="text-right shrink-0"><div class="font-mono-ve text-sm font-extrabold text-rose-700">-${formatearMilesComa(g._valUsdt)} USDT</div></div></div>`;
+    }).join("")}</div></details>`).join("") + (terminos.length ? botonBuscarNubeHtml() : "");
   }
 
+  /* ===== BITÁCORA GERENCIAL (CON DESGLOSE LIMPIO DE FACTURAS CARGADAS Y CONTEOS) ===== */
   function renderChipsPersonasBitacora() {
     const cont = root.querySelector("#chipsAudPersonas");
     if (!cont) return;
@@ -3049,21 +2288,103 @@ export async function mount(root, state) {
   function renderTarjetaEventoBitacora(ev) {
     const est = obtenerEstiloColorFirmante(ev.firmanteColor || "slate");
     const nomFirm = ev.firmanteNombre || ev.usuarioSesion || "Administrador";
+    const iniciales = String(nomFirm).trim().slice(0, 2).toUpperCase();
     const cambios = Array.isArray(ev.cambios) ? ev.cambios : [];
+    const accionTxt = String(ev.accion || "Movimiento");
+    const esFacturaCargada = accionTxt.toLowerCase().includes("factura nueva cargada");
+
+    // Desglose desplegable especial y limpio para "Factura Nueva Cargada"
+    if (esFacturaCargada) {
+      const nuevosRows = cambios.filter((c) => String(c.campo || "").includes("NUEVO"));
+      const existentesRows = cambios.filter((c) => !String(c.campo || "").includes("NUEVO"));
+
+      const pintarFilaFac = (c, esNuevo) => {
+        const nomLimpio = String(c.campo || "").replace(/^(✨\s*NUEVO\s*•\s*|📦\s*EXISTENTE\s*•\s*)/i, "");
+        return `
+          <div class="p-2 rounded-lg bg-white border ${esNuevo ? "border-emerald-200" : "border-sky-200"} flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+              <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${esNuevo ? "bg-emerald-100 text-emerald-900" : "bg-sky-100 text-sky-900"}">${esNuevo ? "✨ NUEVO" : "📦 EXISTENTE"}</span>
+              <span class="font-bold text-slate-900 truncate">${escaparHtml(nomLimpio)}</span>
+            </div>
+            <div class="font-mono-ve text-[11px] shrink-0">
+              ${c.antes ? `<span class="text-slate-400 mr-1">${escaparHtml(c.antes)}</span><span class="text-slate-400 mr-1">→</span>` : ""}
+              <strong class="text-emerald-800">${escaparHtml(c.despues)}</strong>
+            </div>
+          </div>
+        `;
+      };
+
+      return `
+        <details class="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2 text-xs">
+          <summary class="cursor-pointer list-none flex flex-wrap items-start justify-between gap-2">
+            <div class="flex items-start gap-2.5 min-w-0 flex-1">
+              <div class="w-8 h-8 rounded-xl ${est.avatar} font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">${escaparHtml(iniciales)}</div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-extrabold text-slate-950">${escaparHtml(nomFirm)}</span>
+                  <span class="text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white">FACTURA CARGADA</span>
+                  ${ev.entidadCodigo ? `<span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-950">${escaparHtml(ev.entidadCodigo)}</span>` : ""}
+                </div>
+                <div class="text-xs font-extrabold text-slate-950 mt-0.5">${escaparHtml(accionTxt)}</div>
+                ${ev.resumen ? `<div class="text-[11px] text-slate-700 mt-0.5">${escaparHtml(ev.resumen)}</div>` : ""}
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-[10px] font-mono-ve font-bold text-slate-500">${escaparHtml(ev.fechaHoraTxt || formatearFechaHora(ev.ts, ev.fechaIso))}</div>
+              <div class="text-[10px] font-extrabold text-emerald-800 mt-0.5">Ver desglose (${cambios.length}) ▾</div>
+            </div>
+          </summary>
+
+          <div class="pt-2.5 mt-2 border-t border-emerald-200/80 space-y-2">
+            ${nuevosRows.length ? `
+              <div class="space-y-1">
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">Productos nuevos cargados (${nuevosRows.length})</div>
+                ${nuevosRows.map((c) => pintarFilaFac(c, true)).join("")}
+              </div>
+            ` : ""}
+            ${existentesRows.length ? `
+              <div class="space-y-1">
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-900">Productos ya existentes sumados (${existentesRows.length})</div>
+                ${existentesRows.map((c) => pintarFilaFac(c, false)).join("")}
+              </div>
+            ` : ""}
+          </div>
+        </details>
+      `;
+    }
+
+    // Eventos largos (ej. creación múltiple de variantes o corrida) también se colapsan limpios si tienen > 4 líneas
+    const cambiosHtml = cambios.length > 4
+      ? `
+        <details class="pl-10">
+          <summary class="cursor-pointer text-[11px] font-extrabold text-slate-700 hover:text-slate-950">Ver desglose (${cambios.length} cambios) ▾</summary>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            ${cambios.map((c) => `<div class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono-ve flex items-center gap-1.5 flex-wrap"><span class="font-sans font-extrabold text-slate-500">${escaparHtml(c.campo)}:</span>${c.antes ? `<span class="line-through text-slate-400">${escaparHtml(c.antes)}</span><span class="text-slate-400">→</span>` : ""}<strong class="text-slate-950">${escaparHtml(c.despues)}</strong></div>`).join("")}
+          </div>
+        </details>
+      `
+      : (cambios.length
+          ? `<div class="flex flex-wrap gap-1.5 pl-10">${cambios.map((c) => `<div class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono-ve flex items-center gap-1.5 flex-wrap"><span class="font-sans font-extrabold text-slate-500">${escaparHtml(c.campo)}:</span>${c.antes ? `<span class="line-through text-slate-400">${escaparHtml(c.antes)}</span><span class="text-slate-400">→</span>` : ""}<strong class="text-slate-950">${escaparHtml(c.despues)}</strong></div>`).join("")}</div>`
+          : "");
+
     return `
       <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="flex items-start gap-2.5 min-w-0 flex-1">
-            <div class="w-8 h-8 rounded-xl ${est.avatar} font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">${escaparHtml(String(nomFirm).trim().slice(0, 2).toUpperCase())}</div>
+            <div class="w-8 h-8 rounded-xl ${est.avatar} font-extrabold text-[11px] flex items-center justify-center shrink-0 mt-0.5">${escaparHtml(iniciales)}</div>
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 flex-wrap"><span class="font-extrabold text-slate-950">${escaparHtml(nomFirm)}</span>${badgeCategoriaAuditoria(ev.categoria)}${ev.entidadCodigo ? `<span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-800">${escaparHtml(ev.entidadCodigo)}</span>` : ""}</div>
-              <div class="text-xs font-extrabold text-slate-900 mt-0.5">${escaparHtml(ev.accion || "Movimiento")}</div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-extrabold text-slate-950">${escaparHtml(nomFirm)}</span>
+                ${badgeCategoriaAuditoria(ev.categoria)}
+                ${ev.entidadCodigo ? `<span class="font-mono-ve text-[10px] font-extrabold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-800">${escaparHtml(ev.entidadCodigo)}</span>` : ""}
+              </div>
+              <div class="text-xs font-extrabold text-slate-900 mt-0.5">${escaparHtml(accionTxt)}</div>
               ${ev.resumen ? `<div class="text-[11px] text-slate-600 mt-0.5 leading-snug">${escaparHtml(ev.resumen)}</div>` : ""}
             </div>
           </div>
           <div class="text-[10px] font-mono-ve font-bold text-slate-400 shrink-0">${escaparHtml(ev.fechaHoraTxt || formatearFechaHora(ev.ts, ev.fechaIso))}</div>
         </div>
-        ${cambios.length ? `<div class="flex flex-wrap gap-1.5 pl-10">${cambios.map((c) => `<div class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono-ve flex items-center gap-1.5 flex-wrap"><span class="font-sans font-extrabold text-slate-500">${escaparHtml(c.campo)}:</span>${c.antes ? `<span class="line-through text-slate-400">${escaparHtml(c.antes)}</span><span class="text-slate-400">→</span>` : ""}<strong class="text-slate-950">${escaparHtml(c.despues)}</strong></div>`).join("")}</div>` : ""}
+        ${cambiosHtml}
       </div>
     `;
   }
@@ -3083,7 +2404,7 @@ export async function mount(root, state) {
       return true;
     });
 
-    if (!filtrados.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 space-y-1.5"><div class="text-sm font-extrabold text-slate-700">Sin movimientos en Bitácora para este filtro</div><p class="text-xs text-slate-500">Cada cambio de precio, ajuste de stock, venta con precio modificado, crédito, anulación, compra USDT o cierre quedará registrado aquí con el nombre del dueño que lo firmó.</p></div>`; return; }
+    if (!filtrados.length) { contEl.innerHTML = `<div class="ve-card bg-white text-center py-10 space-y-1.5"><div class="text-sm font-extrabold text-slate-700">Sin movimientos en Bitácora para este filtro</div><p class="text-xs text-slate-500">Cada cambio de precio, factura cargada, conteo físico, venta a crédito, anulación, compra USDT o cierre queda registrado aquí con el nombre de quien lo firmó.</p></div>`; return; }
 
     const conteoPersonas = new Map();
     let countPrecios = 0, countInv = 0, countVentas = 0, countCaja = 0;
@@ -3216,8 +2537,7 @@ export async function mount(root, state) {
           const nRef = doc(refs.notasEntrega(), nota.id), snap = await tx.get(nRef);
           if (!snap.exists()) return;
           const nData = snap.data();
-          if (nData.anulada || nData.cierreId) return;
-          if (tieneAbonosRegistrados(nData)) throw new Error("La nota ya tiene abonos registrados y no puede anularse.");
+          if (nData.anulada || nData.cierreId || tieneAbonosRegistrados(nData)) throw new Error("La nota ya no puede anularse.");
 
           const revertPorProd = new Map();
           for (const it of nData.items || []) {
