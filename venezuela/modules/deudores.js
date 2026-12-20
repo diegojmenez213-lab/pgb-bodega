@@ -234,8 +234,8 @@ function validarTasaDisponible(metodo, monedaDeuda, tasas, usandoSaldoFavor = fa
   if (esMetodoEur(metodo) && (tEur <= 0 || tDeuda <= 0)) {
     throw new Error("No hay tasa EUR activa para realizar la conversión. Presiona \"↻ Tasas\".");
   }
-  if (!esMetodoBs(metodo) && !esMetodoEur(metodo) && monedaDeuda === "EUR_BCV" && (tEur <= 0 || (tUsdt <= 0 && tBcv <= 0))) {
-    throw new Error("Faltan tasas activas (USD/EUR) para convertir el abono. Presiona \"↻ Tasas\".");
+  if (!esMetodoBs(metodo) && !esMetodoEur(metodo) && monedaDeuda !== "USDT" && (tDeuda <= 0 || (tUsdt <= 0 && tBcv <= 0))) {
+    throw new Error("Faltan tasas activas para convertir el abono a la moneda de la deuda. Presiona \"↻ Tasas\".");
   }
 }
 
@@ -380,6 +380,19 @@ function calcularMontoExactoParaSaldar(saldoDeuda, metodo, monedaDeuda, tasas) {
   }
   const tUsdt = Number(tasas.usdtActiva || tasas.bcvActiva || 0);
   return tUsdt > 0 ? redondear2(bsNecesarios / tUsdt) : redondear2(Number(saldoDeuda || 0));
+}
+
+function calcularMontoExactoFifoParaMetodo(grupo, metodo, tasas) {
+  const bsTotal = Number(grupo?.totalSaldoBs || 0);
+  const usdtTotal = Number(grupo?.totalSaldoUsd || 0);
+  if (esMetodoBs(metodo)) {
+    return bsTotal > 0 ? redondear2(bsTotal) : redondear2(usdtTotal);
+  }
+  if (esMetodoEur(metodo)) {
+    const tEur = Number(tasas.eurActiva || 0);
+    return bsTotal > 0 && tEur > 0 ? redondear2(bsTotal / tEur) : redondear2(usdtTotal);
+  }
+  return redondear2(usdtTotal);
 }
 
 function equivalenciasTexto(montoFavor, tasas, origenFavorModo = "BCV") {
@@ -770,9 +783,10 @@ export async function mount(root, state) {
       const monedaPrimeraNota = g.notas[0]?.monedaCredito || "USDT";
       const resumenDeudaTxt = formatearResumenMonedasGrupo(g);
       const metFifoAct = metodoSeleccionadoRow.get(capFifoKey) || "Efectivo USD";
+      const montoExactoFifo = calcularMontoExactoFifoParaMetodo(g, metFifoAct, tasas);
       const valFifoMostrar = montoRowDraft.has(capFifoKey)
         ? montoRowDraft.get(capFifoKey)
-        : formatearMilesComa(g.totalSaldoUsd);
+        : formatearMilesComa(montoExactoFifo);
       const refFifoMostrar = refRowDraft.get(capFifoKey) || "";
       const favorEtiqueta = g.saldoFavorTasaModo === "USDT"
         ? `${formatearMilesComa(g.saldoFavorUsd)} USDT`
@@ -865,9 +879,10 @@ export async function mount(root, state) {
               const capNota = capturesPendientes.get(capKey);
               const metNotaAct = metodoSeleccionadoRow.get(capKey) || "Efectivo USD";
               const simboloMon = simboloMoneda(monCred);
+              const montoExactoNota = calcularMontoExactoParaSaldar(n.saldoPendienteUsd, metNotaAct, monCred, tasas);
               const valNotaMostrar = montoRowDraft.has(capKey)
                 ? montoRowDraft.get(capKey)
-                : formatearMilesComa(n.saldoPendienteUsd);
+                : formatearMilesComa(montoExactoNota);
               const refNotaMostrar = refRowDraft.get(capKey) || "";
 
               const badgeEstado = n.diasTranscurridos >= 30
@@ -1081,7 +1096,6 @@ export async function mount(root, state) {
         }
         const nuevoSaldo = Math.max(0, redondear2(saldoActual - abonoAplicadoANota));
 
-        // Valoración exacta en USDT al momento del cobro para Cierre de Caja
         const tUsdtMomento = Number(tasas.usdtActiva || 0);
         let usdtAlCobro = 0;
         if (!usandoSaldoFavor) {
@@ -1539,7 +1553,7 @@ export async function mount(root, state) {
         const inpMonto = row.querySelector(".inp-abono, .inp-monto-fifo");
         const inpRef = row.querySelector(".inp-ref-abono, .inp-ref-fifo");
         if (inpRef) refRowDraft.set(rkey, inpRef.value);
-        if (inpMonto) {
+        if (inpMonto && montoRowDraft.has(rkey)) {
           const valActual = parsearNumeroConComa(inpMonto.value);
           if (valActual > 0) {
             const convertido = convertirEntreMetodos(valActual, metodoAnterior, metodoNuevo, getTasaActiva(state));
@@ -1670,7 +1684,13 @@ export async function mount(root, state) {
       await aplicarAbono(docId, folio, val, metodoSel, refTxt, false, capNota, btnAbonar);
     } else if (btnSaldar) {
       const tasas = getTasaActiva(state);
-      const montoExacto = calcularMontoExactoParaSaldar(nota.saldoPendienteUsd, metodoSel, nota.monedaCredito || "USDT", tasas);
+      const monCred = nota.monedaCredito || "USDT";
+      try {
+        validarTasaDisponible(metodoSel, monCred, tasas, false);
+      } catch (err) {
+        return alert(err.message);
+      }
+      const montoExacto = calcularMontoExactoParaSaldar(nota.saldoPendienteUsd, metodoSel, monCred, tasas);
       const fmtSaldar = esMetodoBs(metodoSel)
         ? `Bs. ${formatearMilesComa(montoExacto)}`
         : (esMetodoEur(metodoSel) ? `€${formatearMilesComa(montoExacto)}` : `$${formatearMilesComa(montoExacto)}`);
