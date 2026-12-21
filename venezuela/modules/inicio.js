@@ -116,6 +116,9 @@ function valorarMovimientoCobro(mov, tasasActuales, fallbackNota = null) {
       ? (tEur > 0 ? tEur : tBcv)
       : (modoBs === "USDT" ? (tUsdtActual > 0 ? tUsdtActual : tBcv) : (tBcv > 0 ? tBcv : tUsdtActual));
     if (mCanal > 0 && tRef > 0) bs = redondear2(mCanal * tRef);
+  } else if (esMetodoEur(met) && bs <= 0) {
+    const mEur = Number(mov?.montoEur || mov?.montoCanal || mov?.montoUsd || 0);
+    if (mEur > 0 && tEur > 0) bs = redondear2(mEur * tEur);
   }
 
   let usdtAlCobro = 0;
@@ -123,7 +126,7 @@ function valorarMovimientoCobro(mov, tasasActuales, fallbackNota = null) {
     usdtAlCobro = redondear2(mov.usdtAlCobro);
   } else if (esMetodoDirectoUsdt(met)) {
     usdtAlCobro = redondear2(mov?.montoCanal ?? mov?.montoUsd ?? 0);
-  } else if (esMetodoBs(met)) {
+  } else if (esMetodoBs(met) || esMetodoEur(met)) {
     const tCobro = Number(mov?.tasaUsdtAlCobro || fallbackNota?.tasaUsdtUsada || tUsdtActual || 0);
     usdtAlCobro = (bs > 0 && tCobro > 0)
       ? redondear2(bs / tCobro)
@@ -147,23 +150,30 @@ function valorarMovimientoCobro(mov, tasasActuales, fallbackNota = null) {
 }
 
 function calcularGastoUsdtYBs(g, tasasActuales) {
-  const tBcv = Number(tasasActuales.bcvActiva || g.tasaBcvUsada || 0);
-  const tUsdt = Number(tasasActuales.usdtActiva || g.tasaUsdtUsada || 0);
-  const tEur = Number(tasasActuales.eurActiva || g.tasaEurUsada || 0);
+  const tBcv = Number(g.tasaBcvUsada || tasasActuales.bcvActiva || 0);
+  const tUsdtCobro = Number(g.tasaUsdtUsada || tasasActuales.usdtActiva || 0);
+  const tUsdtActual = Number(tasasActuales.usdtActiva || g.tasaUsdtUsada || 0);
+  const tEur = Number(g.tasaEurUsada || tasasActuales.eurActiva || 0);
   const met = g.metodo || "Efectivo USD";
   const mOrig = Number(g.montoOriginal ?? g.montoUsd ?? 0);
   const mBs = Number(g.montoBs || 0);
 
   if (esMetodoBs(met)) {
     const bs = mBs > 0 ? redondear2(mBs) : (mOrig > 0 ? redondear2(mOrig) : (tBcv > 0 ? redondear2(Number(g.montoUsd || 0) * tBcv) : 0));
-    const usdtVal = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
-    return { usdtAlCobro: usdtVal, usdtCierre: usdtVal, bs };
+    const usdtAlCobro = Number(g.montoUsdt || 0) > 0
+      ? redondear2(g.montoUsdt)
+      : (tUsdtCobro > 0 && bs > 0 ? redondear2(bs / tUsdtCobro) : redondear2(Number(g.montoUsd || 0)));
+    const usdtCierre = tUsdtActual > 0 && bs > 0 ? redondear2(bs / tUsdtActual) : usdtAlCobro;
+    return { usdtAlCobro, usdtCierre, bs };
   }
 
   if (esMetodoEur(met)) {
     const bs = mBs > 0 ? redondear2(mBs) : (tEur > 0 ? redondear2(mOrig * tEur) : 0);
-    const usdtVal = tUsdt > 0 && bs > 0 ? redondear2(bs / tUsdt) : redondear2(Number(g.montoUsdt || g.montoUsd || 0));
-    return { usdtAlCobro: usdtVal, usdtCierre: usdtVal, bs: 0 };
+    const usdtAlCobro = Number(g.montoUsdt || 0) > 0
+      ? redondear2(g.montoUsdt)
+      : (tUsdtCobro > 0 && bs > 0 ? redondear2(bs / tUsdtCobro) : redondear2(Number(g.montoUsd || 0)));
+    const usdtCierre = tUsdtActual > 0 && bs > 0 ? redondear2(bs / tUsdtActual) : usdtAlCobro;
+    return { usdtAlCobro, usdtCierre, bs: 0 };
   }
 
   const usdtVal = redondear2(Number(g.montoUsdt || g.montoUsd || mOrig || 0));
@@ -459,6 +469,8 @@ export async function mount(root, state) {
   function calcularAlertasStockBajo(catalogo = []) {
     const alertas = [];
     for (const p of catalogo) {
+      if (!p || p.activoParaFactura === false) continue;
+
       const stockActual = Math.max(0, Number(p.stockAlmacen || 0));
       const baseRef = Math.max(
         Number(p.stockInicialCiclo || 0),
@@ -666,7 +678,6 @@ export async function mount(root, state) {
           }
         }
 
-        // Descuento exacto del vuelto entregado hoy (alineado con Cierre de Caja)
         const vueltoVal = redondear2(Number(n.vueltoEntregadoUsd ?? n.vueltoEntregadoCanal ?? 0));
         if (vueltoVal > 0.009) {
           const metVuelto = n.metodoVuelto || "Efectivo USD";
@@ -745,6 +756,9 @@ export async function mount(root, state) {
     const difTasaUsdt = redondear2(netoCierreUsdt - netoAlCobroUsdt);
 
     const diasActualizados = Array.from(mapaDias.values());
+    const variantesVisibles = catalogo.filter(
+      (p) => p && (p.activoParaFactura !== false || Number(p.stockAlmacen || 0) > 0)
+    );
     const unidadesTotales = catalogo.reduce((acc, p) => acc + Math.max(0, Number(p.stockAlmacen || 0)), 0);
 
     const cotsVigentes = cotizaciones.filter((c) => {
@@ -782,7 +796,7 @@ export async function mount(root, state) {
     root.querySelector("#kpiSemanaTotal").textContent = fmtUsdt(semanaTotal);
 
     root.querySelector("#subCardVentasHoy").textContent = `${hoyNotas} venta(s) • ${fmtUsdt(hoyTotal)}`;
-    root.querySelector("#subCardInventario").textContent = `${catalogo.length} ítems • ${unidadesTotales} und`;
+    root.querySelector("#subCardInventario").textContent = `${variantesVisibles.length} ítems • ${unidadesTotales} und`;
     root.querySelector("#subCardDeudores").textContent = carteraActivaUsdt > 0.01
       ? `${formatearMilesComa(carteraActivaUsdt)} USDT por cobrar${vencidas30 > 0 ? ` (${vencidas30} +30d)` : ""}`
       : "Cartera al día";
