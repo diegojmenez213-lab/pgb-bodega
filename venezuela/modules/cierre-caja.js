@@ -84,6 +84,10 @@ function esGastoCajaOperativa(g) {
   return true;
 }
 
+function esAbonoCajaAbierto(a) {
+  return Boolean(a && !a.cierreId && !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor");
+}
+
 function parsearNumeroConComa(raw) {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
   let s = String(raw ?? "").trim().replace(/\s+/g, "");
@@ -204,7 +208,7 @@ function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
   }
 
   let usdtAlCobro = 0;
-  if (mov?.usdtAlCobro !== undefined && mov?.usdtAlCobro !== null && Number(mov.usdtAlCobro) >= 0) {
+  if (Number(mov?.usdtAlCobro || 0) > 0) {
     usdtAlCobro = redondear2(mov.usdtAlCobro);
   } else if (esMetodoDirectoUsdt(met)) {
     usdtAlCobro = redondear2(montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc);
@@ -233,9 +237,9 @@ function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
 }
 
 function calcularEquivalentesGasto(g, tasas) {
-  const bcv = Number(tasas.bcvActiva || g.tasaBcvUsada || 0);
-  const usdt = Number(tasas.usdtActiva || g.tasaUsdtUsada || 0);
-  const eur = Number(tasas.eurActiva || g.tasaEurUsada || 0);
+  const bcvHist = Number(g.tasaBcvUsada || tasas.bcvActiva || 0);
+  const usdtHist = Number(g.tasaUsdtUsada || tasas.usdtActiva || 0);
+  const eurHist = Number(g.tasaEurUsada || tasas.eurActiva || 0);
   const metodo = g.metodo || "Efectivo USD";
 
   let montoOriginal = Number(g.montoOriginal || 0);
@@ -245,24 +249,26 @@ function calcularEquivalentesGasto(g, tasas) {
 
   if (esMetodoBs(metodo)) {
     if (montoBs <= 0 && montoOriginal > 0) montoBs = montoOriginal;
-    if (montoBs <= 0 && montoUsd > 0 && bcv > 0) montoBs = redondear2(montoUsd * bcv);
+    if (montoBs <= 0 && montoUsd > 0 && bcvHist > 0) montoBs = redondear2(montoUsd * bcvHist);
     if (montoOriginal <= 0 && montoBs > 0) montoOriginal = montoBs;
-    montoUsd = bcv > 0 && montoBs > 0 ? redondear2(montoBs / bcv) : montoUsd;
-    montoUsdt = usdt > 0 && montoBs > 0 ? redondear2(montoBs / usdt) : (montoUsdt || montoUsd);
+    if (montoUsd <= 0 && bcvHist > 0 && montoBs > 0) montoUsd = redondear2(montoBs / bcvHist);
+    if (montoUsdt <= 0) {
+      montoUsdt = usdtHist > 0 && montoBs > 0 ? redondear2(montoBs / usdtHist) : montoUsd;
+    }
   } else if (esMetodoEur(metodo)) {
     if (montoOriginal <= 0 && montoUsd > 0) montoOriginal = montoUsd;
-    if (montoBs <= 0 && montoOriginal > 0 && eur > 0) montoBs = redondear2(montoOriginal * eur);
-    if (montoUsd <= 0 && montoBs > 0 && bcv > 0) montoUsd = redondear2(montoBs / bcv);
-    if (montoUsdt <= 0) montoUsdt = (montoBs > 0 && usdt > 0) ? redondear2(montoBs / usdt) : montoUsd;
+    if (montoBs <= 0 && montoOriginal > 0 && eurHist > 0) montoBs = redondear2(montoOriginal * eurHist);
+    if (montoUsd <= 0 && montoBs > 0 && bcvHist > 0) montoUsd = redondear2(montoBs / bcvHist);
+    if (montoUsdt <= 0) montoUsdt = (montoBs > 0 && usdtHist > 0) ? redondear2(montoBs / usdtHist) : montoUsd;
   } else if (esMetodoDirectoUsdt(metodo)) {
     if (montoUsdt <= 0 && montoOriginal > 0) montoUsdt = montoOriginal;
     if (montoUsdt <= 0 && montoUsd > 0) montoUsdt = montoUsd;
-    if (montoBs <= 0 && montoUsdt > 0 && usdt > 0) montoBs = redondear2(montoUsdt * usdt);
+    if (montoBs <= 0 && montoUsdt > 0 && usdtHist > 0) montoBs = redondear2(montoUsdt * usdtHist);
     if (montoUsd <= 0) montoUsd = montoUsdt;
   } else {
     if (montoUsd <= 0 && montoOriginal > 0) montoUsd = montoOriginal;
     if (montoUsdt <= 0) montoUsdt = montoUsd;
-    if (montoBs <= 0 && montoUsd > 0 && usdt > 0) montoBs = redondear2(montoUsd * usdt);
+    if (montoBs <= 0 && montoUsd > 0 && usdtHist > 0) montoBs = redondear2(montoUsd * usdtHist);
   }
 
   return {
@@ -461,6 +467,7 @@ export async function mount(root, state) {
   let guardandoCompra = false;
   let captureCompraDraft = null;
   const cacheCapturesCC = new Map();
+  const eliminandoCompraIds = new Set();
 
   const modalVisorCC = root.querySelector("#modalVisorCaptureCC");
   root.querySelector("#btnCerrarVisorCaptureCC").addEventListener("click", () => {
@@ -578,7 +585,6 @@ export async function mount(root, state) {
         });
       }
 
-      // Descuento exacto del vuelto entregado en caja para evitar sobrantes ficticios
       const vueltoVal = redondear2(Number(n.vueltoEntregadoUsd ?? n.vueltoEntregadoCanal ?? 0));
       if (vueltoVal > 0.009) {
         const metVuelto = n.metodoVuelto || "Efectivo USD";
@@ -629,7 +635,7 @@ export async function mount(root, state) {
     for (const n of notasConAbonosAbiertos) {
       if (n.anulada || !Array.isArray(n.abonos)) continue;
       for (const ab of n.abonos) {
-        if (ab.cierreId || ab.usandoSaldoFavor || ab.metodo === "Saldo a Favor") continue;
+        if (!esAbonoCajaAbierto(ab)) continue;
         const met = ab.metodo || "Efectivo USD";
         asegurarMetodo(met);
 
@@ -759,6 +765,11 @@ export async function mount(root, state) {
       });
     }
 
+    const tasaPromedioRealComprasUsdt = totalComprasUsdtRecibidos > 0
+      ? redondear2(totalComprasBsGastados / totalComprasUsdtRecibidos)
+      : 0;
+    const tasaFallbackBs = tUsdtActual > 0 ? tUsdtActual : tasaPromedioRealComprasUsdt;
+
     let totalBsAntesCompras = 0;
     let totalNetoBs = 0;
     let netoAlCobroUsdt = 0;
@@ -774,18 +785,17 @@ export async function mount(root, state) {
         totalBsAntesCompras = redondear2(totalBsAntesCompras + rec.netoBsAntesCompras);
         totalNetoBs = redondear2(totalNetoBs + rec.netoBs);
 
-        const usdtRemanente = tUsdtActual > 0
-          ? redondear2(rec.netoBs / tUsdtActual)
-          : redondear2(rec.cobradoCierreUsdt - rec.gastoCierreUsdt - rec.vueltoCierreUsdt);
+        const usdtRemanente = tasaFallbackBs > 0
+          ? redondear2(rec.netoBs / tasaFallbackBs)
+          : (rec.compraBsGastados > 0
+              ? 0
+              : redondear2(rec.cobradoCierreUsdt - rec.gastoCierreUsdt - rec.vueltoCierreUsdt));
         rec.netoCierreUsdt = usdtRemanente;
         totalUsdtRemanenteBs = redondear2(totalUsdtRemanenteBs + usdtRemanente);
 
-        const baseComparativa = rec.compraBsGastados > 0
-          ? (tUsdtActual > 0 ? redondear2(rec.netoBs / tUsdtActual) : rec.netoCierreUsdt)
-          : rec.netoAlCobroUsdt;
         rec.variacionUsdt = rec.compraBsGastados > 0
           ? 0
-          : redondear2(rec.netoCierreUsdt - baseComparativa);
+          : redondear2(rec.netoCierreUsdt - rec.netoAlCobroUsdt);
       } else if (met === "Binance USDT") {
         rec.netoCierreUsdt = redondear2((rec.cobradoCierreUsdt - rec.gastoCierreUsdt - rec.vueltoCierreUsdt) + rec.compraUsdtRecibidos);
         rec.variacionUsdt = 0;
@@ -799,9 +809,6 @@ export async function mount(root, state) {
     }
 
     const variacionTotalUsdt = redondear2(netoCierreUsdt - netoAlCobroUsdt);
-    const tasaPromedioRealComprasUsdt = totalComprasUsdtRecibidos > 0
-      ? redondear2(totalComprasBsGastados / totalComprasUsdtRecibidos)
-      : 0;
 
     return {
       totalVentasUsd: totalVentasAlCobroUsdt,
@@ -1162,6 +1169,7 @@ export async function mount(root, state) {
     if (!btnDel) return;
     const card = e.target.closest("[data-cid]");
     const cid = card?.dataset.cid;
+    if (!cid || eliminandoCompraIds.has(cid)) return;
     const compra = comprasUsdtAbiertas.find((x) => x.id === cid);
     if (!compra) return;
 
@@ -1175,6 +1183,9 @@ export async function mount(root, state) {
     });
     if (!auth.autorizado) return;
 
+    eliminandoCompraIds.add(cid);
+    btnDel.disabled = true;
+    btnDel.textContent = "...";
     try {
       await deleteDoc(doc(colComprasUsdt, cid));
       await registrarEventoAuditoria(state, {
@@ -1187,6 +1198,12 @@ export async function mount(root, state) {
       });
     } catch (err) {
       alert("No se pudo eliminar la compra: " + err.message);
+      if (root.isConnected) {
+        btnDel.disabled = false;
+        btnDel.textContent = "✕";
+      }
+    } finally {
+      eliminandoCompraIds.delete(cid);
     }
   });
 
@@ -1398,11 +1415,15 @@ export async function mount(root, state) {
     const gastosACerrar = gastosAbiertos.filter((g) => !g.cierreId);
     const comprasACerrar = arq.comprasActivas || [];
     const notasConAbonosACerrar = notasConAbonosAbiertos.filter(
-      (n) => !n.anulada && Array.isArray(n.abonos) && n.abonos.some((a) => !a.cierreId)
+      (n) => !n.anulada && Array.isArray(n.abonos) && n.abonos.some(esAbonoCajaAbierto)
     );
 
     if (!notasACerrar.length && !gastosACerrar.length && !notasConAbonosACerrar.length && !comprasACerrar.length) {
       return alert("No hay ventas, abonos, gastos ni compras USDT abiertas para cerrar.");
+    }
+
+    if (Math.abs(arq.totalNetoBs) > 0.01 && arq.tUsdtActual <= 0) {
+      return alert("Hay bolívares pendientes por valorar al cierre pero la tasa USDT está en 0. Presiona \"↻ Tasas\" arriba antes de cerrar caja.");
     }
 
     const resumenComprasTxt = comprasACerrar.length
@@ -1422,7 +1443,6 @@ export async function mount(root, state) {
       `• Bs. reales restantes en cuenta: Bs. ${formatearMilesComa(arq.totalNetoBs)}`
     )) return;
 
-    // Cierre de caja SIEMPRE pide PIN fresco (no usa sesión por lote)
     const auth = await solicitarAutorizacionPin(state, {
       modulo: "cierre-caja",
       accion: "Aprobar Cierre de Caja",
@@ -1441,6 +1461,8 @@ export async function mount(root, state) {
       const fechaHoyLocal = obtenerFechaLocalIso(now);
       const cierreId = `CIERRE-${fechaHoyLocal}-${now}`;
       const fechaHoraTxt = formatearFechaHora(now);
+      const sigJornada = `J-${fechaHoyLocal}-${now}`;
+
       const desgloseObj = {};
       for (const [m, r] of arq.porMetodo.entries()) {
         desgloseObj[m] = {
@@ -1468,7 +1490,7 @@ export async function mount(root, state) {
         firmanteNombre: c.firmanteNombre || ""
       }));
 
-      await setDoc(doc(refs.cierresCaja(), cierreId), {
+      const cierrePayload = {
         id: cierreId,
         fechaIso: fechaHoyLocal,
         fechaHoraTxt,
@@ -1507,16 +1529,39 @@ export async function mount(root, state) {
         firmanteRol: auth.firmante?.rol || "Administrador",
         firmanteColor: auth.firmante?.color || "slate",
         creadoEn: serverTimestamp()
-      });
+      };
+
+      // Unifica actualizaciones por nota para evitar 2 escrituras al mismo documento en un batch
+      const notasMergeMap = new Map();
+      for (const n of notasACerrar) {
+        notasMergeMap.set(n.id, { cierreId, cerradaEn: fechaHoyLocal });
+      }
+      for (const n of notasConAbonosACerrar) {
+        const abonosActualizados = (n.abonos || []).map((a) => (
+          esAbonoCajaAbierto(a) ? { ...a, cierreId, cerradaEn: fechaHoyLocal } : a
+        ));
+        const prev = notasMergeMap.get(n.id) || {};
+        notasMergeMap.set(n.id, {
+          ...prev,
+          abonos: abonosActualizados,
+          tieneAbonosSinCerrar: false
+        });
+      }
 
       const batchItems = [];
-      for (const n of notasACerrar) batchItems.push({ ref: doc(refs.notasEntrega(), n.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
-      for (const g of gastosACerrar) batchItems.push({ ref: doc(refs.gastosCaja(), g.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
-      for (const c of comprasACerrar) batchItems.push({ ref: doc(colComprasUsdt, c.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
-      for (const n of notasConAbonosACerrar) {
-        const abonosActualizados = (n.abonos || []).map((a) => (a.cierreId ? a : { ...a, cierreId, cerradaEn: fechaHoyLocal }));
-        batchItems.push({ ref: doc(refs.notasEntrega(), n.id), data: { abonos: abonosActualizados, tieneAbonosSinCerrar: false } });
+      for (const [nid, data] of notasMergeMap.entries()) {
+        batchItems.push({ ref: doc(refs.notasEntrega(), nid), data });
       }
+      for (const g of gastosACerrar) {
+        batchItems.push({ ref: doc(refs.gastosCaja(), g.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
+      }
+      for (const c of comprasACerrar) {
+        batchItems.push({ ref: doc(colComprasUsdt, c.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
+      }
+
+      // El registro del cierre y el cambio de jornada se anexan al último batch atómico
+      batchItems.push({ ref: doc(refs.cierresCaja(), cierreId), data: cierrePayload });
+      batchItems.push({ ref: refs.empresaRef, data: { jornadaActivaId: sigJornada, ultimoCierreId: cierreId } });
 
       for (let i = 0; i < batchItems.length; i += LOTE_BATCH_MAX) {
         const slice = batchItems.slice(i, i + LOTE_BATCH_MAX);
@@ -1525,8 +1570,6 @@ export async function mount(root, state) {
         await batch.commit();
       }
 
-      const sigJornada = `J-${fechaHoyLocal}-${now}`;
-      await setDoc(refs.empresaRef, { jornadaActivaId: sigJornada, ultimoCierreId: cierreId }, { merge: true });
       if (state.empresa) {
         state.empresa.jornadaActivaId = sigJornada;
         state.empresa.ultimoCierreId = cierreId;
@@ -1565,7 +1608,7 @@ export async function mount(root, state) {
     if (!wrapEl.isConnected) return;
     notasAbiertas = listaNotas.filter((n) => !n.anulada && !n.cierreId);
     notasConAbonosAbiertos = listaNotas.filter(
-      (n) => !n.anulada && Array.isArray(n.abonos) && n.abonos.some((a) => !a.cierreId)
+      (n) => !n.anulada && Array.isArray(n.abonos) && n.abonos.some(esAbonoCajaAbierto)
     );
     gastosAbiertos = listaGastos.filter((g) => !g.cierreId);
     render();
