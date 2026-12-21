@@ -88,6 +88,10 @@ function esAbonoCajaAbierto(a) {
   return Boolean(a && !a.cierreId && !a.usandoSaldoFavor && a.metodo !== "Saldo a Favor");
 }
 
+function claveFirmaAbono(a = {}) {
+  return `${Number(a.ts || 0)}::${String(a.metodo || "")}::${Number(a.montoUsd || 0)}::${String(a.referencia || "")}`;
+}
+
 function parsearNumeroConComa(raw) {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
   let s = String(raw ?? "").trim().replace(/\s+/g, "");
@@ -179,15 +183,17 @@ function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
   const tUsdtActual = Number(tasasActuales.usdtActiva || tasasActuales.usdt || 0);
   const tEurActual = Number(tasasActuales.eurActiva || tasasActuales.eur || 0);
 
-  const tBcvHist = Number(docContexto?.tasaBcvUsada || tBcvActual || 0);
-  const tUsdtHist = Number(mov?.tasaUsdtAlCobro || docContexto?.tasaUsdtUsada || tUsdtActual || 0);
-  const tEurHist = Number(docContexto?.tasaEurUsada || tEurActual || 0);
+  const tBcvHist = Number(mov?.tasaBcvUsada || docContexto?.tasaBcvUsada || tBcvActual || 0);
+  const tUsdtHist = Number(mov?.tasaUsdtAlCobro || mov?.tasaUsdtUsada || docContexto?.tasaUsdtUsada || tUsdtActual || 0);
+  const tEurHist = Number(mov?.tasaEurUsada || docContexto?.tasaEurUsada || tEurActual || 0);
 
   const montoUsdDoc = Number(mov?.montoUsd || 0);
   const montoCanalDoc = Number(mov?.montoCanal ?? montoUsdDoc ?? 0);
   const montoEurDoc = Number(mov?.montoEur || 0);
-  let montoBs = Number(mov?.montoBs || 0);
+  const montoOrigDoc = Number(mov?.montoOriginal || 0);
+  let montoBs = (esMetodoBs(met) || esMetodoEur(met)) ? Number(mov?.montoBs || 0) : 0;
 
+  let eurVal = 0;
   if (esMetodoBs(met)) {
     if (montoBs <= 0) {
       const modoBs = mov?.tasaBsModo || docContexto?.tasaBsModo || docContexto?.tarifaVentaModo || "BCV";
@@ -200,7 +206,9 @@ function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
       if (baseCalc > 0 && tRefBs > 0) montoBs = redondear2(baseCalc * tRefBs);
     }
   } else if (esMetodoEur(met)) {
-    const eurVal = montoEurDoc > 0 ? montoEurDoc : (montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc);
+    eurVal = montoEurDoc > 0
+      ? montoEurDoc
+      : (montoOrigDoc > 0 ? montoOrigDoc : (montoCanalDoc > 0 ? montoCanalDoc : montoUsdDoc));
     const tEurRef = tEurHist || tEurActual || 0;
     if (montoBs <= 0 && eurVal > 0 && tEurRef > 0) {
       montoBs = redondear2(eurVal * tEurRef);
@@ -225,14 +233,20 @@ function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
   }
 
   let usdtCierre = usdtAlCobro;
-  if ((esMetodoBs(met) || esMetodoEur(met)) && montoBs > 0 && tUsdtActual > 0) {
+  if (esMetodoBs(met) && montoBs > 0 && tUsdtActual > 0) {
     usdtCierre = redondear2(montoBs / tUsdtActual);
+  } else if (esMetodoEur(met) && tUsdtActual > 0) {
+    if (eurVal > 0 && tEurActual > 0) {
+      usdtCierre = redondear2((eurVal * tEurActual) / tUsdtActual);
+    } else if (montoBs > 0) {
+      usdtCierre = redondear2(montoBs / tUsdtActual);
+    }
   }
 
   return {
     usdtAlCobro,
     usdtCierre,
-    montoBs: redondear2(montoBs)
+    montoBs: (esMetodoBs(met) || esMetodoEur(met)) ? redondear2(montoBs) : 0
   };
 }
 
@@ -263,12 +277,12 @@ function calcularEquivalentesGasto(g, tasas) {
   } else if (esMetodoDirectoUsdt(metodo)) {
     if (montoUsdt <= 0 && montoOriginal > 0) montoUsdt = montoOriginal;
     if (montoUsdt <= 0 && montoUsd > 0) montoUsdt = montoUsd;
-    if (montoBs <= 0 && montoUsdt > 0 && usdtHist > 0) montoBs = redondear2(montoUsdt * usdtHist);
     if (montoUsd <= 0) montoUsd = montoUsdt;
+    montoBs = 0;
   } else {
     if (montoUsd <= 0 && montoOriginal > 0) montoUsd = montoOriginal;
     if (montoUsdt <= 0) montoUsdt = montoUsd;
-    if (montoBs <= 0 && montoUsd > 0 && usdtHist > 0) montoBs = redondear2(montoUsd * usdtHist);
+    montoBs = 0;
   }
 
   return {
@@ -511,6 +525,7 @@ export async function mount(root, state) {
   function calcularArqueo() {
     const tasas = getTasaActiva(state);
     const tUsdtActual = Number(tasas.usdtActiva || tasas.usdt || 0);
+    const tEurActual = Number(tasas.eurActiva || tasas.eur || 0);
 
     const crearRegistroMetodo = () => ({
       cobradoAlCobroUsdt: 0,
@@ -643,7 +658,13 @@ export async function mount(root, state) {
           ? Number(ab.montoUsdEquivalente)
           : Number(ab.montoUsd || 0);
         const totalAbUsd = redondear2(baseEquiv + Number(ab.sobrepagoUsd || 0));
-        const valAb = valorarCobroEnUsdt({ ...ab, montoUsd: totalAbUsd }, n, tasas);
+        const contextoAbono = {
+          tarifaVentaModo: "BCV",
+          tasaBcvUsada: Number(ab.tasaBcvUsada || n.tasaBcvUsada || 0),
+          tasaUsdtUsada: Number(ab.tasaUsdtAlCobro || ab.tasaUsdtUsada || n.tasaUsdtUsada || 0),
+          tasaEurUsada: Number(ab.tasaEurUsada || n.tasaEurUsada || 0)
+        };
+        const valAb = valorarCobroEnUsdt({ ...ab, montoUsd: totalAbUsd }, contextoAbono, tasas);
 
         totalAbonosAlCobroUsdt = redondear2(totalAbonosAlCobroUsdt + valAb.usdtAlCobro);
         totalAbonosCierreUsdt = redondear2(totalAbonosCierreUsdt + valAb.usdtCierre);
@@ -681,9 +702,16 @@ export async function mount(root, state) {
       asegurarMetodo(met);
       const eq = calcularEquivalentesGasto(g, tasas);
       const gAlCobro = redondear2(eq.montoUsdt || eq.montoUsd);
-      const gCierre = (esMetodoBs(met) || esMetodoEur(met)) && eq.montoBs > 0 && tUsdtActual > 0
-        ? redondear2(eq.montoBs / tUsdtActual)
-        : gAlCobro;
+      let gCierre = gAlCobro;
+      if (esMetodoBs(met) && eq.montoBs > 0 && tUsdtActual > 0) {
+        gCierre = redondear2(eq.montoBs / tUsdtActual);
+      } else if (esMetodoEur(met) && tUsdtActual > 0) {
+        if (eq.montoOriginal > 0 && tEurActual > 0) {
+          gCierre = redondear2((eq.montoOriginal * tEurActual) / tUsdtActual);
+        } else if (eq.montoBs > 0) {
+          gCierre = redondear2(eq.montoBs / tUsdtActual);
+        }
+      }
 
       if (esGastoCajaOperativa(g)) {
         totalGastosCajaOpAlCobro = redondear2(totalGastosCajaOpAlCobro + gAlCobro);
@@ -1188,6 +1216,10 @@ export async function mount(root, state) {
     btnDel.textContent = "...";
     try {
       await deleteDoc(doc(colComprasUsdt, cid));
+      if (compra.comprobanteId) {
+        deleteDoc(doc(refs.comprobantes(), compra.comprobanteId)).catch(() => {});
+        cacheCapturesCC.delete(compra.comprobanteId);
+      }
       await registrarEventoAuditoria(state, {
         modulo: "cierre-caja",
         categoria: "caja",
@@ -1531,20 +1563,37 @@ export async function mount(root, state) {
         creadoEn: serverTimestamp()
       };
 
-      // Unifica actualizaciones por nota para evitar 2 escrituras al mismo documento en un batch
+      // Unifica actualizaciones por nota y relee abonos en nube para no pisar abonos registrados durante el PIN
       const notasMergeMap = new Map();
       for (const n of notasACerrar) {
         notasMergeMap.set(n.id, { cierreId, cerradaEn: fechaHoyLocal });
       }
-      for (const n of notasConAbonosACerrar) {
-        const abonosActualizados = (n.abonos || []).map((a) => (
-          esAbonoCajaAbierto(a) ? { ...a, cierreId, cerradaEn: fechaHoyLocal } : a
-        ));
-        const prev = notasMergeMap.get(n.id) || {};
-        notasMergeMap.set(n.id, {
-          ...prev,
-          abonos: abonosActualizados,
-          tieneAbonosSinCerrar: false
+
+      if (notasConAbonosACerrar.length) {
+        const snapsAbonos = await Promise.all(
+          notasConAbonosACerrar.map((n) => getDoc(doc(refs.notasEntrega(), n.id)).catch(() => null))
+        );
+        notasConAbonosACerrar.forEach((n, idx) => {
+          const firmasConfirmadas = new Set(
+            (n.abonos || []).filter(esAbonoCajaAbierto).map(claveFirmaAbono)
+          );
+          const snapFresco = snapsAbonos[idx];
+          const abonosBase = snapFresco?.exists()
+            ? (Array.isArray(snapFresco.data()?.abonos) ? snapFresco.data().abonos : [])
+            : (n.abonos || []);
+
+          const abonosActualizados = abonosBase.map((a) => (
+            esAbonoCajaAbierto(a) && firmasConfirmadas.has(claveFirmaAbono(a))
+              ? { ...a, cierreId, cerradaEn: fechaHoyLocal }
+              : a
+          ));
+          const quedanSinCerrar = abonosActualizados.some(esAbonoCajaAbierto);
+          const prev = notasMergeMap.get(n.id) || {};
+          notasMergeMap.set(n.id, {
+            ...prev,
+            abonos: abonosActualizados,
+            tieneAbonosSinCerrar: quedanSinCerrar
+          });
         });
       }
 
@@ -1648,15 +1697,42 @@ export async function mount(root, state) {
       btnRec.textContent = "↻ ...";
     }
     try {
-      const [listaNotas, listaGastos, snapCompras] = await Promise.all([
-        typeof state.obtenerNotas === "function"
-          ? state.obtenerNotas({ forzar })
-          : getDocs(refs.notasEntrega()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-        typeof state.obtenerGastos === "function"
-          ? state.obtenerGastos({ forzar })
-          : getDocs(refs.gastosCaja()).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
-        getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null)
-      ]);
+      let listaNotas = [];
+      let listaGastos = [];
+      let snapCompras = null;
+
+      if (forzar) {
+        const [snapNotasAb, snapNotasAbo, snapGastosAb, snapComp] = await Promise.all([
+          getDocs(query(refs.notasEntrega(), where("cierreId", "==", null))),
+          getDocs(query(refs.notasEntrega(), where("tieneAbonosSinCerrar", "==", true))),
+          getDocs(query(refs.gastosCaja(), where("cierreId", "==", null))),
+          getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null)
+        ]);
+        const mapaNotas = new Map();
+        snapNotasAb.docs.forEach((d) => mapaNotas.set(d.id, { id: d.id, ...d.data() }));
+        snapNotasAbo.docs.forEach((d) => mapaNotas.set(d.id, { id: d.id, ...d.data() }));
+        listaNotas = Array.from(mapaNotas.values());
+        listaGastos = snapGastosAb.docs.map((d) => ({ id: d.id, ...d.data() }));
+        snapCompras = snapComp;
+      } else {
+        const [ln, lg, snapComp] = await Promise.all([
+          typeof state.obtenerNotas === "function"
+            ? state.obtenerNotas({ forzar: false })
+            : getDocs(query(refs.notasEntrega(), where("cierreId", "==", null))).then((s) =>
+                s.docs.map((d) => ({ id: d.id, ...d.data() }))
+              ),
+          typeof state.obtenerGastos === "function"
+            ? state.obtenerGastos({ forzar: false })
+            : getDocs(query(refs.gastosCaja(), where("cierreId", "==", null))).then((s) =>
+                s.docs.map((d) => ({ id: d.id, ...d.data() }))
+              ),
+          getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null)
+        ]);
+        listaNotas = ln;
+        listaGastos = lg;
+        snapCompras = snapComp;
+      }
+
       if (!root.isConnected) return;
       if (snapCompras) {
         comprasUsdtAbiertas = snapCompras.docs
