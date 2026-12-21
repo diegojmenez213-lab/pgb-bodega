@@ -1114,6 +1114,8 @@ export async function mount(root, state) {
   root.querySelector("#btnLimpiarCot").addEventListener("click", () => {
     docEl.value = "";
     nomEl.value = "";
+    busqEl.value = "";
+    busqAbierta = false;
     carrito = [];
     ultimoClienteAplicadoId = "";
     tarifaVentaModo = esModoCalzado ? "USDT" : "BCV";
@@ -1123,6 +1125,7 @@ export async function mount(root, state) {
     sugCliEl.classList.add("hidden");
     actualizarBotonesTarifaCotUI();
     actualizarBotonesTarifaStdUI();
+    renderBusqueda();
     renderCarrito();
   });
 
@@ -1133,19 +1136,19 @@ export async function mount(root, state) {
     const docNormalizado = normalizarDocSeguro(docEl.value);
     const docCli = esDocumentoReal(docNormalizado) ? docNormalizado : "V-00000000";
     const nomCli = nomEl.value.trim() || "Consumidor Final";
+    const cliRegistrado = esDocumentoReal(docCli) ? buscarClientePorDocumentoFlexible(docCli) : null;
 
-    if (esDocumentoReal(docCli)) {
-      const cliRegistrado = buscarClientePorDocumentoFlexible(docCli);
-      if (cliRegistrado && cliRegistrado.nombre) {
-        if (normalizarTextoComparacion(nomCli) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
-          return alert(
-            `El nombre del cliente no corresponde a la cédula registrada.\n\n` +
-            `• Cédula / RIF: ${cliRegistrado.documento || cliRegistrado.id}\n` +
-            `• Nombre registrado: ${cliRegistrado.nombre}`
-          );
-        }
+    if (cliRegistrado && cliRegistrado.nombre) {
+      if (normalizarTextoComparacion(nomCli) !== normalizarTextoComparacion(cliRegistrado.nombre)) {
+        return alert(
+          `El nombre del cliente no corresponde a la cédula registrada.\n\n` +
+          `• Cédula / RIF: ${cliRegistrado.documento || cliRegistrado.id}\n` +
+          `• Nombre registrado: ${cliRegistrado.nombre}`
+        );
       }
     }
+
+    const clienteIdDestino = cliRegistrado?.id || docCli;
 
     const itemsGuardar = carrito.map((it) => {
       const pRed = redondear2(it.precioUsd);
@@ -1179,7 +1182,8 @@ export async function mount(root, state) {
     try {
       const { cotGuardada, nuevoNum } = await runTransaction(db, async (tx) => {
         const empSnap = await tx.get(refs.empresaRef);
-        const actual = Number(empSnap.data()?.correlativos?.cotizacionActual || 0);
+        const empData = empSnap.exists() ? empSnap.data() : {};
+        const actual = Number(empData?.correlativos?.cotizacionActual || 0);
         const sigNum = actual + 1;
         const sigFolio = String(sigNum).padStart(5, "0");
 
@@ -1192,7 +1196,7 @@ export async function mount(root, state) {
           validezDias: 3,
           creadoTs: now,
           expiraTs,
-          cliente: { documento: docCli, nombre: nomCli },
+          cliente: { id: clienteIdDestino, documento: docCli, nombre: nomCli },
           items: itemsGuardar,
           totalUsd,
           tarifaVentaModo,
@@ -1208,16 +1212,25 @@ export async function mount(root, state) {
         };
 
         tx.set(doc(refs.cotizaciones(), sigFolio), payload);
-        tx.set(refs.empresaRef, { correlativos: { cotizacionActual: sigNum } }, { merge: true });
+        tx.set(
+          refs.empresaRef,
+          {
+            correlativos: {
+              ...(empData?.correlativos || {}),
+              cotizacionActual: sigNum
+            }
+          },
+          { merge: true }
+        );
 
         if (esDocumentoReal(docCli)) {
           tx.set(
-            doc(refs.clientes(), docCli),
+            doc(refs.clientes(), clienteIdDestino),
             {
-              id: docCli,
+              id: clienteIdDestino,
               documento: docCli,
               nombre: nomCli,
-              ultimoMultiplicador: esModoCalzado ? 1 : factorActual,
+              ...(esModoCalzado ? {} : { ultimoMultiplicador: factorActual }),
               actualizadoEn: serverTimestamp()
             },
             { merge: true }
@@ -1228,7 +1241,9 @@ export async function mount(root, state) {
       });
 
       ultimoFolioCot = nuevoNum;
-      if (state.empresa?.correlativos) state.empresa.correlativos.cotizacionActual = nuevoNum;
+      if (state.empresa) {
+        state.empresa.correlativos = { ...(state.empresa.correlativos || {}), cotizacionActual: nuevoNum };
+      }
       actualizarFolioUI();
 
       docEl.value = "";
