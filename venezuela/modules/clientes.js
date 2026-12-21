@@ -377,18 +377,18 @@ export async function mount(root, state) {
 
     const docIdDestino = editId || docNormalizado;
 
-    if (!editId) {
-      const yaExiste = clientes.find(
-        (c) => normalizarDocSeguro(c.documento || c.id) === docNormalizado || normalizarDocSeguro(c.id) === docNormalizado
+    const yaExiste = clientes.find(
+      (c) =>
+        c.id !== docIdDestino &&
+        (normalizarDocSeguro(c.documento || c.id) === docNormalizado || normalizarDocSeguro(c.id) === docNormalizado)
+    );
+    if (yaExiste) {
+      return alert(
+        `Ya existe otro cliente registrado con esa cédula/RIF:\n\n` +
+        `• Cédula / RIF: ${obtenerDocVisible(yaExiste)}\n` +
+        `• Nombre: ${yaExiste.nombre || "---"}\n\n` +
+        `Edita esa ficha directamente para no duplicar registros.`
       );
-      if (yaExiste) {
-        return alert(
-          `Ya existe un cliente registrado con esa cédula/RIF:\n\n` +
-          `• Cédula / RIF: ${obtenerDocVisible(yaExiste)}\n` +
-          `• Nombre: ${yaExiste.nombre || "---"}\n\n` +
-          `Si deseas modificar sus datos, usa el botón "Editar" en su tarjeta.`
-        );
-      }
     }
 
     const limiteCreditoUsd = Math.max(0, parsearNumeroConComa(limCredEl.value));
