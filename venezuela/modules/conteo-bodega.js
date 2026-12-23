@@ -80,9 +80,15 @@ function formatearMilesComa(valor) {
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
-  const esModoCalzado = Boolean(
+  const esLegacyModa = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
   );
+  const usaCategoriasDinamicas = state.empresa?.modulos?.categoriasDinamicas !== undefined
+    ? Boolean(state.empresa.modulos.categoriasDinamicas)
+    : esLegacyModa;
+  const usaCargarFactura = state.empresa?.modulos?.cargarFactura !== undefined
+    ? Boolean(state.empresa.modulos.cargarFactura)
+    : esLegacyModa;
 
   const opcionesAgrupacionHtml = usaDobleInventario
     ? `
@@ -91,15 +97,15 @@ export async function mount(root, state) {
       <option value="modelo">Por Modelo</option>
     `
     : `
-      <option value="modelo" ${esModoCalzado ? "selected" : ""}>Por Modelo</option>
-      <option value="categoria" ${!esModoCalzado ? "selected" : ""}>Por Categoría</option>
+      <option value="modelo" ${usaCategoriasDinamicas ? "selected" : ""}>Por Modelo</option>
+      <option value="categoria" ${!usaCategoriasDinamicas ? "selected" : ""}>Por Categoría</option>
       <option value="marca">Por Marca</option>
     `;
 
   root.innerHTML = `
     <div id="conteoWrap" class="space-y-4 max-w-6xl mx-auto pb-20">
-      <!-- Selector principal: Conteo Físico vs. Cargar Factura -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-2xl">
+      <!-- Selector principal: Conteo Físico vs. Cargar Factura (solo si VE-3 está encendido) -->
+      <div class="${usaCargarFactura ? "grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1 rounded-2xl" : "hidden"}">
         <button type="button" data-modo-aud="conteo" class="btn-modo-aud py-2.5 px-3 rounded-xl text-xs font-extrabold bg-slate-950 text-white cursor-pointer transition flex items-center justify-center gap-1.5">
           <span>✅</span>
           <span>Conteo Físico</span>
@@ -294,7 +300,7 @@ export async function mount(root, state) {
   let marcaSeleccionada = "";
   let estadoFiltro = "pendientes";
   let filtroFactura = "todos"; // "todos" | "en_factura"
-  let modoAgrupacion = usaDobleInventario ? "ubicacion" : (esModoCalzado ? "modelo" : "categoria");
+  let modoAgrupacion = usaDobleInventario ? "ubicacion" : (usaCategoriasDinamicas ? "modelo" : "categoria");
 
   let cargando = false;
   let moviendoUbic = false;
@@ -306,7 +312,7 @@ export async function mount(root, state) {
   const guardandoIds = new Set();
   const borradoresStock = new Map();
   const stockBasePorId = new Map();
-  const facturaCantidades = new Map(); // prodId -> cantidad nueva (>0) que llega en factura
+  const facturaCantidades = new Map();
   const gruposCerrados = new Set();
   const limitesPorGrupo = new Map();
 
@@ -353,7 +359,7 @@ export async function mount(root, state) {
   }
 
   function obtenerProductosBasePorModo() {
-    if (modoPantalla === "factura") {
+    if (usaCargarFactura && modoPantalla === "factura") {
       return productos.filter((p) => p && p.activoParaFactura !== false);
     }
     return productos;
@@ -378,6 +384,7 @@ export async function mount(root, state) {
     const stats = obtenerCategoriasStats();
     const totalGlobal = base.length;
     const contadosGlobal = base.filter((p) => p.contado).length;
+    const esFac = usaCargarFactura && modoPantalla === "factura";
 
     if (catSeleccionada && !stats.some((s) => s.nombre === catSeleccionada)) catSeleccionada = "";
 
@@ -385,13 +392,13 @@ export async function mount(root, state) {
       <button type="button" data-cat="" class="btn-chip-cat px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${
         !catSeleccionada ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
       }">
-        Todas (${modoPantalla === "factura" ? totalGlobal : `${contadosGlobal}/${totalGlobal}`})
+        Todas (${esFac ? totalGlobal : `${contadosGlobal}/${totalGlobal}`})
       </button>
     `;
 
     const chipsCats = stats.map((s) => {
       const act = catSeleccionada === s.nombre;
-      const completo = modoPantalla === "conteo" && s.total > 0 && s.contados === s.total;
+      const completo = !esFac && s.total > 0 && s.contados === s.total;
       return `
         <button type="button" data-cat="${encodeURIComponent(s.nombre)}" class="btn-chip-cat px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition flex items-center gap-1.5 ${
           act
@@ -399,7 +406,7 @@ export async function mount(root, state) {
             : (completo ? "bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100" : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50")
         }">
           <span>${escaparHtml(s.nombre)}</span>
-          <span class="font-mono-ve opacity-85">${modoPantalla === "factura" ? s.total : `${s.contados}/${s.total}${completo ? " ✓" : ""}`}</span>
+          <span class="font-mono-ve opacity-85">${esFac ? s.total : `${s.contados}/${s.total}${completo ? " ✓" : ""}`}</span>
         </button>
       `;
     }).join("");
@@ -490,24 +497,26 @@ export async function mount(root, state) {
     const stats = obtenerProveedoresUnicos();
     const totalGlobal = base.length;
     const contadosGlobal = base.filter((p) => p.contado).length;
+    const esFac = usaCargarFactura && modoPantalla === "factura";
     if (provSeleccionado && !stats.some((s) => s.nombre === provSeleccionado)) provSeleccionado = "";
 
     selProvEl.innerHTML = `<option value="">Todos los Proveedores (${stats.length})</option>` + stats.map((s) => `<option value="${escaparHtml(s.nombre)}" ${provSeleccionado === s.nombre ? "selected" : ""}>${escaparHtml(s.nombre)} (${s.total})</option>`).join("");
     chipsEl.innerHTML =
-      `<button type="button" data-prov="" class="btn-chip-prov px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${!provSeleccionado ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">Todos (${modoPantalla === "factura" ? totalGlobal : `${contadosGlobal}/${totalGlobal}`})</button>` +
-      stats.map((s) => `<button type="button" data-prov="${encodeURIComponent(s.nombre)}" class="btn-chip-prov px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition flex items-center gap-1.5 ${provSeleccionado === s.nombre ? "bg-sky-900 text-white" : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50"}"><span>${escaparHtml(s.nombre)}</span><span class="font-mono-ve opacity-85">${modoPantalla === "factura" ? s.total : `${s.contados}/${s.total}`}</span></button>`).join("");
+      `<button type="button" data-prov="" class="btn-chip-prov px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${!provSeleccionado ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">Todos (${esFac ? totalGlobal : `${contadosGlobal}/${totalGlobal}`})</button>` +
+      stats.map((s) => `<button type="button" data-prov="${encodeURIComponent(s.nombre)}" class="btn-chip-prov px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition flex items-center gap-1.5 ${provSeleccionado === s.nombre ? "bg-sky-900 text-white" : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50"}"><span>${escaparHtml(s.nombre)}</span><span class="font-mono-ve opacity-85">${esFac ? s.total : `${s.contados}/${s.total}`}</span></button>`).join("");
   }
 
   function renderChipsYSelectUbicaciones() {
     if (!usaDobleInventario) return;
     const { totalGlobal, contadosGlobal, sinUbic, lista } = obtenerStatsUbicaciones();
+    const esFac = usaCargarFactura && modoPantalla === "factura";
     if (ubicSeleccionada && ubicSeleccionada !== "__SIN_UBIC__" && !lista.some((u) => u.nombre === ubicSeleccionada)) ubicSeleccionada = "";
 
     selUbicEl.innerHTML = `<option value="">Todas las Ubicaciones (${lista.length})</option><option value="__SIN_UBIC__" ${ubicSeleccionada === "__SIN_UBIC__" ? "selected" : ""}>Sin ubicación (${sinUbic.total})</option>` + lista.map((u) => `<option value="${escaparHtml(u.nombre)}" ${ubicSeleccionada === u.nombre ? "selected" : ""}>📍 ${escaparHtml(u.nombre)} (${u.total})</option>`).join("");
     chipsUbicEl.innerHTML =
-      `<button type="button" data-ubic="" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${!ubicSeleccionada ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">Todas (${modoPantalla === "factura" ? totalGlobal : `${contadosGlobal}/${totalGlobal}`})</button>` +
+      `<button type="button" data-ubic="" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${!ubicSeleccionada ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">Todas (${esFac ? totalGlobal : `${contadosGlobal}/${totalGlobal}`})</button>` +
       `<button type="button" data-ubic="${encodeURIComponent("__SIN_UBIC__")}" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${ubicSeleccionada === "__SIN_UBIC__" ? "bg-slate-950 text-white" : "bg-white border border-slate-300 text-slate-700 hover:bg-slate-50"}">Sin ubicación (${sinUbic.total})</button>` +
-      lista.map((u) => `<button type="button" data-ubic="${encodeURIComponent(u.nombre)}" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition flex items-center gap-1.5 ${ubicSeleccionada === u.nombre ? "bg-emerald-700 text-white" : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50"}"><span>📍 ${escaparHtml(u.nombre)}</span><span class="font-mono-ve opacity-85">${modoPantalla === "factura" ? u.total : `${u.contados}/${u.total}`}</span></button>`).join("");
+      lista.map((u) => `<button type="button" data-ubic="${encodeURIComponent(u.nombre)}" class="btn-chip-ubic px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition flex items-center gap-1.5 ${ubicSeleccionada === u.nombre ? "bg-emerald-700 text-white" : "bg-white border border-slate-300 text-slate-800 hover:bg-slate-50"}"><span>📍 ${escaparHtml(u.nombre)}</span><span class="font-mono-ve opacity-85">${esFac ? u.total : `${u.contados}/${u.total}`}</span></button>`).join("");
   }
 
   function obtenerUniversoActual() {
@@ -556,6 +565,10 @@ export async function mount(root, state) {
   }
 
   function actualizarBarraResumenFactura() {
+    if (!usaCargarFactura) {
+      barraFacturaEl.classList.add("hidden");
+      return;
+    }
     let itemsCount = 0;
     let totalUnds = 0;
     let totalCosto = 0;
@@ -588,7 +601,8 @@ export async function mount(root, state) {
   }
 
   function cumpleFiltroProducto(p) {
-    if (modoPantalla === "factura") {
+    const esFac = usaCargarFactura && modoPantalla === "factura";
+    if (esFac) {
       if (p.activoParaFactura === false) return false;
       if (filtroFactura === "en_factura" && (Number(facturaCantidades.get(p.id) || 0) <= 0)) return false;
     }
@@ -606,7 +620,7 @@ export async function mount(root, state) {
       }
     }
 
-    if (modoPantalla === "conteo") {
+    if (!esFac) {
       if (estadoFiltro === "pendientes" && p.contado) return false;
       if (estadoFiltro === "contados" && !p.contado) return false;
       if (estadoFiltro === "con_stock" && Number(p.stockAlmacen || 0) <= 0) return false;
@@ -718,9 +732,10 @@ export async function mount(root, state) {
   }
 
   function renderEstadoVacio() {
+    const esFac = usaCargarFactura && modoPantalla === "factura";
     listaEl.innerHTML = `
       <div class="ve-card bg-white text-center py-10 text-xs text-slate-500 font-bold">
-        ${modoPantalla === "factura"
+        ${esFac
           ? (filtroFactura === "en_factura" ? "Aún no has ingresado cantidades en esta factura." : "No hay productos activos para factura con este filtro.")
           : (estadoFiltro === "pendientes" ? "¡Excelente! No quedan productos pendientes en esta vista." : "No hay productos que coincidan con este filtro.")}
       </div>
@@ -728,7 +743,8 @@ export async function mount(root, state) {
   }
 
   function actualizarUIModoPantalla() {
-    const esFac = modoPantalla === "factura";
+    const esFac = usaCargarFactura && modoPantalla === "factura";
+    if (!usaCargarFactura) modoPantalla = "conteo";
     root.querySelectorAll(".btn-modo-aud").forEach((b) => {
       const act = b.dataset.modoAud === modoPantalla;
       b.className = act
@@ -755,7 +771,8 @@ export async function mount(root, state) {
     renderChipsYSelectProveedores();
     renderChipsYSelectUbicaciones();
 
-    if (modoPantalla === "conteo") {
+    const esFac = usaCargarFactura && modoPantalla === "factura";
+    if (!esFac) {
       actualizarBarraProgreso();
     } else {
       const activosFac = obtenerProductosBasePorModo().length;
@@ -794,8 +811,6 @@ export async function mount(root, state) {
       if (modoAgrupacion === "proveedor") return "🏭 ";
       return clave === "SIN UBICACIÓN" ? "⬜ " : "📍 ";
     };
-
-    const esFac = modoPantalla === "factura";
 
     listaEl.innerHTML = clavesOrdenadas.map((clave) => {
       const items = grupos.get(clave);
@@ -880,7 +895,7 @@ export async function mount(root, state) {
 
   /* ===== CARGA ATÓMICA DE FACTURA NUEVA AL INVENTARIO ===== */
   async function ejecutarCargaFactura() {
-    if (cargandoFactura) return;
+    if (!usaCargarFactura || cargandoFactura) return;
     const entradas = [];
     for (const [pid, cantRaw] of facturaCantidades.entries()) {
       const cant = Math.max(0, parseInt(cantRaw, 10) || 0);
@@ -1041,6 +1056,7 @@ export async function mount(root, state) {
 
   root.querySelectorAll(".btn-modo-aud").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (!usaCargarFactura) return;
       modoPantalla = btn.dataset.modoAud === "factura" ? "factura" : "conteo";
       limitesPorGrupo.clear();
       render();
