@@ -238,11 +238,11 @@ function construirClaveVariantePrecio(item = {}) {
   return [cod, talla, color].filter(Boolean).join("__");
 }
 
-function extraerBaseUsdtDesdePrecioYCanal(precio, canal = "USDT") {
+function extraerBaseUsdtDesdePrecioYCanal(precio, canal = "USDT", recargoBcv = 10, recargoEur = 5) {
   const p = Number(precio || 0);
   if (p <= 0) return 0;
-  if (canal === "BCV") return Math.max(0, redondear2(p - 10));
-  if (canal === "EUR") return Math.max(0, redondear2(p - 5));
+  if (canal === "BCV") return Math.max(0, redondear2(p - recargoBcv));
+  if (canal === "EUR") return Math.max(0, redondear2(p - recargoEur));
   return redondear2(p);
 }
 
@@ -250,32 +250,42 @@ export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const fMayor = Number(state.empresa?.precios?.factorMayor) || 2.0;
   const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
+  const recargoBcv = Number(state.empresa?.precios?.recargoBcv ?? 10);
+  const recargoEur = Number(state.empresa?.precios?.recargoEur ?? 5);
+
   const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
-  const esModoCalzado = Boolean(
+  const esLegacyModa = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
   );
-  const esCapturesActivos = Boolean(
-    state.empresa?.capturesPagos || state.empresa?.modulos?.capturesPagos || esModoCalzado
-  );
+  const usaPrecioDirecto = state.empresa?.precios?.modo
+    ? state.empresa.precios.modo === "precio_directo"
+    : esLegacyModa;
+  const usaEnvios = state.empresa?.modulos?.enviosNacionales !== undefined
+    ? Boolean(state.empresa.modulos.enviosNacionales)
+    : Boolean(state.empresa?.enviosNacionales);
+  const esCapturesActivos = state.empresa?.modulos?.capturesPagos !== undefined
+    ? Boolean(state.empresa.modulos.capturesPagos)
+    : Boolean(state.empresa?.capturesPagos || esLegacyModa);
+
   const monedasVisibles = Array.isArray(state.empresa?.monedasVisibles) && state.empresa.monedasVisibles.length
     ? state.empresa.monedasVisibles
     : ["USD", "BS"];
 
-  let tarifaVentaModo = esModoCalzado ? "USDT" : "BCV";
+  let tarifaVentaModo = usaPrecioDirecto ? "USDT" : "BCV";
   const lblAlm = usaDobleInventario
-    ? (esModoCalzado ? "Tienda" : "Almacén")
+    ? (esLegacyModa ? "Tienda" : "Almacén")
     : "Stock";
   const lblPla = usaDobleInventario
-    ? (esModoCalzado ? "Depósito" : "Planta")
+    ? (esLegacyModa ? "Depósito" : "Planta")
     : "Catálogo";
 
-  const tarifasSelectorHtml = esModoCalzado
+  const tarifasSelectorHtml = usaPrecioDirecto
     ? `
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">Tarifa:</span>
         <button type="button" data-tarifa="USDT" class="btn-tarifa px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer bg-slate-950 text-white">USDT (Base)</button>
-        <button type="button" data-tarifa="BCV" class="btn-tarifa px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer bg-slate-100 text-slate-700 hover:bg-slate-200">BCV (+10)</button>
-        <button type="button" data-tarifa="EUR" class="btn-tarifa px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer bg-slate-100 text-slate-700 hover:bg-slate-200">EUR (+5)</button>
+        <button type="button" data-tarifa="BCV" class="btn-tarifa px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer bg-slate-100 text-slate-700 hover:bg-slate-200">BCV (+${recargoBcv})</button>
+        <button type="button" data-tarifa="EUR" class="btn-tarifa px-3 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer bg-slate-100 text-slate-700 hover:bg-slate-200">EUR (+${recargoEur})</button>
       </div>
     `
     : `
@@ -339,7 +349,7 @@ export async function mount(root, state) {
               <div class="text-xs text-slate-400 text-center py-8">Busca y agrega productos arriba para armar la venta.</div>
             </div>
 
-            <div id="bloqueEnvioPos" class="pt-3 border-t border-slate-100 space-y-2.5">
+            <div id="bloqueEnvioPos" class="${usaEnvios ? "" : "hidden "}pt-3 border-t border-slate-100 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
                 <label class="flex items-center gap-2 text-xs font-extrabold text-slate-800 cursor-pointer">
                   <input id="chkActivarEnvio" type="checkbox" class="w-4 h-4 rounded cursor-pointer" />
@@ -599,7 +609,7 @@ export async function mount(root, state) {
   function convertirCanalAUsdBase(montoCanal, tasas) {
     const val = Math.max(0, Number(montoCanal || 0));
     if (val <= 0) return 0;
-    if (esModoCalzado) return redondear2(val);
+    if (usaPrecioDirecto) return redondear2(val);
     if (tarifaVentaModo === "BS") return tasas.bcvActiva > 0 ? redondear2(val / tasas.bcvActiva) : 0;
     if (tarifaVentaModo === "EUR") {
       return tasas.bcvActiva > 0 && tasas.eurActiva > 0
@@ -665,7 +675,7 @@ export async function mount(root, state) {
   }
 
   function obtenerMontoEnvioEnMonedaCanal() {
-    if (!envioActivo || modalidadEnvio !== "prepagado") return 0;
+    if (!usaEnvios || !envioActivo || modalidadEnvio !== "prepagado") return 0;
     return Math.max(0, parsearNumeroConComa(inpMontoEnvioEl.value));
   }
 
@@ -674,7 +684,7 @@ export async function mount(root, state) {
   }
 
   function construirObjetoEnvio(tasas) {
-    if (!envioActivo) return null;
+    if (!usaEnvios || !envioActivo) return null;
     const montoCanal = modalidadEnvio === "prepagado" ? obtenerMontoEnvioEnMonedaCanal() : 0;
     const montoUsd = modalidadEnvio === "prepagado" ? obtenerMontoEnvioEnUsdBase(tasas) : 0;
     return {
@@ -693,8 +703,8 @@ export async function mount(root, state) {
   }
 
   function sincronizarUIEnvio() {
-    panelEnvioEl.classList.toggle("hidden", !envioActivo);
-    if (!envioActivo) {
+    panelEnvioEl.classList.toggle("hidden", !usaEnvios || !envioActivo);
+    if (!usaEnvios || !envioActivo) {
       root.querySelector("#lblEnvioResumen").textContent = "";
       return;
     }
@@ -749,7 +759,7 @@ export async function mount(root, state) {
     });
   }
 
-  chkEnvioEl.addEventListener("change", () => {
+  chkEnvioEl?.addEventListener("change", () => {
     envioActivo = chkEnvioEl.checked;
     if (envioActivo && !inpDestEnvioEl.value.trim() && cliNomEl.value.trim()) inpDestEnvioEl.value = cliNomEl.value.trim();
     if (envioActivo && !inpCedEnvioEl.value.trim() && cliDocEl.value.trim()) inpCedEnvioEl.value = cliDocEl.value.trim().toUpperCase();
@@ -757,9 +767,9 @@ export async function mount(root, state) {
     actualizarTotales();
   });
 
-  btnEnvDelEl.addEventListener("click", () => { tipoEnvio = "delivery"; sincronizarUIEnvio(); actualizarTotales(); });
-  btnEnvNacEl.addEventListener("click", () => { tipoEnvio = "nacional"; sincronizarUIEnvio(); actualizarTotales(); });
-  panelEnvioEl.addEventListener("click", (e) => {
+  btnEnvDelEl?.addEventListener("click", () => { tipoEnvio = "delivery"; sincronizarUIEnvio(); actualizarTotales(); });
+  btnEnvNacEl?.addEventListener("click", () => { tipoEnvio = "nacional"; sincronizarUIEnvio(); actualizarTotales(); });
+  panelEnvioEl?.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-pick-emod");
     if (!btn) return;
     modalidadEnvio = btn.dataset.emod || "cod";
@@ -778,11 +788,11 @@ export async function mount(root, state) {
 
   function precioListaProducto(p) {
     const costo = Number(p.costoUsd || 0);
-    if (esModoCalzado) {
+    if (usaPrecioDirecto) {
       const baseUsdt = Number(p.precioVentaUsdt || p.precioVentaFijoUsd || costo || 0);
       if (baseUsdt <= 0) return 0;
-      if (tarifaVentaModo === "BCV") return Number(p.precioVentaBcvUsd || (baseUsdt + 10).toFixed(2));
-      if (tarifaVentaModo === "EUR") return Number(p.precioVentaEurBcv || (baseUsdt + 5).toFixed(2));
+      if (tarifaVentaModo === "BCV") return Number(p.precioVentaBcvUsd || (baseUsdt + recargoBcv).toFixed(2));
+      if (tarifaVentaModo === "EUR") return Number(p.precioVentaEurBcv || (baseUsdt + recargoEur).toFixed(2));
       return Number(baseUsdt.toFixed(2));
     }
 
@@ -1054,7 +1064,7 @@ export async function mount(root, state) {
     root.querySelector("#bloqueCreditoPos").classList.toggle("hidden", !esCredito);
     root.querySelector("#bloqueVueltoPos").classList.toggle("hidden", esCredito || t.vueltoCanal <= 0.01);
 
-    const hayEnvio = envioActivo && modalidadEnvio === "prepagado" && t.montoEnvioCanal > 0;
+    const hayEnvio = usaEnvios && envioActivo && modalidadEnvio === "prepagado" && t.montoEnvioCanal > 0;
     root.querySelector("#filaSubProdPos").classList.toggle("hidden", !hayEnvio);
     root.querySelector("#filaEnvioTotPos").classList.toggle("hidden", !hayEnvio);
     if (hayEnvio) {
@@ -1065,8 +1075,8 @@ export async function mount(root, state) {
     }
 
     const lblTot = root.querySelector("#posLblTotalPrincipal");
-    if (esModoCalzado) {
-      lblTot.textContent = tarifaVentaModo === "BCV" ? "TOTAL A PAGAR (BCV +10)" : (tarifaVentaModo === "EUR" ? "TOTAL A PAGAR (EUR +5)" : "TOTAL A PAGAR (USDT)");
+    if (usaPrecioDirecto) {
+      lblTot.textContent = tarifaVentaModo === "BCV" ? `TOTAL A PAGAR (BCV +${recargoBcv})` : (tarifaVentaModo === "EUR" ? `TOTAL A PAGAR (EUR +${recargoEur})` : "TOTAL A PAGAR (USDT)");
     } else {
       lblTot.textContent = `TOTAL A PAGAR (${tarifaVentaModo})`;
     }
@@ -1077,7 +1087,7 @@ export async function mount(root, state) {
       : (tarifaVentaModo === "EUR" ? tasas.eurActiva : tasas.usdtActiva);
     const lineasEq = [];
     if (!esBs && monedasVisibles.includes("BS")) lineasEq.push(`Total en Bs.: ${tasaRefBsActiva > 0 ? fmtBs(t.totalBsEquiv) : "Sin tasa"}`);
-    if (!esModoCalzado) {
+    if (!usaPrecioDirecto) {
       if (monedasVisibles.includes("EUR") && tasas.eurActiva > 0) lineasEq.push(`Ref. EUR: € ${formatearMilesComa(tarifaVentaModo === "EUR" ? t.totalCanal : (t.totalBsEquiv / tasas.eurActiva))}`);
       if (monedasVisibles.includes("USDT") && tasas.usdtActiva > 0) lineasEq.push(`Ref. USDT: ${formatearMilesComa(tarifaVentaModo === "USDT" ? t.totalCanal : (t.totalBsEquiv / tasas.usdtActiva))} USDT`);
     } else {
@@ -1087,7 +1097,7 @@ export async function mount(root, state) {
     }
     root.querySelector("#posEquivalentes").innerHTML = lineasEq.map((x) => `<div>${x}</div>`).join("");
 
-    if (envioActivo && modalidadEnvio === "prepagado" && t.montoEnvioCanal > 0) {
+    if (usaEnvios && envioActivo && modalidadEnvio === "prepagado" && t.montoEnvioCanal > 0) {
       const envBs = !esBs && t.totalCanal > 0 ? (t.montoEnvioCanal * (t.totalBsEquiv / t.totalCanal)) : t.montoEnvioCanal;
       root.querySelector("#txtEquivEnvioBs").textContent = esBs ? (tasas.usdtActiva > 0 ? `≈ ${formatearMilesComa(t.montoEnvioCanal / tasas.usdtActiva)} USDT` : "") : (envBs > 0 ? `≈ ${fmtBs(envBs)}` : "");
     } else {
@@ -1512,14 +1522,14 @@ export async function mount(root, state) {
       (tarifaVentaModo === "EUR" && monedaCredito === "EUR_BCV")
     );
 
-    const requiereBs = vueltoBsRequerido || (!esModoCalzado && tarifaVentaModo === "BS") ||
+    const requiereBs = vueltoBsRequerido || (!usaPrecioDirecto && tarifaVentaModo === "BS") ||
       pagosConstruidos.some((p) => esMetodoBs(p.metodo) && (Number(p.montoBs || 0) > 0 || Number(p.montoCanal || 0) > 0)) ||
-      (esModoCalzado && envioObj && envioObj.modalidadPagoEnvio === "prepagado" && Number(envioObj.montoEnvioCanal || 0) > 0 && tarifaVentaModo === "BCV") ||
+      (usaPrecioDirecto && envioObj && envioObj.modalidadPagoEnvio === "prepagado" && Number(envioObj.montoEnvioCanal || 0) > 0 && tarifaVentaModo === "BCV") ||
       (requiereConversionCred && (monedaCredito === "USD_BCV" || tarifaVentaModo === "BCV" || tarifaVentaModo === "MAYOR"));
-    const requiereEur = (!esModoCalzado && tarifaVentaModo === "EUR") || (esModoCalzado && tarifaVentaModo === "EUR") ||
+    const requiereEur = (!usaPrecioDirecto && tarifaVentaModo === "EUR") || (usaPrecioDirecto && tarifaVentaModo === "EUR") ||
       pagosConstruidos.some((p) => esMetodoEur(p.metodo) && (Number(p.montoEur || 0) > 0 || Number(p.montoCanal || 0) > 0)) ||
       (requiereConversionCred && (monedaCredito === "EUR_BCV" || tarifaVentaModo === "EUR"));
-    const requiereUsdt = vueltoBsRequerido || (!esModoCalzado && tarifaVentaModo === "USDT") ||
+    const requiereUsdt = vueltoBsRequerido || (!usaPrecioDirecto && tarifaVentaModo === "USDT") ||
       pagosConstruidos.some((p) => (esMetodoBs(p.metodo) || esMetodoEur(p.metodo)) && (Number(p.montoBs || 0) > 0 || Number(p.montoCanal || 0) > 0)) ||
       (requiereConversionCred && (monedaCredito === "USDT" || tarifaVentaModo === "USDT"));
 
@@ -1584,7 +1594,7 @@ export async function mount(root, state) {
       if (mCanal <= 0) continue;
       let mUsd = 0, mBs = 0, mEur = 0, tasaBsModo = "";
 
-      if (esModoCalzado) {
+      if (usaPrecioDirecto) {
         mUsd = redondear2(mCanal);
         if (esMetodoBs(p.metodo)) {
           if (tarifaVentaModo === "BCV") { mBs = tasas.bcvActiva > 0 ? redondear2(mCanal * tasas.bcvActiva) : 0; tasaBsModo = resolverEtiquetaBcvActual(state); }
@@ -1610,7 +1620,7 @@ export async function mount(root, state) {
 
       const usdtAlCobro = calcularUsdtAlCobro({ montoCanal: mCanal, montoBs: mBs, metodo: p.metodo, tasas });
       const pagoIdx = pagosConstruidos.length;
-      const tieneCap = Boolean(p.captureObj?.dataUrl);
+      const tieneCap = esCapturesActivos && Boolean(p.captureObj?.dataUrl);
       const compId = tieneCap ? `COMP-POS-P${pagoIdx + 1}-${ahoraTs}` : "";
       if (tieneCap) capturesParaGuardar.push({ compId, pagoIdx, metodo: p.metodo, montoUsd: mUsd, referencia: String(p.referencia || "").trim(), captureObj: p.captureObj });
 
@@ -1810,17 +1820,17 @@ export async function mount(root, state) {
 
         if (esCliReal || cliNombre !== "Consumidor Final" || saldoFavorFinal > 0.01 || cliSnap.exists()) {
           const preciosCli = (cliDataPrev.preciosPorVariante && typeof cliDataPrev.preciosPorVariante === "object") ? { ...cliDataPrev.preciosPorVariante } : {};
-          if (esModoCalzado && esCliReal) {
+          if (usaPrecioDirecto && esCliReal) {
             for (const it of itemsGuardados) {
               const claveVar = construirClaveVariantePrecio(it);
               if (!claveVar) continue;
-              const baseUsdt = extraerBaseUsdtDesdePrecioYCanal(it.precioCanal, tarifaVentaModo);
+              const baseUsdt = extraerBaseUsdtDesdePrecioYCanal(it.precioCanal, tarifaVentaModo, recargoBcv, recargoEur);
               if (baseUsdt > 0) preciosCli[claveVar] = { codigo: it.codigo || "", talla: it.talla || "", colorProducto: it.colorProducto || "", precioUsdt: baseUsdt, precioUsd: baseUsdt, folio: folioStr, actualizadoTs: ahoraTs };
             }
           }
           const payloadCli = {
             id: clienteId, documento: cliDoc, nombre: cliNombre, saldoAFavorUsd: saldoFavorFinal, saldoFavorUsd: saldoFavorFinal,
-            ...(esModoCalzado && esCliReal && Object.keys(preciosCli).length ? { preciosPorVariante: preciosCli } : {}),
+            ...(usaPrecioDirecto && esCliReal && Object.keys(preciosCli).length ? { preciosPorVariante: preciosCli } : {}),
             ultimaCompraTs: ahoraTs, actualizadoEn: serverTimestamp()
           };
           if (sobrepagoUsd > 0.01) {
@@ -1862,7 +1872,7 @@ export async function mount(root, state) {
       carrito = [];
       pagos = [{ metodo: "Pago Móvil Bs.", monto: 0, referencia: "", captureObj: null }];
       modoVenta = "contado"; accionExcedente = "vuelto"; metodoVuelto = "Efectivo USD";
-      cliNomEl.value = ""; cliDocEl.value = ""; envioActivo = false; chkEnvioEl.checked = false;
+      cliNomEl.value = ""; cliDocEl.value = ""; envioActivo = false; if (chkEnvioEl) chkEnvioEl.checked = false;
       inpGuiaEl.value = ""; inpDestinoEl.value = ""; inpMontoEnvioEl.value = "0"; inpDestEnvioEl.value = ""; inpCedEnvioEl.value = ""; inpTelEnvioEl.value = "";
       sincronizarBotonesModoYVuelto(); sincronizarUIEnvio(); renderCarrito(); renderPagos(); actualizarBannerSaldoFavor();
 
@@ -1878,9 +1888,9 @@ export async function mount(root, state) {
 
       abrirPdfDocumento("nota", resultado.notaDoc, {
         tipo: "NOTA DE ENTREGA", folio: resultado.folioStr, empresa: state.empresa || {}, cliente: resultado.notaDoc.cliente,
-        items: resultado.notaDoc.items, subtotalProductosUsd: esModoCalzado ? resultado.notaDoc.subtotalProductosCanal : resultado.notaDoc.subtotalProductosUsd,
-        montoEnvioUsd: esModoCalzado ? resultado.notaDoc.montoEnvioCanal : resultado.notaDoc.montoEnvioUsd,
-        totalUsd: esModoCalzado ? resultado.notaDoc.totalCanal : resultado.notaDoc.totalUsd,
+        items: resultado.notaDoc.items, subtotalProductosUsd: usaPrecioDirecto ? resultado.notaDoc.subtotalProductosCanal : resultado.notaDoc.subtotalProductosUsd,
+        montoEnvioUsd: usaPrecioDirecto ? resultado.notaDoc.montoEnvioCanal : resultado.notaDoc.montoEnvioUsd,
+        totalUsd: usaPrecioDirecto ? resultado.notaDoc.totalCanal : resultado.notaDoc.totalUsd,
         tarifaVentaModo, monedas: monedasVisibles, tasas: { ...tasas, etiquetaBcv: resolverEtiquetaBcvActual(state) },
         pagos: resultado.notaDoc.pagos, envio: resultado.notaDoc.envio, fecha: fechaFmt, observaciones: obsPartes.join(" ")
       });
