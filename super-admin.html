@@ -184,7 +184,8 @@
       });
     };
 
-    const MODULOS_DEFAULT = {
+    // ===== CHILE: ESQUELETOS Y SWITCHES =====
+    const MODULOS_CL_ECOMMERCE = {
       m1_aislamiento: true, m2_roles: true, m3_catalogo: true, m4_apis: true,
       m5_inv_general: false, m6_conteo_ciclico: false, m7_auditoria_inv: false,
       m8_omnicanal: true, m9_stock_sync: true, m10_sii_dte: true, m11_colas_print: true,
@@ -192,27 +193,15 @@
       m15_pos_ventas: false, m16_caja_cobros: false, m17_compras_prov: true, m18_finanzas_bi: true
     };
 
-    const MODULOS_VE_DEFAULT = {
-      dobleInventario: true,
-      cotizaciones72h: true,
-      pedidoSugerido: true,
-      analiticaBinance: true,
-      modoCalzadoAccesorios: false,
-      enviosNacionales: false,
-      capturesPagos: false
+    const MODULOS_CL_BODEGA = {
+      m1_aislamiento: true, m2_roles: true, m3_catalogo: true, m4_apis: false,
+      m5_inv_general: true, m6_conteo_ciclico: true, m7_auditoria_inv: true,
+      m8_omnicanal: false, m9_stock_sync: true, m10_sii_dte: false, m11_colas_print: false,
+      m12_ruta_inc: true, m13_retornos_merma: true, m14_analitica_err: true,
+      m15_pos_ventas: true, m16_caja_cobros: true, m17_compras_prov: false, m18_finanzas_bi: true
     };
 
-    const SWITCHES_VE = [
-      { key: "dobleInventario", code: "VE-1", label: "Doble Inventario (Almacén + Planta) — Apagar para Inventario Único" },
-      { key: "cotizaciones72h", code: "VE-2", label: "Cotizaciones Multimoneda con Auto-Borrado a 72 Horas" },
-      { key: "pedidoSugerido", code: "VE-3", label: "Asesor Económico y Pedido Sugerido" },
-      { key: "analiticaBinance", code: "VE-4", label: "Analítica Financiera, Gastos y Ranking de Clientes" },
-      { key: "modoCalzadoAccesorios", code: "VE-5", label: "Modo Calzado, Carteras y Relojes (Talla, Color, Marca y Filtros Editables)" },
-      { key: "enviosNacionales", code: "VE-6", label: "Delivery Local y Envíos Nacionales (MRW, Zoom, Tealca, Domesa)" },
-      { key: "capturesPagos", code: "VE-7", label: "Captures de Pago (JPG/PNG/PDF), Semáforo y Gastos Categorizados" }
-    ];
-
-    const GRUPOS_SWITCHES = [
+    const GRUPOS_SWITCHES_CL = [
       {
         titulo: "1. Núcleo y Seguridad",
         items: [
@@ -258,6 +247,103 @@
       }
     ];
 
+    // ===== VENEZUELA: ESQUELETOS Y SWITCHES INDEPENDIENTES =====
+    // Regla de oro: todo módulo nuevo nace APAGADO (false) para empresas existentes que no lo tenían.
+    const MODULOS_VE_BASE_APAGADO = {
+      dobleInventario: true,
+      categoriasDinamicas: false,
+      modoCalzadoAccesorios: false,
+      cargarFactura: false,
+      enviosNacionales: false,
+      capturesPagos: false,
+      comprasUsdtP2p: false,
+      inversionNetaTotal: false,
+      cotizaciones72h: true,
+      pedidoSugerido: true,
+      analiticaBinance: true
+    };
+
+    const ESQUELETO_VE_REPUESTOS = {
+      modoPrecio: "multiplicador",
+      rubro: "Repuestos y Comercio",
+      modulos: {
+        dobleInventario: true,
+        categoriasDinamicas: false,
+        modoCalzadoAccesorios: false,
+        cargarFactura: false,
+        enviosNacionales: false,
+        capturesPagos: false,
+        comprasUsdtP2p: false,
+        inversionNetaTotal: false,
+        cotizaciones72h: true,
+        pedidoSugerido: true,
+        analiticaBinance: true
+      }
+    };
+
+    const ESQUELETO_VE_MODA = {
+      modoPrecio: "precio_directo",
+      rubro: "Calzado, Ropa, Relojes y Accesorios",
+      modulos: {
+        dobleInventario: false,
+        categoriasDinamicas: true,
+        modoCalzadoAccesorios: true,
+        cargarFactura: true,
+        enviosNacionales: true,
+        capturesPagos: true,
+        comprasUsdtP2p: true,
+        inversionNetaTotal: true,
+        cotizaciones72h: true,
+        pedidoSugerido: true,
+        analiticaBinance: true
+      }
+    };
+
+    const GRUPOS_SWITCHES_VE = [
+      {
+        titulo: "1. Estructura de Inventario y Catálogo",
+        items: [
+          { key: "dobleInventario", code: "VE-1", label: "Doble Inventario (Almacén + Planta / Proveedores / Ubicaciones) — Apagar para Inventario Único" },
+          { key: "categoriasDinamicas", code: "VE-2", label: "Esqueleto de Categorías Dinámicas (casillas por categoría: Marca, Color, Talla/Medida, Foto)" },
+          { key: "cargarFactura", code: "VE-3", label: "Pestaña Cargar Factura en Auditoría (suma automática al stock + desglose en Bitácora)" }
+        ]
+      },
+      {
+        titulo: "2. Ventas, Entregas y Comprobantes",
+        items: [
+          { key: "enviosNacionales", code: "VE-4", label: "Delivery Local y Envíos Nacionales (MRW, Zoom, Tealca, Ficha PDF)" },
+          { key: "capturesPagos", code: "VE-5", label: "Captures de Pago (JPG/PNG/PDF) y Semáforo de Comprobantes" },
+          { key: "cotizaciones72h", code: "VE-6", label: "Cotizaciones Multimoneda con Auto-Borrado a 72 Horas" }
+        ]
+      },
+      {
+        titulo: "3. Tesorería y Gerencia",
+        items: [
+          { key: "comprasUsdtP2p", code: "VE-7", label: "Compras Reales de USDT (Binance P2P) en Cierre de Caja" },
+          { key: "inversionNetaTotal", code: "VE-8", label: "Tarjeta Desplegable de Inversión Neta Total (Capital en Stock) en Analítica" },
+          { key: "analiticaBinance", code: "VE-9", label: "Analítica Financiera, Gastos y Ranking de Clientes" },
+          { key: "pedidoSugerido", code: "VE-10", label: "Asesor Económico y Pedido Sugerido (90 días)" }
+        ]
+      }
+    ];
+
+    function hidratarModulosVE(emp = {}) {
+      const m = emp.modulos || {};
+      const esLegacyModa = Boolean(emp.modoCalzadoAccesorios || m.modoCalzadoAccesorios);
+      return {
+        ...MODULOS_VE_BASE_APAGADO,
+        ...m,
+        dobleInventario: m.dobleInventario !== undefined ? Boolean(m.dobleInventario) : !esLegacyModa,
+        categoriasDinamicas: m.categoriasDinamicas !== undefined ? Boolean(m.categoriasDinamicas) : esLegacyModa,
+        modoCalzadoAccesorios: esLegacyModa,
+        cargarFactura: m.cargarFactura !== undefined ? Boolean(m.cargarFactura) : esLegacyModa,
+        enviosNacionales: m.enviosNacionales !== undefined ? Boolean(m.enviosNacionales) : Boolean(emp.enviosNacionales),
+        capturesPagos: m.capturesPagos !== undefined ? Boolean(m.capturesPagos) : Boolean(emp.capturesPagos),
+        comprasUsdtP2p: m.comprasUsdtP2p !== undefined ? Boolean(m.comprasUsdtP2p) : esLegacyModa,
+        inversionNetaTotal: m.inversionNetaTotal !== undefined ? Boolean(m.inversionNetaTotal) : esLegacyModa
+      };
+    }
+
     const SwitchItem = ({ checked, onChange }) => (
       <button
         type="button"
@@ -290,21 +376,22 @@
 
       const [crearAbierto, setCrearAbierto] = useState(false);
       const [nuevoPais, setNuevoPais] = useState("VE");
-      const [plantillaVE, setPlantillaVE] = useState("general");
+      const [plantillaVE, setPlantillaVE] = useState("moda");
+      const [plantillaCL, setPlantillaCL] = useState("ecommerce");
       const [nuevoNombre, setNuevoNombre] = useState("");
       const [nuevoRut, setNuevoRut] = useState("");
-      const [nuevoRubro, setNuevoRubro] = useState("Repuestos y Comercio");
+      const [nuevoRubro, setNuevoRubro] = useState(ESQUELETO_VE_MODA.rubro);
       const [nuevaClave, setNuevaClave] = useState("");
       const [veDireccion, setVeDireccion] = useState("");
       const [veTelefonos, setVeTelefonos] = useState("");
       const [veCorreo, setVeCorreo] = useState("");
+      const [veModoPrecio, setVeModoPrecio] = useState("precio_directo");
       const [veFactorMayor, setVeFactorMayor] = useState("2.0");
       const [veFactorDetal, setVeFactorDetal] = useState("2.5");
+      const [veRecargoBcv, setVeRecargoBcv] = useState("10");
+      const [veRecargoEur, setVeRecargoEur] = useState("5");
       const [veFolioInicial, setVeFolioInicial] = useState("1");
-      const [veDobleInv, setVeDobleInv] = useState(true);
-      const [veModoCalzado, setVeModoCalzado] = useState(false);
-      const [veEnviosNac, setVeEnviosNac] = useState(false);
-      const [veCapturesPagos, setVeCapturesPagos] = useState(false);
+      const [veModulosCrear, setVeModulosCrear] = useState({ ...ESQUELETO_VE_MODA.modulos });
 
       const [editForm, setEditForm] = useState(null);
       const ultimoKeyCargadoRef = useRef("");
@@ -355,19 +442,13 @@
         setHayCambiosSinGuardar(false);
 
         if (emp._pais === "VE") {
-          const modulosActuales = {
-            ...MODULOS_VE_DEFAULT,
-            ...(emp.modulos || {})
-          };
-          if (emp.modoCalzadoAccesorios !== undefined) {
-            modulosActuales.modoCalzadoAccesorios = Boolean(emp.modoCalzadoAccesorios);
-          }
-          if (emp.enviosNacionales !== undefined) {
-            modulosActuales.enviosNacionales = Boolean(emp.enviosNacionales);
-          }
-          if (emp.capturesPagos !== undefined) {
-            modulosActuales.capturesPagos = Boolean(emp.capturesPagos);
-          }
+          const modulosActuales = hidratarModulosVE(emp);
+          const modoPrecioDetectado = emp.precios?.modo || (modulosActuales.categoriasDinamicas ? "precio_directo" : "multiplicador");
+          const proximoNota = Math.max(
+            1,
+            Number(emp.correlativos?.notaEntrega) ||
+            (Number(emp.correlativos?.notaEntregaActual || 0) + 1)
+          );
 
           setEditForm({
             id: emp.id,
@@ -375,16 +456,20 @@
             _key: emp._key,
             nombre: emp.nombre || "",
             rut: emp.rif || emp.id,
-            rubro: emp.rubro || "Repuestos y Comercio",
+            rubro: emp.rubro || "Comercio",
             direccion: emp.direccion || "",
             telefonos: emp.telefonos || "",
             correo: emp.correo || "",
             claveAcceso: emp.claveAcceso || "",
             activo: emp.activo !== false,
             logoBase64: emp.logoBase64 || emp.logoUrl || "",
+            modoPrecio: modoPrecioDetectado,
             factorMayor: emp.precios?.factorMayor ?? 2.0,
             factorDetal: emp.precios?.factorDetal ?? 2.5,
-            notaEntregaActual: emp.correlativos?.notaEntregaActual ?? 0,
+            recargoBcv: emp.precios?.recargoBcv ?? 10,
+            recargoEur: emp.precios?.recargoEur ?? 5,
+            notaEntregaProximo: proximoNota,
+            cotizacionActual: Math.max(0, Number(emp.correlativos?.cotizacionActual || 0)),
             modulos: modulosActuales
           });
         } else {
@@ -398,10 +483,19 @@
             claveAcceso: emp.claveAcceso || emp.clave || "",
             activo: emp.activo !== false,
             logoBase64: emp.logoBase64 || emp.logoUrl || "",
-            modulos: { ...MODULOS_DEFAULT, ...(emp.modulos || {}) }
+            modulos: { ...MODULOS_CL_ECOMMERCE, ...(emp.modulos || {}) }
           });
         }
       }, [seleccionadaKey, empresas]);
+
+      const seleccionarEmpresa = (key) => {
+        if (key === seleccionadaKey) return;
+        if (hayCambiosSinGuardar && !confirm("Tienes cambios sin guardar en esta empresa. ¿Cambiar sin guardar?")) {
+          return;
+        }
+        ultimoKeyCargadoRef.current = "";
+        setSeleccionadaKey(key);
+      };
 
       const ingresarAdmin = async (e) => {
         e.preventDefault();
@@ -424,19 +518,30 @@
 
       const aplicarPlantillaVE = (tipo) => {
         setPlantillaVE(tipo);
-        if (tipo === "calzado") {
-          setNuevoRubro("Calzado, Carteras y Relojes");
-          setVeDobleInv(false);
-          setVeModoCalzado(true);
-          setVeEnviosNac(true);
-          setVeCapturesPagos(true);
-        } else {
-          setNuevoRubro("Repuestos y Comercio");
-          setVeDobleInv(true);
-          setVeModoCalzado(false);
-          setVeEnviosNac(false);
-          setVeCapturesPagos(false);
-        }
+        const esq = tipo === "moda" ? ESQUELETO_VE_MODA : ESQUELETO_VE_REPUESTOS;
+        setNuevoRubro(esq.rubro);
+        setVeModoPrecio(esq.modoPrecio);
+        setVeModulosCrear({ ...esq.modulos });
+      };
+
+      const aplicarEsqueletoEnEdicionVE = (tipo) => {
+        if (!editForm || editForm._pais !== "VE") return;
+        const esq = tipo === "moda" ? ESQUELETO_VE_MODA : ESQUELETO_VE_REPUESTOS;
+        setEditForm((prev) => ({
+          ...prev,
+          modoPrecio: esq.modoPrecio,
+          modulos: { ...esq.modulos }
+        }));
+        setHayCambiosSinGuardar(true);
+      };
+
+      const aplicarEsqueletoEnEdicionCL = (tipo) => {
+        if (!editForm || editForm._pais !== "CL") return;
+        setEditForm((prev) => ({
+          ...prev,
+          modulos: tipo === "bodega" ? { ...MODULOS_CL_BODEGA } : { ...MODULOS_CL_ECOMMERCE }
+        }));
+        setHayCambiosSinGuardar(true);
       };
 
       const actualizarCampoEdit = (campo, valor) => {
@@ -445,15 +550,27 @@
       };
 
       const toggleModuloEdit = (key) => {
-        setEditForm((prev) => ({
-          ...prev,
-          modulos: { ...prev.modulos, [key]: !prev.modulos?.[key] }
-        }));
+        setEditForm((prev) => {
+          const nuevoVal = !prev.modulos?.[key];
+          const nextMods = { ...prev.modulos, [key]: nuevoVal };
+          if (key === "categoriasDinamicas") nextMods.modoCalzadoAccesorios = nuevoVal;
+          return { ...prev, modulos: nextMods };
+        });
         setHayCambiosSinGuardar(true);
+      };
+
+      const toggleModuloCrearVE = (key) => {
+        setVeModulosCrear((prev) => {
+          const nuevoVal = !prev[key];
+          const next = { ...prev, [key]: nuevoVal };
+          if (key === "categoriasDinamicas") next.modoCalzadoAccesorios = nuevoVal;
+          return next;
+        });
       };
 
       const manejarSubidaLogo = async (e) => {
         const file = e.target.files?.[0];
+        e.target.value = "";
         if (!file) return;
         try {
           const res = await comprimirLogoImagen(file);
@@ -466,12 +583,19 @@
 
       const guardarCambiosEmpresa = async () => {
         if (!editForm || procesando) return;
+        if (!editForm.nombre.trim()) return alert("La Razón Social no puede quedar vacía.");
+        if (!editForm.claveAcceso.trim()) return alert("La Clave de Acceso no puede quedar vacía.");
+
         setProcesando(true);
         try {
           if (editForm._pais === "VE") {
-            const flagCalzado = !!editForm.modulos?.modoCalzadoAccesorios;
+            const flagCatDin = !!editForm.modulos?.categoriasDinamicas;
             const flagEnvios = !!editForm.modulos?.enviosNacionales;
             const flagCaptures = !!editForm.modulos?.capturesPagos;
+            const proximoNota = Math.max(1, parseInt(editForm.notaEntregaProximo, 10) || 1);
+            const cotActual = Math.max(0, parseInt(editForm.cotizacionActual, 10) || 0);
+            const modoPrecioFinal = editForm.modoPrecio === "precio_directo" ? "precio_directo" : "multiplicador";
+
             await db.collection("empresas").doc(editForm.id).set({
               pais: "VE",
               rif: editForm.id,
@@ -483,17 +607,25 @@
               claveAcceso: editForm.claveAcceso.trim(),
               activo: !!editForm.activo,
               logoBase64: editForm.logoBase64 || "",
-              modoCalzadoAccesorios: flagCalzado,
+              modoCalzadoAccesorios: flagCatDin,
               enviosNacionales: flagEnvios,
               capturesPagos: flagCaptures,
               precios: {
+                modo: modoPrecioFinal,
                 factorMayor: Number(editForm.factorMayor) || 2.0,
-                factorDetal: Number(editForm.factorDetal) || 2.5
+                factorDetal: Number(editForm.factorDetal) || 2.5,
+                recargoBcv: Math.max(0, Number(editForm.recargoBcv) || 0),
+                recargoEur: Math.max(0, Number(editForm.recargoEur) || 0)
               },
               correlativos: {
-                notaEntregaActual: Math.max(0, Number(editForm.notaEntregaActual) || 0)
+                notaEntrega: proximoNota,
+                notaEntregaActual: Math.max(0, proximoNota - 1),
+                cotizacionActual: cotActual
               },
-              modulos: editForm.modulos,
+              modulos: {
+                ...editForm.modulos,
+                modoCalzadoAccesorios: flagCatDin
+              },
               actualizadoEn: FieldValue.serverTimestamp()
             }, { merge: true });
           } else {
@@ -533,41 +665,68 @@
               setProcesando(false);
               return;
             }
+            const refVE = db.collection("empresas").doc(rifId);
+            const existeVE = await refVE.get();
+            if (existeVE.exists) {
+              alert(`Ya existe una empresa registrada con el RIF/Cédula ${rifId}. Selecciónala en la lista para editarla.`);
+              setProcesando(false);
+              return;
+            }
+
+            const folioInicial = Math.max(1, parseInt(veFolioInicial, 10) || 1);
+            const flagCatDin = !!veModulosCrear.categoriasDinamicas;
             const modulosFinal = {
-              ...MODULOS_VE_DEFAULT,
-              dobleInventario: !!veDobleInv,
-              modoCalzadoAccesorios: !!veModoCalzado,
-              enviosNacionales: !!veEnviosNac,
-              capturesPagos: !!veCapturesPagos
+              ...MODULOS_VE_BASE_APAGADO,
+              ...veModulosCrear,
+              modoCalzadoAccesorios: flagCatDin
             };
-            await db.collection("empresas").doc(rifId).set({
+
+            const payloadNuevoVE = {
               pais: "VE",
               activo: true,
               rif: rifId,
               nombre: nuevoNombre.trim(),
-              rubro: nuevoRubro.trim() || "Repuestos y Comercio",
+              rubro: nuevoRubro.trim() || "Comercio",
               direccion: veDireccion.trim(),
               telefonos: veTelefonos.trim(),
               correo: veCorreo.trim(),
               claveAcceso: nuevaClave.trim(),
               logoBase64: "",
-              modoCalzadoAccesorios: !!veModoCalzado,
-              enviosNacionales: !!veEnviosNac,
-              capturesPagos: !!veCapturesPagos,
+              modoCalzadoAccesorios: flagCatDin,
+              enviosNacionales: !!modulosFinal.enviosNacionales,
+              capturesPagos: !!modulosFinal.capturesPagos,
               modulos: modulosFinal,
               precios: {
+                modo: veModoPrecio === "precio_directo" ? "precio_directo" : "multiplicador",
                 factorMayor: Number(veFactorMayor) || 2.0,
-                factorDetal: Number(veFactorDetal) || 2.5
+                factorDetal: Number(veFactorDetal) || 2.5,
+                recargoBcv: Math.max(0, Number(veRecargoBcv) || 0),
+                recargoEur: Math.max(0, Number(veRecargoEur) || 0)
               },
               correlativos: {
-                notaEntregaActual: Math.max(0, (Number(veFolioInicial) || 1) - 1)
+                notaEntrega: folioInicial,
+                notaEntregaActual: Math.max(0, folioInicial - 1),
+                cotizacionActual: 0
               },
               creadoEn: FieldValue.serverTimestamp()
-            });
+            };
+
+            // Esqueleto 100% vacío de categorías para tiendas nuevas con Categorías Dinámicas
+            if (flagCatDin) {
+              payloadNuevoVE.configFiltrosCatalogo = {
+                categorias: [],
+                rangosTalla: [
+                  { id: "r_35_40", nombre: "35 – 40", min: 35, max: 40 },
+                  { id: "r_40_45", nombre: "40 – 45", min: 40, max: 45 }
+                ]
+              };
+            }
+
+            await refVE.set(payloadNuevoVE);
             setCrearAbierto(false);
             ultimoKeyCargadoRef.current = "";
             setSeleccionadaKey(`VE::${rifId}`);
-            alert(`Empresa Venezuela creada: ${nuevoNombre.trim()} (${rifId})`);
+            alert(`Empresa Venezuela creada lista para usar: ${nuevoNombre.trim()} (${rifId})`);
           } else {
             const rutId = limpiarRut(nuevoRut);
             if (!validarRutChileno(rutId)) {
@@ -575,14 +734,22 @@
               setProcesando(false);
               return;
             }
-            await db.collection("saas_empresas").doc(rutId).set({
+            const refCL = db.collection("saas_empresas").doc(rutId);
+            const existeCL = await refCL.get();
+            if (existeCL.exists) {
+              alert(`Ya existe una empresa registrada con el RUT ${formatearRut(rutId)}. Selecciónala en la lista para editarla.`);
+              setProcesando(false);
+              return;
+            }
+
+            await refCL.set({
               rut: rutId,
               nombre: nuevoNombre.trim(),
               rubro: nuevoRubro.trim() || "Comercio y Retail",
               claveAcceso: nuevaClave.trim(),
               activo: true,
               logoBase64: "",
-              modulos: { ...MODULOS_DEFAULT },
+              modulos: plantillaCL === "bodega" ? { ...MODULOS_CL_BODEGA } : { ...MODULOS_CL_ECOMMERCE },
               creadoEn: FieldValue.serverTimestamp()
             });
             setCrearAbierto(false);
@@ -592,7 +759,8 @@
           }
           setNuevoNombre(""); setNuevoRut(""); setNuevaClave("");
           setVeDireccion(""); setVeTelefonos(""); setVeCorreo("");
-          aplicarPlantillaVE("general");
+          setVeFactorMayor("2.0"); setVeFactorDetal("2.5"); setVeRecargoBcv("10"); setVeRecargoEur("5"); setVeFolioInicial("1");
+          aplicarPlantillaVE("moda");
         } catch (err) {
           alert("Error creando empresa: " + err.message);
         } finally {
@@ -602,23 +770,33 @@
 
       const cambiarPinMaestro = async (e) => {
         e.preventDefault();
-        if (!pinActualMaster || !pinNuevoMaster || pinNuevoMaster !== pinConfirmMaster) {
-          alert("Verifica el PIN actual y que el nuevo PIN coincida.");
+        if (procesando) return;
+        const nuevoLimpio = String(pinNuevoMaster || "").trim();
+        const confirmLimpio = String(pinConfirmMaster || "").trim();
+        if (!pinActualMaster.trim() || nuevoLimpio.length < 4 || nuevoLimpio !== confirmLimpio) {
+          alert("Verifica el PIN actual y asegúrate de que el nuevo PIN tenga al menos 4 caracteres y coincida.");
           return;
         }
-        const check = await verificarPinMaestro(pinActualMaster);
-        if (!check.ok) {
-          alert("El PIN actual es incorrecto.");
-          return;
+        setProcesando(true);
+        try {
+          const check = await verificarPinMaestro(pinActualMaster);
+          if (!check.ok) {
+            alert("El PIN actual es incorrecto.");
+            return;
+          }
+          const nuevoHash = await sha256Hex(nuevoLimpio);
+          await db.collection("saas_config").doc("master_admin").set({
+            pinMaestroHash: nuevoHash,
+            actualizadoTs: Date.now()
+          }, { merge: true });
+          setPinActualMaster(""); setPinNuevoMaster(""); setPinConfirmMaster("");
+          setSeguridadAbierta(false);
+          alert("PIN Maestro actualizado.");
+        } catch (err) {
+          alert("Error actualizando PIN Maestro: " + err.message);
+        } finally {
+          setProcesando(false);
         }
-        const nuevoHash = await sha256Hex(pinNuevoMaster);
-        await db.collection("saas_config").doc("master_admin").set({
-          pinMaestroHash: nuevoHash,
-          actualizadoTs: Date.now()
-        }, { merge: true });
-        setPinActualMaster(""); setPinNuevoMaster(""); setPinConfirmMaster("");
-        setSeguridadAbierta(false);
-        alert("PIN Maestro actualizado.");
       };
 
       if (!autorizado) {
@@ -679,11 +857,11 @@
               <div className="space-y-1.5 max-h-[70vh] overflow-y-auto">
                 {empresas.map((emp) => {
                   const activa = emp._key === seleccionadaKey;
-                  const esModa = Boolean(emp.modoCalzadoAccesorios || emp.modulos?.modoCalzadoAccesorios);
+                  const esDirecto = emp.precios?.modo === "precio_directo" || Boolean(emp.modoCalzadoAccesorios || emp.modulos?.categoriasDinamicas);
                   return (
                     <button
                       key={emp._key}
-                      onClick={() => { ultimoKeyCargadoRef.current = ""; setSeleccionadaKey(emp._key); }}
+                      onClick={() => seleccionarEmpresa(emp._key)}
                       className={`w-full text-left p-3 rounded-xl border transition cursor-pointer ${
                         activa ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900"
                       }`}
@@ -691,9 +869,13 @@
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-extrabold text-xs truncate">{emp.nombre || emp.id}</span>
                         <div className="flex items-center gap-1 shrink-0">
-                          {esModa && (
-                            <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${activa ? "bg-emerald-400 text-slate-950" : "bg-emerald-100 text-emerald-800"}`}>
-                              Moda
+                          {emp._pais === "VE" && (
+                            <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
+                              esDirecto
+                                ? (activa ? "bg-emerald-400 text-slate-950" : "bg-emerald-100 text-emerald-800")
+                                : (activa ? "bg-indigo-300 text-slate-950" : "bg-indigo-100 text-indigo-800")
+                            }`}>
+                              {esDirecto ? "Precio Directo" : "Multiplicador"}
                             </span>
                           )}
                           <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
@@ -777,10 +959,75 @@
                     </div>
                   )}
 
-                  {/* Campos exclusivos de Venezuela */}
+                  {/* Configuración exclusiva de Venezuela */}
                   {editForm._pais === "VE" && (
-                    <div className="space-y-4 pt-2 border-t border-slate-200">
-                      <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Configuración Comercial Venezuela</div>
+                    <div className="space-y-5 pt-2 border-t border-slate-200">
+                      {/* Motor de Precios Independiente */}
+                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-700">Motor de Precios (Independiente del Rubro)</div>
+                            <p className="text-[11px] text-slate-500">Define si esta empresa multiplica el costo o establece precio directo.</p>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <button type="button" onClick={() => aplicarEsqueletoEnEdicionVE("repuestos")} className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[10px] font-extrabold text-slate-700 cursor-pointer">
+                              Preset RTC
+                            </button>
+                            <button type="button" onClick={() => aplicarEsqueletoEnEdicionVE("moda")} className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-50 text-[10px] font-extrabold text-emerald-800 cursor-pointer">
+                              Preset Moda/Tienda
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => actualizarCampoEdit("modoPrecio", "multiplicador")}
+                            className={`p-3 rounded-xl border-2 text-left cursor-pointer transition ${
+                              editForm.modoPrecio === "multiplicador" ? "bg-slate-950 text-white border-slate-950" : "bg-white text-slate-700 border-slate-200 hover:border-slate-400"
+                            }`}
+                          >
+                            <div className="text-xs font-extrabold">✖️ Multiplicador sobre Costo</div>
+                            <div className="text-[10px] opacity-80 mt-0.5">Calcula Mayor (×2.0), Detal (×2.5) y factor cliente</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => actualizarCampoEdit("modoPrecio", "precio_directo")}
+                            className={`p-3 rounded-xl border-2 text-left cursor-pointer transition ${
+                              editForm.modoPrecio === "precio_directo" ? "bg-emerald-700 text-white border-emerald-700" : "bg-white text-slate-700 border-slate-200 hover:border-slate-400"
+                            }`}
+                          >
+                            <div className="text-xs font-extrabold">💲 Precio Directo (USDT / BCV / EUR)</div>
+                            <div className="text-[10px] opacity-80 mt-0.5">Colocas Costo + Venta USDT; BCV y EUR con recargo</div>
+                          </button>
+                        </div>
+
+                        {editForm.modoPrecio === "multiplicador" ? (
+                          <div className="grid grid-cols-2 gap-3 pt-1">
+                            <div>
+                              <label className="text-[11px] font-bold text-slate-600 block mb-1">Factor Mayor (×)</label>
+                              <input type="number" step="0.1" value={editForm.factorMayor} onChange={(e) => actualizarCampoEdit("factorMayor", e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                            <div>
+                              <label className="text-[11px] font-bold text-slate-600 block mb-1">Factor Detal (×)</label>
+                              <input type="number" step="0.1" value={editForm.factorDetal} onChange={(e) => actualizarCampoEdit("factorDetal", e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-3 pt-1">
+                            <div>
+                              <label className="text-[11px] font-bold text-slate-600 block mb-1">Recargo Tarifa BCV (+$)</label>
+                              <input type="number" step="0.5" min="0" value={editForm.recargoBcv} onChange={(e) => actualizarCampoEdit("recargoBcv", e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                            <div>
+                              <label className="text-[11px] font-bold text-slate-600 block mb-1">Recargo Tarifa EUR (+€)</label>
+                              <input type="number" step="0.5" min="0" value={editForm.recargoEur} onChange={(e) => actualizarCampoEdit("recargoEur", e.target.value)} className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Datos Comerciales y Correlativos */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="sm:col-span-2">
                           <label className="text-[11px] font-bold text-slate-600 block mb-1">Dirección Comercial</label>
@@ -795,28 +1042,31 @@
                           <input value={editForm.correo} onChange={(e) => actualizarCampoEdit("correo", e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold" />
                         </div>
                         <div>
-                          <label className="text-[11px] font-bold text-slate-600 block mb-1">Factor Mayor (ej: 2.0)</label>
-                          <input type="number" step="0.1" value={editForm.factorMayor} onChange={(e) => actualizarCampoEdit("factorMayor", e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold" />
+                          <label className="text-[11px] font-bold text-slate-600 block mb-1">Próximo Folio Nota de Entrega</label>
+                          <input type="number" min="1" value={editForm.notaEntregaProximo} onChange={(e) => actualizarCampoEdit("notaEntregaProximo", e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold" />
                         </div>
                         <div>
-                          <label className="text-[11px] font-bold text-slate-600 block mb-1">Factor Detal (ej: 2.5)</label>
-                          <input type="number" step="0.1" value={editForm.factorDetal} onChange={(e) => actualizarCampoEdit("factorDetal", e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold" />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-bold text-slate-600 block mb-1">Último Correlativo Nota de Entrega</label>
-                          <input type="number" value={editForm.notaEntregaActual} onChange={(e) => actualizarCampoEdit("notaEntregaActual", e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold" />
+                          <label className="text-[11px] font-bold text-slate-600 block mb-1">Último Correlativo Cotización</label>
+                          <input type="number" min="0" value={editForm.cotizacionActual} onChange={(e) => actualizarCampoEdit("cotizacionActual", e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-semibold" />
                         </div>
                       </div>
 
-                      <div className="space-y-2 pt-2">
-                        <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Módulos Activos Venezuela</div>
-                        {SWITCHES_VE.map((item) => (
-                          <div key={item.key} onClick={() => toggleModuloEdit(item.key)} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-                            <div className="pr-2">
-                              <span className="text-[10px] font-extrabold text-amber-700 mr-2">{item.code}</span>
-                              <span className="text-xs font-bold text-slate-800">{item.label}</span>
+                      {/* Interruptores Independientes Agrupados */}
+                      <div className="space-y-4 pt-1">
+                        {GRUPOS_SWITCHES_VE.map((grupo) => (
+                          <div key={grupo.titulo} className="space-y-2">
+                            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">{grupo.titulo}</div>
+                            <div className="space-y-1.5">
+                              {grupo.items.map((item) => (
+                                <div key={item.key} onClick={() => toggleModuloEdit(item.key)} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:border-slate-300 transition">
+                                  <div className="pr-2">
+                                    <span className="text-[10px] font-extrabold text-amber-700 mr-2">{item.code}</span>
+                                    <span className="text-xs font-bold text-slate-800">{item.label}</span>
+                                  </div>
+                                  <SwitchItem checked={!!editForm.modulos?.[item.key]} onChange={() => toggleModuloEdit(item.key)} />
+                                </div>
+                              ))}
                             </div>
-                            <SwitchItem checked={!!editForm.modulos?.[item.key]} onChange={() => toggleModuloEdit(item.key)} />
                           </div>
                         ))}
                       </div>
@@ -826,7 +1076,18 @@
                   {/* Módulos exclusivos de Chile */}
                   {editForm._pais === "CL" && (
                     <div className="space-y-4 pt-2 border-t border-slate-200">
-                      {GRUPOS_SWITCHES.map((grupo) => (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Esqueletos Rápidos Chile</div>
+                        <div className="flex gap-1.5">
+                          <button type="button" onClick={() => aplicarEsqueletoEnEdicionCL("ecommerce")} className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-[10px] font-extrabold text-sky-900 cursor-pointer">
+                            Preset E-Commerce + SII
+                          </button>
+                          <button type="button" onClick={() => aplicarEsqueletoEnEdicionCL("bodega")} className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-[10px] font-extrabold text-slate-800 cursor-pointer">
+                            Preset Bodega / Distribución
+                          </button>
+                        </div>
+                      </div>
+                      {GRUPOS_SWITCHES_CL.map((grupo) => (
                         <div key={grupo.titulo} className="space-y-2">
                           <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">{grupo.titulo}</div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -859,37 +1120,50 @@
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => { setNuevoPais("CL"); setNuevoRut(""); }} className={`py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${nuevoPais === "CL" ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 text-slate-700 border-slate-200"}`}>
+                  <button type="button" onClick={() => { setNuevoPais("CL"); setNuevoRut(""); setNuevoRubro("Comercio y Retail"); }} className={`py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${nuevoPais === "CL" ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 text-slate-700 border-slate-200"}`}>
                     Chile (RUT / SII)
                   </button>
-                  <button type="button" onClick={() => { setNuevoPais("VE"); setNuevoRut(""); }} className={`py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${nuevoPais === "VE" ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 text-slate-700 border-slate-200"}`}>
+                  <button type="button" onClick={() => { setNuevoPais("VE"); setNuevoRut(""); aplicarPlantillaVE(plantillaVE); }} className={`py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${nuevoPais === "VE" ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 text-slate-700 border-slate-200"}`}>
                     Venezuela (RIF / BCV)
                   </button>
                 </div>
 
+                {nuevoPais === "CL" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setPlantillaCL("ecommerce")} className={`p-2.5 rounded-xl border text-left cursor-pointer ${plantillaCL === "ecommerce" ? "bg-sky-50 border-sky-500 text-sky-950" : "bg-slate-50 border-slate-200 text-slate-700"}`}>
+                      <div className="text-xs font-extrabold">🛒 E-Commerce + SII</div>
+                      <div className="text-[10px] opacity-80">ML, Falabella, DTE, Colas</div>
+                    </button>
+                    <button type="button" onClick={() => setPlantillaCL("bodega")} className={`p-2.5 rounded-xl border text-left cursor-pointer ${plantillaCL === "bodega" ? "bg-slate-900 border-slate-900 text-white" : "bg-slate-50 border-slate-200 text-slate-700"}`}>
+                      <div className="text-xs font-extrabold">📦 Bodega / Distribución</div>
+                      <div className="text-[10px] opacity-80">Conteo, Ruta, Mermas, POS</div>
+                    </button>
+                  </div>
+                )}
+
                 {nuevoPais === "VE" && (
                   <div className="space-y-1.5">
-                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Plantilla de Negocio</div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">1. Esqueleto Base (pre-marca los interruptores)</div>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => aplicarPlantillaVE("general")}
+                        onClick={() => aplicarPlantillaVE("moda")}
                         className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
-                          plantillaVE === "general" ? "bg-amber-50 border-amber-500 text-amber-950" : "bg-slate-50 border-slate-200 text-slate-700"
+                          plantillaVE === "moda" ? "bg-emerald-50 border-emerald-600 text-emerald-950" : "bg-slate-50 border-slate-200 text-slate-700"
                         }`}
                       >
-                        <div className="text-xs font-extrabold">🔧 Repuestos / General</div>
-                        <div className="text-[10px] opacity-80">Almacén + Planta (Estándar RTC)</div>
+                        <div className="text-xs font-extrabold">✨ Esqueleto Vacío (Moda / Tienda)</div>
+                        <div className="text-[10px] opacity-80">Categorías con casillas + Precio Directo</div>
                       </button>
                       <button
                         type="button"
-                        onClick={() => aplicarPlantillaVE("calzado")}
+                        onClick={() => aplicarPlantillaVE("repuestos")}
                         className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
-                          plantillaVE === "calzado" ? "bg-emerald-50 border-emerald-600 text-emerald-950" : "bg-slate-50 border-slate-200 text-slate-700"
+                          plantillaVE === "repuestos" ? "bg-amber-50 border-amber-500 text-amber-950" : "bg-slate-50 border-slate-200 text-slate-700"
                         }`}
                       >
-                        <div className="text-xs font-extrabold">👟 Zapatos, Carteras y Relojes</div>
-                        <div className="text-[10px] opacity-80">Inventario Único + Tallas + Captures</div>
+                        <div className="text-xs font-extrabold">🔧 Repuestos / Mayorista (RTC)</div>
+                        <div className="text-[10px] opacity-80">Almacén + Planta + Multiplicador</div>
                       </button>
                     </div>
                   </div>
@@ -909,42 +1183,62 @@
 
                   {nuevoPais === "VE" && (
                     <div className="space-y-3 pt-2 border-t border-slate-200">
-                      <input value={veDireccion} onChange={(e) => setVeDireccion(e.target.value)} placeholder="Dirección comercial" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
-                      <div className="grid grid-cols-2 gap-2">
-                        <input value={veTelefonos} onChange={(e) => setVeTelefonos(e.target.value)} placeholder="Teléfonos" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
-                        <input value={veCorreo} onChange={(e) => setVeCorreo(e.target.value)} placeholder="Correo electrónico" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" />
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Motor de Precios</div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button type="button" onClick={() => setVeModoPrecio("precio_directo")} className={`py-2 px-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${veModoPrecio === "precio_directo" ? "bg-emerald-700 text-white border-emerald-700" : "bg-slate-50 text-slate-700 border-slate-200"}`}>
+                            💲 Precio Directo
+                          </button>
+                          <button type="button" onClick={() => setVeModoPrecio("multiplicador")} className={`py-2 px-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${veModoPrecio === "multiplicador" ? "bg-slate-950 text-white border-slate-950" : "bg-slate-50 text-slate-700 border-slate-200"}`}>
+                            ✖️ Multiplicador
+                          </button>
+                        </div>
                       </div>
+
                       <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <label className="text-[10px] font-bold text-slate-500">Mayor (×)</label>
-                          <input type="number" step="0.1" value={veFactorMayor} onChange={(e) => setVeFactorMayor(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-bold text-slate-500">Detal (×)</label>
-                          <input type="number" step="0.1" value={veFactorDetal} onChange={(e) => setVeFactorDetal(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
-                        </div>
+                        {veModoPrecio === "multiplicador" ? (
+                          <>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500">Mayor (×)</label>
+                              <input type="number" step="0.1" value={veFactorMayor} onChange={(e) => setVeFactorMayor(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500">Detal (×)</label>
+                              <input type="number" step="0.1" value={veFactorDetal} onChange={(e) => setVeFactorDetal(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500">BCV (+$)</label>
+                              <input type="number" step="0.5" min="0" value={veRecargoBcv} onChange={(e) => setVeRecargoBcv(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-500">EUR (+€)</label>
+                              <input type="number" step="0.5" min="0" value={veRecargoEur} onChange={(e) => setVeRecargoEur(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                            </div>
+                          </>
+                        )}
                         <div>
                           <label className="text-[10px] font-bold text-slate-500">Folio Inicial</label>
-                          <input type="number" value={veFolioInicial} onChange={(e) => setVeFolioInicial(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
+                          <input type="number" min="1" value={veFolioInicial} onChange={(e) => setVeFolioInicial(e.target.value)} className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold" />
                         </div>
                       </div>
-                      <div className="space-y-2 pt-1">
-                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                          <input type="checkbox" checked={veDobleInv} onChange={(e) => setVeDobleInv(e.target.checked)} />
-                          Activar doble inventario (Almacén + Planta) — Desmarcar para Inventario Único
-                        </label>
-                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                          <input type="checkbox" checked={veModoCalzado} onChange={(e) => setVeModoCalzado(e.target.checked)} />
-                          Modo Calzado, Carteras y Relojes (Tallas matriciales y filtros editables)
-                        </label>
-                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                          <input type="checkbox" checked={veEnviosNac} onChange={(e) => setVeEnviosNac(e.target.checked)} />
-                          Activar Delivery Local y Envíos Nacionales (MRW, Zoom, Tealca, Domesa)
-                        </label>
-                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                          <input type="checkbox" checked={veCapturesPagos} onChange={(e) => setVeCapturesPagos(e.target.checked)} />
-                          Captures de Pago (JPG/PNG/PDF), Semáforo y Gastos Categorizados
-                        </label>
+
+                      <input value={veDireccion} onChange={(e) => setVeDireccion(e.target.value)} placeholder="Dirección comercial (opcional)" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm" />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input value={veTelefonos} onChange={(e) => setVeTelefonos(e.target.value)} placeholder="Teléfonos" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm" />
+                        <input value={veCorreo} onChange={(e) => setVeCorreo(e.target.value)} placeholder="Correo electrónico" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm" />
+                      </div>
+
+                      <div className="space-y-1.5 pt-1">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Interruptores de esta Empresa</div>
+                        {GRUPOS_SWITCHES_VE.flatMap((g) => g.items).map((item) => (
+                          <label key={item.key} className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer py-0.5">
+                            <input type="checkbox" checked={!!veModulosCrear[item.key]} onChange={() => toggleModuloCrearVE(item.key)} />
+                            <span><strong className="text-amber-700">{item.code}</strong> {item.label}</span>
+                          </label>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -966,9 +1260,11 @@
                   <button type="button" onClick={() => setSeguridadAbierta(false)} className="text-xs font-bold text-slate-500 cursor-pointer">Cerrar ✕</button>
                 </div>
                 <input type="password" value={pinActualMaster} onChange={(e) => setPinActualMaster(e.target.value)} placeholder="PIN Actual" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" required />
-                <input type="password" value={pinNuevoMaster} onChange={(e) => setPinNuevoMaster(e.target.value)} placeholder="Nuevo PIN" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" required />
+                <input type="password" value={pinNuevoMaster} onChange={(e) => setPinNuevoMaster(e.target.value)} placeholder="Nuevo PIN (mín. 4 caracteres)" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" required />
                 <input type="password" value={pinConfirmMaster} onChange={(e) => setPinConfirmMaster(e.target.value)} placeholder="Confirmar Nuevo PIN" className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" required />
-                <button type="submit" className="w-full bg-slate-950 text-white font-extrabold py-3 rounded-xl text-xs uppercase cursor-pointer">Actualizar PIN</button>
+                <button type="submit" disabled={procesando} className="w-full bg-slate-950 hover:bg-slate-800 disabled:opacity-40 text-white font-extrabold py-3 rounded-xl text-xs uppercase cursor-pointer">
+                  {procesando ? "Actualizando..." : "Actualizar PIN"}
+                </button>
               </form>
             </div>
           )}
