@@ -70,18 +70,18 @@ function construirClaveVariantePrecio(item = {}) {
   return [cod, talla, color].filter(Boolean).join("__");
 }
 
-function extraerBaseUsdtDesdePrecioYCanal(precio, canal = "USDT") {
+function extraerBaseUsdtDesdePrecioYCanal(precio, canal = "USDT", recargoBcv = 10, recargoEur = 5) {
   const p = Number(precio || 0);
   if (p <= 0) return 0;
-  if (canal === "BCV") return Math.max(0, redondear2(p - 10));
-  if (canal === "EUR") return Math.max(0, redondear2(p - 5));
+  if (canal === "BCV") return Math.max(0, redondear2(p - recargoBcv));
+  if (canal === "EUR") return Math.max(0, redondear2(p - recargoEur));
   return redondear2(p);
 }
 
-function calcularPrecioDesdeBaseUsdt(baseUsdt, canal = "USDT") {
+function calcularPrecioDesdeBaseUsdt(baseUsdt, canal = "USDT", recargoBcv = 10, recargoEur = 5) {
   const b = Number(baseUsdt || 0);
-  if (canal === "BCV") return redondear2(b + 10);
-  if (canal === "EUR") return redondear2(b + 5);
+  if (canal === "BCV") return redondear2(b + recargoBcv);
+  if (canal === "EUR") return redondear2(b + recargoEur);
   return redondear2(b);
 }
 
@@ -225,13 +225,19 @@ export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const fMayor = Number(state.empresa?.precios?.factorMayor) || 2.0;
   const fDetal = Number(state.empresa?.precios?.factorDetal) || 2.5;
+  const recargoBcv = Number(state.empresa?.precios?.recargoBcv ?? 10);
+  const recargoEur = Number(state.empresa?.precios?.recargoEur ?? 5);
+
   const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
-  const esModoCalzado = Boolean(
+  const esLegacyModa = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
   );
+  const usaPrecioDirecto = state.empresa?.precios?.modo
+    ? state.empresa.precios.modo === "precio_directo"
+    : esLegacyModa;
 
-  const lblAlm = usaDobleInventario ? (esModoCalzado ? "Tienda" : "Almacén") : "Stock";
-  const lblPla = esModoCalzado ? "Depósito" : "Planta";
+  const lblAlm = usaDobleInventario ? (esLegacyModa ? "Tienda" : "Almacén") : "Stock";
+  const lblPla = esLegacyModa ? "Depósito" : "Planta";
 
   root.innerHTML = `
     <div id="cotizacionesWrap" class="space-y-4 max-w-7xl mx-auto pb-8">
@@ -264,7 +270,7 @@ export async function mount(root, state) {
               </div>
             </div>
 
-            <div class="${esModoCalzado ? "hidden" : "flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100"}">
+            <div class="${usaPrecioDirecto ? "hidden" : "flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100"}">
               <div id="segTarifaCot" class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-slate-200">
                 <button type="button" data-tar="detal" class="btn-tar-std px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-slate-950 text-white cursor-pointer">Detal (×${fDetal})</button>
                 <button type="button" data-tar="mayor" class="btn-tar-std px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-slate-700 cursor-pointer">Mayor (×${fMayor})</button>
@@ -311,13 +317,13 @@ export async function mount(root, state) {
               <div class="text-xs text-slate-400 text-center py-6">Sin productos en la cotización.</div>
             </div>
 
-            ${esModoCalzado ? `
+            ${usaPrecioDirecto ? `
               <div class="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Tarifa Base</span>
                 <div class="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-xl">
                   <button type="button" data-cottarifa="USDT" class="btn-cot-tarifa px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-slate-950 text-white cursor-pointer">USDT</button>
-                  <button type="button" data-cottarifa="BCV" class="btn-cot-tarifa px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">BCV (+10)</button>
-                  <button type="button" data-cottarifa="EUR" class="btn-cot-tarifa px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">EUR (+5)</button>
+                  <button type="button" data-cottarifa="BCV" class="btn-cot-tarifa px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">BCV (+${recargoBcv})</button>
+                  <button type="button" data-cottarifa="EUR" class="btn-cot-tarifa px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-700 cursor-pointer">EUR (+${recargoEur})</button>
                 </div>
               </div>
             ` : ""}
@@ -374,7 +380,7 @@ export async function mount(root, state) {
   let cotizaciones = [];
   let carrito = [];
   let monedasActivas = new Set(["USD", "BS", "USDT", "EUR"]);
-  let tarifaVentaModo = esModoCalzado ? "USDT" : "BCV";
+  let tarifaVentaModo = usaPrecioDirecto ? "USDT" : "BCV";
   let tarifaStdModo = "detal"; // "detal" | "mayor" | "custom"
   let factorActual = fDetal;
   let ultimoFolioCot = Number(state.empresa?.correlativos?.cotizacionActual || 0);
@@ -427,10 +433,10 @@ export async function mount(root, state) {
     const usdt = baseUsdt > 0 ? baseUsdt : costo;
     const bcv = Number(prodOItem?.precioVentaBcvUsd || 0) > 0
       ? Number(prodOItem.precioVentaBcvUsd)
-      : (baseUsdt > 0 ? redondear2(baseUsdt + 10) : costo);
+      : (baseUsdt > 0 ? redondear2(baseUsdt + recargoBcv) : costo);
     const eur = Number(prodOItem?.precioVentaEurBcv || 0) > 0
       ? Number(prodOItem.precioVentaEurBcv)
-      : (baseUsdt > 0 ? redondear2(baseUsdt + 5) : costo);
+      : (baseUsdt > 0 ? redondear2(baseUsdt + recargoEur) : costo);
     return {
       usdt: redondear2(usdt),
       bcv: redondear2(bcv),
@@ -461,16 +467,16 @@ export async function mount(root, state) {
     }
     const baseManual = Number.isFinite(Number(it.baseManualUsdt))
       ? Number(it.baseManualUsdt)
-      : extraerBaseUsdtDesdePrecioYCanal(it.precioUsd, it.precioManualCanal || "USDT");
-    return calcularPrecioDesdeBaseUsdt(baseManual, canalObjetivo);
+      : extraerBaseUsdtDesdePrecioYCanal(it.precioUsd, it.precioManualCanal || "USDT", recargoBcv, recargoEur);
+    return calcularPrecioDesdeBaseUsdt(baseManual, canalObjetivo, recargoBcv, recargoEur);
   }
 
   function calcularPrecioUnitarioItem(prodOItem, tarifaModo = tarifaStdModo, factor = factorActual, canal = tarifaVentaModo, cliObj = obtenerClienteActivoActual()) {
     const costo = Number(prodOItem?.costoUsd || 0);
     const fijo = Number(prodOItem?.precioVentaFijoUsd || 0);
-    if (esModoCalzado) {
+    if (usaPrecioDirecto) {
       const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prodOItem, cliObj);
-      return calcularPrecioDesdeBaseUsdt(baseEfectiva, canal);
+      return calcularPrecioDesdeBaseUsdt(baseEfectiva, canal, recargoBcv, recargoEur);
     }
     if (tarifaModo === "detal" && fijo > 0) {
       return redondear2(fijo);
@@ -485,7 +491,7 @@ export async function mount(root, state) {
   }
 
   function recalcularPreciosCarritoPorClienteYTarifa() {
-    if (!esModoCalzado || !carrito.length) return;
+    if (!usaPrecioDirecto || !carrito.length) return;
     const cliObj = obtenerClienteActivoActual();
 
     carrito = carrito.map((it) => {
@@ -493,8 +499,8 @@ export async function mount(root, state) {
       const baseEfectiva = resolverBaseUsdtEfectivaParaCliente(prod, cliObj);
       const preciosEfectivos = {
         usdt: baseEfectiva,
-        bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV"),
-        eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR")
+        bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV", recargoBcv, recargoEur),
+        eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR", recargoBcv, recargoEur)
       };
 
       if (it.precioEditadoManual) {
@@ -513,7 +519,7 @@ export async function mount(root, state) {
         precioVentaUsdt: preciosEfectivos.usdt,
         precioVentaBcvUsd: preciosEfectivos.bcv,
         precioVentaEurBcv: preciosEfectivos.eur,
-        precioUsd: calcularPrecioDesdeBaseUsdt(baseEfectiva, tarifaVentaModo)
+        precioUsd: calcularPrecioDesdeBaseUsdt(baseEfectiva, tarifaVentaModo, recargoBcv, recargoEur)
       };
     });
   }
@@ -528,7 +534,7 @@ export async function mount(root, state) {
   }
 
   function actualizarBotonesTarifaStdUI() {
-    if (esModoCalzado) return;
+    if (usaPrecioDirecto) return;
     root.querySelectorAll(".btn-tar-std").forEach((btn) => {
       const act = btn.dataset.tar === tarifaStdModo;
       btn.className = act
@@ -607,7 +613,7 @@ export async function mount(root, state) {
   }
 
   function aplicarFactorCot(nuevoFactor, sincronizarInput = false) {
-    if (esModoCalzado) return;
+    if (usaPrecioDirecto) return;
     const val = parseMultiplicadorTexto(nuevoFactor);
     if (val === null) return;
     factorActual = val;
@@ -645,7 +651,7 @@ export async function mount(root, state) {
 
     if (ultimoClienteAplicadoId !== cli.id) {
       ultimoClienteAplicadoId = cli.id;
-      if (!esModoCalzado) {
+      if (!usaPrecioDirecto) {
         const fCli =
           Number(cli.ultimoMultiplicador) ||
           Number(cli.factorPersonalizado) ||
@@ -654,7 +660,7 @@ export async function mount(root, state) {
       }
     }
 
-    if (esModoCalzado && carrito.length) {
+    if (usaPrecioDirecto && carrito.length) {
       recalcularPreciosCarritoPorClienteYTarifa();
       renderCarrito();
     }
@@ -690,7 +696,7 @@ export async function mount(root, state) {
             <span class="font-extrabold text-slate-900">${escaparHtml(c.nombre || docReal)}</span>
             <span class="font-mono-ve text-[10px] text-slate-500 ml-1">${escaparHtml(docReal)}</span>
           </div>
-          ${!esModoCalzado && multGuardado > 0 ? `<span class="font-mono-ve text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">×${multGuardado}</span>` : ""}
+          ${!usaPrecioDirecto && multGuardado > 0 ? `<span class="font-mono-ve text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">×${multGuardado}</span>` : ""}
         </button>
       `;
     }).join("");
@@ -726,7 +732,7 @@ export async function mount(root, state) {
       sugCliEl.classList.add("hidden");
     } else {
       ultimoClienteAplicadoId = "";
-      if (esModoCalzado && carrito.length) {
+      if (usaPrecioDirecto && carrito.length) {
         recalcularPreciosCarritoPorClienteYTarifa();
         renderCarrito();
       }
@@ -823,19 +829,19 @@ export async function mount(root, state) {
         : "flex items-center justify-between gap-2 text-xs font-bold text-slate-600";
 
       if (mon === "USD") {
-        const montoUsdMostrar = esModoCalzado
+        const montoUsdMostrar = usaPrecioDirecto
           ? (tarifaVentaModo === "BCV" ? totalBcvCanal : totalUsdtCanal)
           : totalBase;
         return `
           <div class="${cls}">
-            <span>${esModoCalzado && tarifaVentaModo === "BCV" ? "TOTAL USD (BCV)" : "TOTAL USD"}</span>
+            <span>${usaPrecioDirecto && tarifaVentaModo === "BCV" ? "TOTAL USD (BCV)" : "TOTAL USD"}</span>
             <span class="font-mono-ve">$${formatearMilesComa(montoUsdMostrar)}</span>
           </div>
         `;
       }
 
       if (mon === "BS") {
-        const montoParaBs = esModoCalzado ? totalBcvCanal : totalBase;
+        const montoParaBs = usaPrecioDirecto ? totalBcvCanal : totalBase;
         const valBs = tasas.bcvActiva ? `Bs. ${formatearMilesComa(montoParaBs * tasas.bcvActiva)}` : "Bs. --";
         const tasaTxt = tasas.bcvActiva ? ` (${etiquetaBcv} ${formatearMilesComa(tasas.bcvActiva)})` : ` (${etiquetaBcv})`;
         return `
@@ -847,7 +853,7 @@ export async function mount(root, state) {
       }
 
       if (mon === "USDT") {
-        const valUsdt = esModoCalzado
+        const valUsdt = usaPrecioDirecto
           ? `${formatearMilesComa(totalUsdtCanal)} USDT`
           : ((tasas.bcvActiva > 0 && tasas.usdtActiva > 0)
               ? `${formatearMilesComa((totalBase * tasas.bcvActiva) / tasas.usdtActiva)} USDT`
@@ -862,7 +868,7 @@ export async function mount(root, state) {
       }
 
       if (mon === "EUR") {
-        const valEur = esModoCalzado
+        const valEur = usaPrecioDirecto
           ? `€ ${formatearMilesComa(totalEurCanal)}`
           : ((tasas.bcvActiva > 0 && tasas.eurActiva > 0)
               ? `€ ${formatearMilesComa((totalBase * tasas.bcvActiva) / tasas.eurActiva)}`
@@ -887,7 +893,7 @@ export async function mount(root, state) {
 
   function renderCarrito() {
     if (!root.isConnected) return;
-    const simbolo = esModoCalzado && tarifaVentaModo === "EUR" ? "€" : "$";
+    const simbolo = usaPrecioDirecto && tarifaVentaModo === "EUR" ? "€" : "$";
     if (!carrito.length) {
       cartEl.innerHTML = `<div class="text-xs text-slate-400 text-center py-6">Sin productos en la cotización.</div>`;
     } else {
@@ -952,7 +958,7 @@ export async function mount(root, state) {
       return;
     }
 
-    const simbolo = esModoCalzado && tarifaVentaModo === "EUR" ? "€" : "$";
+    const simbolo = usaPrecioDirecto && tarifaVentaModo === "EUR" ? "€" : "$";
     const cliObj = obtenerClienteActivoActual();
 
     resEl.innerHTML = disponibles.map((p) => {
@@ -1016,19 +1022,19 @@ export async function mount(root, state) {
     const dispAlm = Math.max(0, Number(p.stockAlmacen || 0));
     const origenInicial = (!usaDobleInventario || dispAlm > 0) ? "almacen" : "planta";
     const cliObj = obtenerClienteActivoActual();
-    const baseEfectiva = esModoCalzado ? resolverBaseUsdtEfectivaParaCliente(p, cliObj) : 0;
-    const preciosEfectivos = esModoCalzado
+    const baseEfectiva = usaPrecioDirecto ? resolverBaseUsdtEfectivaParaCliente(p, cliObj) : 0;
+    const preciosEfectivos = usaPrecioDirecto
       ? {
           usdt: baseEfectiva,
-          bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV"),
-          eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR")
+          bcv: calcularPrecioDesdeBaseUsdt(baseEfectiva, "BCV", recargoBcv, recargoEur),
+          eur: calcularPrecioDesdeBaseUsdt(baseEfectiva, "EUR", recargoBcv, recargoEur)
         }
       : obtenerPreciosCatalogoItem(p);
 
     const ex = carrito.find((x) => x.prodId === p.id);
     if (ex) {
       ex.cantidad += 1;
-      if (esModoCalzado && !ex.precioEditadoManual) {
+      if (usaPrecioDirecto && !ex.precioEditadoManual) {
         ex.precioVentaUsdt = preciosEfectivos.usdt;
         ex.precioVentaBcvUsd = preciosEfectivos.bcv;
         ex.precioVentaEurBcv = preciosEfectivos.eur;
@@ -1074,7 +1080,7 @@ export async function mount(root, state) {
     const row = e.target.closest("[data-cidx]");
     if (!row) return;
     const idx = Number(row.dataset.cidx);
-    const simbolo = esModoCalzado && tarifaVentaModo === "EUR" ? "€" : "$";
+    const simbolo = usaPrecioDirecto && tarifaVentaModo === "EUR" ? "€" : "$";
     if (e.target.classList.contains("inp-cant-cot")) {
       carrito[idx].cantidad = Math.max(1, parseInt(e.target.value, 10) || 1);
     } else if (e.target.classList.contains("inp-prec-cot")) {
@@ -1083,7 +1089,7 @@ export async function mount(root, state) {
       carrito[idx].precioUsd = res.valor;
       carrito[idx].precioManualValor = res.valor;
       carrito[idx].precioManualCanal = tarifaVentaModo;
-      carrito[idx].baseManualUsdt = extraerBaseUsdtDesdePrecioYCanal(res.valor, tarifaVentaModo);
+      carrito[idx].baseManualUsdt = extraerBaseUsdtDesdePrecioYCanal(res.valor, tarifaVentaModo, recargoBcv, recargoEur);
     }
     const sub = row.querySelector(".item-sub-cot");
     if (sub) sub.textContent = `${simbolo}${formatearMilesComa(carrito[idx].cantidad * carrito[idx].precioUsd)}`;
@@ -1118,7 +1124,7 @@ export async function mount(root, state) {
     busqAbierta = false;
     carrito = [];
     ultimoClienteAplicadoId = "";
-    tarifaVentaModo = esModoCalzado ? "USDT" : "BCV";
+    tarifaVentaModo = usaPrecioDirecto ? "USDT" : "BCV";
     tarifaStdModo = "detal";
     factorActual = fDetal;
     if (multEl) multEl.value = String(fDetal);
@@ -1154,7 +1160,7 @@ export async function mount(root, state) {
       const pRed = redondear2(it.precioUsd);
       const baseGuardar = it.precioEditadoManual && Number.isFinite(Number(it.baseManualUsdt))
         ? Number(it.baseManualUsdt)
-        : extraerBaseUsdtDesdePrecioYCanal(pRed, tarifaVentaModo);
+        : extraerBaseUsdtDesdePrecioYCanal(pRed, tarifaVentaModo, recargoBcv, recargoEur);
       return {
         ...it,
         precioUsd: pRed,
@@ -1200,7 +1206,7 @@ export async function mount(root, state) {
           items: itemsGuardar,
           totalUsd,
           tarifaVentaModo,
-          multiplicador: esModoCalzado ? 1 : factorActual,
+          multiplicador: usaPrecioDirecto ? 1 : factorActual,
           tasaBcvUsada: tasas.bcvActiva,
           tasaUsdtUsada: tasas.usdtActiva,
           tasaEurUsada: tasas.eurActiva,
@@ -1230,7 +1236,7 @@ export async function mount(root, state) {
               id: clienteIdDestino,
               documento: docCli,
               nombre: nomCli,
-              ...(esModoCalzado ? {} : { ultimoMultiplicador: factorActual }),
+              ...(usaPrecioDirecto ? {} : { ultimoMultiplicador: factorActual }),
               actualizadoEn: serverTimestamp()
             },
             { merge: true }
@@ -1290,7 +1296,7 @@ export async function mount(root, state) {
 
     cont.innerHTML = filtradas.map((c) => {
       const mons = Array.isArray(c.monedas) && c.monedas.length ? c.monedas : ["USD", "BS"];
-      const canalCot = c.tarifaVentaModo || (esModoCalzado ? "USDT" : "BCV");
+      const canalCot = c.tarifaVentaModo || (usaPrecioDirecto ? "USDT" : "BCV");
       const vigenciaTxt = textoVigenciaCotizacion(c, ahora);
       const docCliVis = esDocumentoReal(c.cliente?.documento) ? c.cliente.documento : "";
       return `
@@ -1300,8 +1306,8 @@ export async function mount(root, state) {
               <span class="font-mono-ve text-xs font-extrabold text-slate-950">#${escaparHtml(c.folio || c.id)}</span>
               <span class="text-[10px] font-bold text-slate-500">${escaparHtml(c.fechaIso || "---")}</span>
               <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">⏳ ${escaparHtml(vigenciaTxt)}</span>
-              ${esModoCalzado ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(canalCot)}</span>` : ""}
-              ${!esModoCalzado && c.multiplicador ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">×${c.multiplicador}</span>` : ""}
+              ${usaPrecioDirecto ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-900 text-white">${escaparHtml(canalCot)}</span>` : ""}
+              ${!usaPrecioDirecto && c.multiplicador ? `<span class="text-[10px] font-mono-ve font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">×${c.multiplicador}</span>` : ""}
               <span class="text-[10px] font-mono-ve font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escaparHtml(mons.join(" · "))}</span>
             </div>
             <div class="text-xs font-extrabold text-slate-800 truncate">
@@ -1405,7 +1411,7 @@ export async function mount(root, state) {
     }
     if (clave === "catalogo") {
       catalogo = state.live?.catalogo || catalogo;
-      if (esModoCalzado && carrito.length) {
+      if (usaPrecioDirecto && carrito.length) {
         recalcularPreciosCarritoPorClienteYTarifa();
         renderCarrito();
       }
@@ -1413,7 +1419,7 @@ export async function mount(root, state) {
     }
     if (clave === "clientes") {
       clientes = state.live?.clientes || clientes;
-      if (esModoCalzado && carrito.length) {
+      if (usaPrecioDirecto && carrito.length) {
         recalcularPreciosCarritoPorClienteYTarifa();
         renderCarrito();
       }
