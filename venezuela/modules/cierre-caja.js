@@ -173,10 +173,6 @@ function formatearFechaHora(ts, fechaIso = "") {
   }
 }
 
-/**
- * Calcula cuánto representó un cobro (o vuelto) en USDT al momento de registrarse (usdtAlCobro)
- * y cuánto vale hoy en USDT a la última tasa USDT registrada (usdtCierre).
- */
 function valorarCobroEnUsdt(mov, docContexto, tasasActuales) {
   const met = mov?.metodo || "Efectivo USD";
   const tBcvActual = Number(tasasActuales.bcvActiva || tasasActuales.bcvHoy || 0);
@@ -296,13 +292,19 @@ function calcularEquivalentesGasto(g, tasas) {
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const colComprasUsdt = obtenerColComprasUsdt(refs);
+  const esLegacyModa = Boolean(
+    state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
+  );
+  const usaComprasUsdtP2p = state.empresa?.modulos?.comprasUsdtP2p !== undefined
+    ? Boolean(state.empresa.modulos.comprasUsdtP2p)
+    : esLegacyModa;
 
   root.innerHTML = `
     <div id="cierreCajaWrap" class="space-y-4 max-w-6xl mx-auto pb-8">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-lg font-extrabold text-slate-900">Arqueo, Compras USDT y Cierre de Caja</h1>
-          <p class="text-xs text-slate-500">Valoración al cobro, descuento de vueltos, conversión real de bolívares a Binance USDT y saldo final exacto.</p>
+          <h1 class="text-lg font-extrabold text-slate-900">${usaComprasUsdtP2p ? "Arqueo, Compras USDT y Cierre de Caja" : "Arqueo y Cierre de Caja"}</h1>
+          <p class="text-xs text-slate-500">${usaComprasUsdtP2p ? "Valoración al cobro, descuento de vueltos, conversión real de bolívares a Binance USDT y saldo final exacto." : "Valoración al cobro, descuento de vueltos y saldo final exacto por método de pago."}</p>
         </div>
         <button id="btnRecargarCierre" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">
           ↻ Sincronizar
@@ -339,8 +341,8 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- MÓDULO DE TESORERÍA: COMPRAS REALES DE USDT / BINANCE P2P -->
-      <div class="ve-card p-4 sm:p-5 bg-white border-emerald-200 space-y-4">
+      <!-- MÓDULO DE TESORERÍA: COMPRAS REALES DE USDT / BINANCE P2P (solo si VE-7 está encendido) -->
+      <div class="${usaComprasUsdtP2p ? "" : "hidden "}ve-card p-4 sm:p-5 bg-white border-emerald-200 space-y-4">
         <div class="flex flex-wrap items-start justify-between gap-2">
           <div class="space-y-0.5">
             <div class="flex items-center gap-2 flex-wrap">
@@ -357,7 +359,6 @@ export async function mount(root, state) {
           </button>
         </div>
 
-        <!-- Puente Visual en 3 Columnas -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-0.5">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">1. Bs. Netos del Día</div>
@@ -378,7 +379,6 @@ export async function mount(root, state) {
           </div>
         </div>
 
-        <!-- Formulario Nueva Compra USDT (desplegable) -->
         <form id="formCompraUsdt" class="hidden p-3.5 rounded-2xl bg-slate-50 border border-slate-300 space-y-3 text-xs">
           <div class="flex items-center justify-between gap-2">
             <span class="font-extrabold text-slate-950">Nueva Compra de USDT</span>
@@ -429,7 +429,6 @@ export async function mount(root, state) {
           </div>
         </form>
 
-        <!-- Lista de Compras Registradas en la Jornada -->
         <div id="listaComprasUsdtAbiertas" class="space-y-2"></div>
       </div>
 
@@ -447,7 +446,7 @@ export async function mount(root, state) {
       <div class="ve-card p-4 flex flex-wrap items-center justify-between gap-3 bg-amber-50/40 border-amber-200">
         <div>
           <div class="text-xs font-extrabold text-amber-950">Cerrar Jornada Actual</div>
-          <div class="text-[11px] text-amber-800">Congela las notas, abonos, gastos y compras USDT registradas, y firma el cierre con tu PIN personal.</div>
+          <div class="text-[11px] text-amber-800">${usaComprasUsdtP2p ? "Congela las notas, abonos, gastos y compras USDT registradas, y firma el cierre con tu PIN personal." : "Congela las notas, abonos y gastos registrados, y firma el cierre con tu PIN personal."}</div>
         </div>
         <button id="btnEjecutarCierre" type="button" class="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer">
           🔒 Cerrar Caja Ahora
@@ -741,10 +740,9 @@ export async function mount(root, state) {
       }
     }
 
-    // Compras Reales de USDT / Binance P2P de la jornada abierta
     let totalComprasBsGastados = 0;
     let totalComprasUsdtRecibidos = 0;
-    const comprasActivas = comprasUsdtAbiertas.filter((c) => !c.cierreId);
+    const comprasActivas = usaComprasUsdtP2p ? comprasUsdtAbiertas.filter((c) => !c.cierreId) : [];
 
     for (const c of comprasActivas) {
       const metOrigen = c.metodoOrigenBs || "Pago Móvil Bs.";
@@ -881,6 +879,7 @@ export async function mount(root, state) {
   const avisoExcesoEl = root.querySelector("#avisoExcesoBsCompra");
 
   function renderBotonesOrigenBs(arq = null) {
+    if (!usaComprasUsdtP2p) return;
     const dataArq = arq || calcularArqueo();
     gridOrigenBsEl.innerHTML = METODOS_ORIGEN_BS.map((m) => {
       const sel = origenBsSeleccionado === m.id;
@@ -903,7 +902,7 @@ export async function mount(root, state) {
     }).join("");
   }
 
-  gridOrigenBsEl.addEventListener("click", (e) => {
+  gridOrigenBsEl?.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-pick-origbs");
     if (!btn) return;
     origenBsSeleccionado = btn.dataset.origbs || METODOS_ORIGEN_BS[0].id;
@@ -911,7 +910,7 @@ export async function mount(root, state) {
     actualizarPreviewCompraUsdt();
   });
 
-  root.querySelector("#btnUsarSaldoBsOrigen").addEventListener("click", () => {
+  root.querySelector("#btnUsarSaldoBsOrigen")?.addEventListener("click", () => {
     const arq = calcularArqueo();
     const dispBs = Math.max(0, Number(arq.porMetodo.get(origenBsSeleccionado)?.netoBs || 0));
     inpCompraBsEl.value = dispBs > 0 ? formatearMilesComa(dispBs) : "";
@@ -920,6 +919,7 @@ export async function mount(root, state) {
   });
 
   function actualizarPreviewCompraUsdt(arq = null) {
+    if (!usaComprasUsdtP2p) return;
     const mBs = parsearNumeroConComa(inpCompraBsEl.value);
     const mUsdt = parsearNumeroConComa(inpCompraUsdtEl.value);
     const tasas = getTasaActiva(state);
@@ -964,7 +964,8 @@ export async function mount(root, state) {
     actualizarPreviewCompraUsdt();
   }
 
-  root.querySelector("#btnToggleFormCompraUsdt").addEventListener("click", () => {
+  root.querySelector("#btnToggleFormCompraUsdt")?.addEventListener("click", () => {
+    if (!usaComprasUsdtP2p) return;
     const abrir = formCompraEl.classList.contains("hidden");
     formCompraEl.classList.toggle("hidden", !abrir);
     if (abrir) {
@@ -985,21 +986,21 @@ export async function mount(root, state) {
     }
   });
 
-  root.querySelector("#btnCerrarFormCompra").addEventListener("click", () => {
+  root.querySelector("#btnCerrarFormCompra")?.addEventListener("click", () => {
     formCompraEl.classList.add("hidden");
   });
 
   [inpCompraBsEl, inpCompraUsdtEl].forEach((inp) => {
-    inp.addEventListener("focus", () => fijarCursorAlFinal(inp));
-    inp.addEventListener("click", () => fijarCursorAlFinal(inp));
-    inp.addEventListener("input", () => {
+    inp?.addEventListener("focus", () => fijarCursorAlFinal(inp));
+    inp?.addEventListener("click", () => fijarCursorAlFinal(inp));
+    inp?.addEventListener("input", () => {
       formatearTextoEnInputConComa(inp);
       actualizarPreviewCompraUsdt();
     });
   });
 
-  btnAdjCapEl.addEventListener("click", () => inpCompraCapEl.click());
-  btnQuitCapEl.addEventListener("click", () => {
+  btnAdjCapEl?.addEventListener("click", () => inpCompraCapEl.click());
+  btnQuitCapEl?.addEventListener("click", () => {
     captureCompraDraft = null;
     inpCompraCapEl.value = "";
     btnAdjCapEl.textContent = "📎 Adjuntar capture";
@@ -1007,7 +1008,7 @@ export async function mount(root, state) {
     btnQuitCapEl.classList.add("hidden");
   });
 
-  inpCompraCapEl.addEventListener("change", async (e) => {
+  inpCompraCapEl?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
@@ -1021,9 +1022,9 @@ export async function mount(root, state) {
     }
   });
 
-  formCompraEl.addEventListener("submit", async (e) => {
+  formCompraEl?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (guardandoCompra) return;
+    if (!usaComprasUsdtP2p || guardandoCompra) return;
 
     const metodoOrigenBs = origenBsSeleccionado || "Pago Móvil Bs.";
     const montoBs = redondear2(parsearNumeroConComa(inpCompraBsEl.value));
@@ -1136,6 +1137,7 @@ export async function mount(root, state) {
   });
 
   function renderListaComprasUsdt(arq) {
+    if (!usaComprasUsdtP2p) return;
     const cont = root.querySelector("#listaComprasUsdtAbiertas");
     const lista = arq.comprasActivas || [];
     root.querySelector("#badgeComprasCount").textContent = `${lista.length} compra(s)`;
@@ -1183,7 +1185,7 @@ export async function mount(root, state) {
     }).join("");
   }
 
-  root.querySelector("#listaComprasUsdtAbiertas").addEventListener("click", async (e) => {
+  root.querySelector("#listaComprasUsdtAbiertas")?.addEventListener("click", async (e) => {
     const btnVer = e.target.closest(".btn-ver-cap-compra");
     if (btnVer) {
       abrirVisorCaptureCC(
@@ -1262,7 +1264,7 @@ export async function mount(root, state) {
           <div class="text-xs font-extrabold text-slate-950">Detalle de ${escaparHtml(met)}</div>
           <div class="text-[11px] font-mono-ve text-slate-600">
             ${esMetodoBs(met)
-              ? `Bs. netos antes P2P: <strong>Bs. ${formatearMilesComa(rec.netoBsAntesCompras)}</strong>${vueltoTxt}${rec.compraBsGastados > 0 ? ` • Convertidos a USDT: <strong class="text-emerald-700">−Bs. ${formatearMilesComa(rec.compraBsGastados)}</strong>` : ""} • Quedan en cuenta: <strong class="text-slate-950">Bs. ${formatearMilesComa(rec.netoBs)}</strong> (${formatearMilesComa(rec.netoCierreUsdt)} USDT)`
+              ? `Bs. netos: <strong>Bs. ${formatearMilesComa(rec.netoBsAntesCompras)}</strong>${vueltoTxt}${rec.compraBsGastados > 0 ? ` • Convertidos a USDT: <strong class="text-emerald-700">−Bs. ${formatearMilesComa(rec.compraBsGastados)}</strong>` : ""} • Quedan en cuenta: <strong class="text-slate-950">Bs. ${formatearMilesComa(rec.netoBs)}</strong> (${formatearMilesComa(rec.netoCierreUsdt)} USDT)`
               : (met === "Binance USDT"
                   ? `Directo: <strong>${formatearMilesComa(rec.netoAlCobroUsdt)} USDT</strong>${vueltoTxt}${rec.compraUsdtRecibidos > 0 ? ` • Comprados hoy: <strong class="text-emerald-700">+${formatearMilesComa(rec.compraUsdtRecibidos)} USDT</strong>` : ""} • Total en Binance: <strong class="text-emerald-700">${formatearMilesComa(rec.netoCierreUsdt)} USDT</strong>`
                   : `Al cobro: <strong class="text-slate-950">${formatearMilesComa(rec.netoAlCobroUsdt)} USDT</strong>${vueltoTxt} • Al cierre: <strong class="text-emerald-700">${formatearMilesComa(rec.netoCierreUsdt)} USDT</strong>`)}
@@ -1355,31 +1357,32 @@ export async function mount(root, state) {
     root.querySelector("#ccGastosExternosUsd").textContent = `${formatearMilesComa(arq.totalGastosExternos)} USDT`;
     root.querySelector("#ccGastosExternosCount").textContent = `${arq.cantidadGastosExternos} mov. externo(s)`;
 
-    // Puente visual de conversión Bs -> USDT
-    root.querySelector("#puenteBsInicial").textContent = `Bs. ${formatearMilesComa(arq.totalBsAntesCompras)}`;
-    root.querySelector("#puenteBsInicialSub").textContent = arq.tUsdtActual > 0
-      ? `Ref. cierre (${arq.tUsdtActual.toFixed(2)}): ${formatearMilesComa(arq.totalBsAntesCompras / arq.tUsdtActual)} USDT`
-      : "Antes de compras USDT";
+    if (usaComprasUsdtP2p) {
+      root.querySelector("#puenteBsInicial").textContent = `Bs. ${formatearMilesComa(arq.totalBsAntesCompras)}`;
+      root.querySelector("#puenteBsInicialSub").textContent = arq.tUsdtActual > 0
+        ? `Ref. cierre (${arq.tUsdtActual.toFixed(2)}): ${formatearMilesComa(arq.totalBsAntesCompras / arq.tUsdtActual)} USDT`
+        : "Antes de compras USDT";
 
-    root.querySelector("#puenteUsdtComprados").textContent = `+${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT`;
-    root.querySelector("#puenteBsGastados").textContent = arq.cantidadComprasUsdt > 0
-      ? `−Bs. ${formatearMilesComa(arq.totalComprasBsGastados)} • Prom. real: ${formatearMilesComa(arq.tasaPromedioRealComprasUsdt)} Bs`
-      : "−Bs. 0 • Sin compras aún";
+      root.querySelector("#puenteUsdtComprados").textContent = `+${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT`;
+      root.querySelector("#puenteBsGastados").textContent = arq.cantidadComprasUsdt > 0
+        ? `−Bs. ${formatearMilesComa(arq.totalComprasBsGastados)} • Prom. real: ${formatearMilesComa(arq.tasaPromedioRealComprasUsdt)} Bs`
+        : "−Bs. 0 • Sin compras aún";
 
-    root.querySelector("#puenteBsRestantes").textContent = `Bs. ${formatearMilesComa(arq.totalNetoBs)}`;
-    root.querySelector("#puenteBsRestantesEq").textContent = arq.totalNetoBs < -0.01
-      ? `Usó Bs. ${formatearMilesComa(Math.abs(arq.totalNetoBs))} de fondo previo`
-      : `Equiv. cierre: ${formatearMilesComa(arq.totalUsdtRemanenteBs)} USDT`;
+      root.querySelector("#puenteBsRestantes").textContent = `Bs. ${formatearMilesComa(arq.totalNetoBs)}`;
+      root.querySelector("#puenteBsRestantesEq").textContent = arq.totalNetoBs < -0.01
+        ? `Usó Bs. ${formatearMilesComa(Math.abs(arq.totalNetoBs))} de fondo previo`
+        : `Equiv. cierre: ${formatearMilesComa(arq.totalUsdtRemanenteBs)} USDT`;
+
+      renderListaComprasUsdt(arq);
+      if (!formCompraEl.classList.contains("hidden")) {
+        renderBotonesOrigenBs(arq);
+        actualizarPreviewCompraUsdt(arq);
+      }
+    }
 
     root.querySelector("#lblTasaCierreRef").textContent = arq.tUsdtActual > 0
       ? `Tasa USDT cierre: ${arq.tUsdtActual.toFixed(2)} Bs`
       : "Al cobro vs. Cierre USDT";
-
-    renderListaComprasUsdt(arq);
-    if (!formCompraEl.classList.contains("hidden")) {
-      renderBotonesOrigenBs(arq);
-      actualizarPreviewCompraUsdt(arq);
-    }
 
     const grid = root.querySelector("#gridMetodosCierre");
     grid.innerHTML = Array.from(arq.porMetodo.entries()).map(([met, rec]) => {
@@ -1445,13 +1448,13 @@ export async function mount(root, state) {
     const arq = calcularArqueo();
     const notasACerrar = notasAbiertas.filter((n) => !n.anulada && !n.cierreId);
     const gastosACerrar = gastosAbiertos.filter((g) => !g.cierreId);
-    const comprasACerrar = arq.comprasActivas || [];
+    const comprasACerrar = usaComprasUsdtP2p ? (arq.comprasActivas || []) : [];
     const notasConAbonosACerrar = notasConAbonosAbiertos.filter(
       (n) => !n.anulada && Array.isArray(n.abonos) && n.abonos.some(esAbonoCajaAbierto)
     );
 
     if (!notasACerrar.length && !gastosACerrar.length && !notasConAbonosACerrar.length && !comprasACerrar.length) {
-      return alert("No hay ventas, abonos, gastos ni compras USDT abiertas para cerrar.");
+      return alert("No hay ventas, abonos ni gastos abiertos para cerrar.");
     }
 
     if (Math.abs(arq.totalNetoBs) > 0.01 && arq.tUsdtActual <= 0) {
@@ -1563,7 +1566,6 @@ export async function mount(root, state) {
         creadoEn: serverTimestamp()
       };
 
-      // Unifica actualizaciones por nota y relee abonos en nube para no pisar abonos registrados durante el PIN
       const notasMergeMap = new Map();
       for (const n of notasACerrar) {
         notasMergeMap.set(n.id, { cierreId, cerradaEn: fechaHoyLocal });
@@ -1608,7 +1610,6 @@ export async function mount(root, state) {
         batchItems.push({ ref: doc(colComprasUsdt, c.id), data: { cierreId, cerradaEn: fechaHoyLocal } });
       }
 
-      // El registro del cierre y el cambio de jornada se anexan al último batch atómico
       batchItems.push({ ref: doc(refs.cierresCaja(), cierreId), data: cierrePayload });
       batchItems.push({ ref: refs.empresaRef, data: { jornadaActivaId: sigJornada, ultimoCierreId: cierreId } });
 
@@ -1628,12 +1629,12 @@ export async function mount(root, state) {
         modulo: "cierre-caja",
         categoria: "caja",
         accion: "Cierre de Caja ejecutado",
-        resumen: `Cierre ${cierreId}: Neto real ${formatearMilesComa(arq.netoCierreUsdt)} USDT (Al cobro: ${formatearMilesComa(arq.netoAlCobroUsdt)} USDT • Compras P2P: +${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT • Remanente Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}).`,
+        resumen: `Cierre ${cierreId}: Neto real ${formatearMilesComa(arq.netoCierreUsdt)} USDT (Al cobro: ${formatearMilesComa(arq.netoAlCobroUsdt)} USDT${arq.totalComprasUsdtRecibidos > 0 ? ` • Compras P2P: +${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT` : ""} • Remanente Bs.: Bs. ${formatearMilesComa(arq.totalNetoBs)}).`,
         entidadId: cierreId,
         entidadCodigo: cierreId,
         cambios: [
           { campo: "Neto Real Cierre", antes: `${formatearMilesComa(arq.netoAlCobroUsdt)} USDT`, despues: `${formatearMilesComa(arq.netoCierreUsdt)} USDT` },
-          { campo: "Compras USDT", antes: `Bs. ${formatearMilesComa(arq.totalComprasBsGastados)}`, despues: `+${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT` },
+          ...(arq.totalComprasUsdtRecibidos > 0 ? [{ campo: "Compras USDT", antes: `Bs. ${formatearMilesComa(arq.totalComprasBsGastados)}`, despues: `+${formatearMilesComa(arq.totalComprasUsdtRecibidos)} USDT` }] : []),
           { campo: "Bs. Restantes", antes: `Bs. ${formatearMilesComa(arq.totalBsAntesCompras)}`, despues: `Bs. ${formatearMilesComa(arq.totalNetoBs)}` }
         ],
         firmante: auth.firmante
@@ -1676,17 +1677,19 @@ export async function mount(root, state) {
       })
     : null;
 
-  const unsubCompras = onSnapshot(
-    query(colComprasUsdt, where("cierreId", "==", null)),
-    (snap) => {
-      if (!wrapEl.isConnected) return;
-      comprasUsdtAbiertas = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
-      render();
-    },
-    (err) => console.warn("onSnapshot comprasUsdt:", err)
-  );
+  const unsubCompras = usaComprasUsdtP2p
+    ? onSnapshot(
+        query(colComprasUsdt, where("cierreId", "==", null)),
+        (snap) => {
+          if (!wrapEl.isConnected) return;
+          comprasUsdtAbiertas = snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => Number(b.creadoTs || 0) - Number(a.creadoTs || 0));
+          render();
+        },
+        (err) => console.warn("onSnapshot comprasUsdt:", err)
+      )
+    : null;
 
   async function cargarDatos(forzar = false) {
     if (cargandoDatos) return;
@@ -1706,7 +1709,7 @@ export async function mount(root, state) {
           getDocs(query(refs.notasEntrega(), where("cierreId", "==", null))),
           getDocs(query(refs.notasEntrega(), where("tieneAbonosSinCerrar", "==", true))),
           getDocs(query(refs.gastosCaja(), where("cierreId", "==", null))),
-          getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null)
+          usaComprasUsdtP2p ? getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null) : Promise.resolve(null)
         ]);
         const mapaNotas = new Map();
         snapNotasAb.docs.forEach((d) => mapaNotas.set(d.id, { id: d.id, ...d.data() }));
@@ -1726,7 +1729,7 @@ export async function mount(root, state) {
             : getDocs(query(refs.gastosCaja(), where("cierreId", "==", null))).then((s) =>
                 s.docs.map((d) => ({ id: d.id, ...d.data() }))
               ),
-          getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null)
+          usaComprasUsdtP2p ? getDocs(query(colComprasUsdt, where("cierreId", "==", null))).catch(() => null) : Promise.resolve(null)
         ]);
         listaNotas = ln;
         listaGastos = lg;
