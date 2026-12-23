@@ -321,12 +321,19 @@ async function cargarChartJS() {
 export async function mount(root, state) {
   const refs = getTenantRefs(state.sesion.tenantId);
   const usaDobleInventario = state.empresa?.modulos?.dobleInventario !== false;
-  const esModoCalzado = Boolean(
+  const esLegacyModa = Boolean(
     state.empresa?.modoCalzadoAccesorios || state.empresa?.modulos?.modoCalzadoAccesorios
   );
-  const lblAlm = esModoCalzado ? "Tienda" : "Almacén";
-  const lblAlmLargo = esModoCalzado ? "Tienda / Vitrina" : "Almacén Físico";
-  const lblPla = esModoCalzado ? "Depósito" : "Planta";
+  const usaCategoriasDinamicas = state.empresa?.modulos?.categoriasDinamicas !== undefined
+    ? Boolean(state.empresa.modulos.categoriasDinamicas)
+    : esLegacyModa;
+  const usaInversionNetaTotal = state.empresa?.modulos?.inversionNetaTotal !== undefined
+    ? Boolean(state.empresa.modulos.inversionNetaTotal)
+    : esLegacyModa;
+
+  const lblAlm = usaCategoriasDinamicas ? "Tienda" : "Almacén";
+  const lblAlmLargo = usaCategoriasDinamicas ? "Tienda / Vitrina" : "Almacén Físico";
+  const lblPla = usaCategoriasDinamicas ? "Depósito" : "Planta";
 
   const botonesCompHtml = usaDobleInventario
     ? `
@@ -393,8 +400,8 @@ export async function mount(root, state) {
         </div>
       </div>
 
-      <!-- Tarjeta Desplegable de Inversión Neta Total (Capital Invertido en el Negocio) -->
-      <div id="cardInversionNetaTotal" class="ve-card p-4 bg-white border-2 border-slate-900/15 space-y-3">
+      <!-- Tarjeta Desplegable de Inversión Neta Total (solo si VE-8 está encendido) -->
+      <div id="cardInversionNetaTotal" class="${usaInversionNetaTotal ? "" : "hidden "}ve-card p-4 bg-white border-2 border-slate-900/15 space-y-3">
         <button type="button" id="btnToggleInvNeta" class="w-full text-left flex flex-wrap items-center justify-between gap-2 cursor-pointer">
           <div>
             <div class="flex items-center gap-1.5 flex-wrap">
@@ -411,7 +418,6 @@ export async function mount(root, state) {
         </button>
 
         <div id="panelDesgloseInvNeta" class="hidden pt-3 border-t border-slate-200 space-y-3 text-xs">
-          <!-- Total dinámico filtrado arriba -->
           <div class="p-3 rounded-xl bg-slate-950 text-white flex flex-wrap items-center justify-between gap-2">
             <div>
               <div id="lblInvNetaSelTitulo" class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">Total Invertido (Todo el Inventario)</div>
@@ -423,25 +429,21 @@ export async function mount(root, state) {
             </button>
           </div>
 
-          <!-- Buscador libre -->
           <div class="flex items-center gap-1.5">
             <input id="inpBusqInvNeta" type="text" autocomplete="off" placeholder="Buscar modelo, código, marca, color o talla..." class="flex-1 min-w-0 bg-slate-50 border border-slate-300 focus:bg-white focus:border-slate-950 rounded-xl px-3 py-2 text-xs font-bold outline-none" />
             <button type="button" id="btnLimpiarBusqInvNeta" class="hidden px-2 py-2 rounded-xl text-[11px] font-extrabold text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0">✕</button>
           </div>
 
-          <!-- Multiselección de Categorías -->
           <div class="space-y-1.5">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Categorías (puedes marcar una o varias para sumarlas):</div>
             <div id="invNetaChipsCat" class="flex flex-wrap gap-1.5"></div>
           </div>
 
-          <!-- Multiselección de Marcas -->
           <div class="space-y-1.5">
             <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Marcas (puedes marcar una o varias, ej. Nike + Adidas):</div>
             <div id="invNetaChipsMarca" class="flex flex-wrap gap-1.5"></div>
           </div>
 
-          <!-- Desglose por Modelo / Producto -->
           <div class="space-y-1.5 pt-1 border-t border-slate-100">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Desglose del Capital Invertido</span>
@@ -641,7 +643,6 @@ export async function mount(root, state) {
   let desgloseGananciaAbierto = false;
   let desgloseFavorAbierto = false;
 
-  // Estado de Inversión Neta Total (Capital en Inventario)
   let invNetaAbierta = false;
   const invCatsSel = new Set();
   const invMarcasSel = new Set();
@@ -668,7 +669,8 @@ export async function mount(root, state) {
   const inpBusqInvNeta = root.querySelector("#inpBusqInvNeta");
   const btnLimpiarBusqInvNeta = root.querySelector("#btnLimpiarBusqInvNeta");
 
-  root.querySelector("#btnToggleInvNeta").addEventListener("click", () => {
+  root.querySelector("#btnToggleInvNeta")?.addEventListener("click", () => {
+    if (!usaInversionNetaTotal) return;
     invNetaAbierta = !invNetaAbierta;
     root.querySelector("#panelDesgloseInvNeta")?.classList.toggle("hidden", !invNetaAbierta);
     const ico = root.querySelector("#icoInvNeta");
@@ -717,7 +719,7 @@ export async function mount(root, state) {
 
   /* ===== INVERSIÓN NETA TOTAL (CAPITAL ACTUAL EN INVENTARIO) ===== */
   function renderInversionNetaTotal() {
-    if (!wrapEl.isConnected) return;
+    if (!usaInversionNetaTotal || !wrapEl.isConnected) return;
 
     const conStock = todoCatalogo
       .map((p) => {
@@ -744,7 +746,6 @@ export async function mount(root, state) {
 
     if (!invNetaAbierta) return;
 
-    // Categorías con stock disponible
     const mapaCats = new Map();
     for (const p of conStock) {
       const prev = mapaCats.get(p._cat) || { inv: 0, unds: 0 };
@@ -769,7 +770,6 @@ export async function mount(root, state) {
         </button>
       `).join("");
 
-    // Pool filtrado por categorías para mostrar las marcas disponibles
     const poolPorCat = invCatsSel.size > 0
       ? conStock.filter((p) => invCatsSel.has(p._cat))
       : conStock;
@@ -798,7 +798,6 @@ export async function mount(root, state) {
         </button>
       `).join("");
 
-    // Filtro final (Categorías + Marcas + Buscador libre)
     const qNorm = normalizarBusqueda(inpBusqInvNeta?.value || "");
     const terminos = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
     btnLimpiarBusqInvNeta?.classList.toggle("hidden", !qNorm);
@@ -816,7 +815,6 @@ export async function mount(root, state) {
     const undsFiltradas = filtrados.reduce((s, p) => s + p._stock, 0);
     const pctDelTotal = invTotalGlobal > 0 ? Math.round((invFiltrada / invTotalGlobal) * 100) : 0;
 
-    // Agrupado por Modelo para un desglose limpio y entendible
     const mapaModelos = new Map();
     for (const p of filtrados) {
       const claveMod = `${p._cat}__${p._marca}__${String(p.descripcion || p.codigo || "PRODUCTO").trim().toUpperCase()}`;
@@ -887,7 +885,7 @@ export async function mount(root, state) {
     }).join("") + (modelosOrd.length > 80 ? `<div class="text-[11px] text-center text-slate-400 font-bold py-1.5">Mostrando top 80 de ${modelosOrd.length} modelos. Usa el buscador.</div>` : "");
   }
 
-  root.querySelector("#invNetaChipsCat").addEventListener("click", (e) => {
+  root.querySelector("#invNetaChipsCat")?.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-inv-cat");
     if (!btn) return;
     const raw = btn.dataset.invcat;
@@ -901,7 +899,7 @@ export async function mount(root, state) {
     renderInversionNetaTotal();
   });
 
-  root.querySelector("#invNetaChipsMarca").addEventListener("click", (e) => {
+  root.querySelector("#invNetaChipsMarca")?.addEventListener("click", (e) => {
     const btn = e.target.closest(".btn-inv-marca");
     if (!btn) return;
     const raw = btn.dataset.invmarca;
@@ -920,7 +918,7 @@ export async function mount(root, state) {
     inpBusqInvNeta.value = "";
     renderInversionNetaTotal();
   });
-  root.querySelector("#btnLimpiarFiltrosInvNeta").addEventListener("click", () => {
+  root.querySelector("#btnLimpiarFiltrosInvNeta")?.addEventListener("click", () => {
     invCatsSel.clear();
     invMarcasSel.clear();
     if (inpBusqInvNeta) inpBusqInvNeta.value = "";
@@ -1963,7 +1961,7 @@ export async function mount(root, state) {
 
   async function refrescarTodo() {
     if (!wrapEl.isConnected) return;
-    renderInversionNetaTotal();
+    if (usaInversionNetaTotal) renderInversionNetaTotal();
     renderSubFiltros();
     await pintarGraficaYRanking();
     pintarRankingCartera();
